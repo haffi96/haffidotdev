@@ -8,6 +8,6 @@ You are running in an on-demand Cloudflare Container, not on a normal machine.
   - Projects live in `/data/workspace`. `$HOME` is `/data/home`.
   - Everything outside `/data` (`apk add` packages, global installs, `/tmp`) is lost on restart.
   - `node_modules` and package caches are not backed up: reinstall dependencies after a restart.
-- Tools: git, gh, node, npm, pnpm, python3, rg, jq, sqlite3, curl, bash. Install others with `apk add` (temporary).
+- Tools: git, gh, node, npm, pnpm, python3 (3.14), uv, rg, jq, sqlite3, curl, bash. Use uv for Python projects. Install others with `apk add` (temporary).
 - Git has no GitHub credentials: public repos clone over HTTPS, but you can't push. Commit locally instead.
 - Only OpenCode is reachable from the user's browser. Dev servers you start can't be opened by the user; test them with curl.

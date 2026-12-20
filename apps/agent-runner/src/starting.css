@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @source "./starting-page.ts";
+@source "./control-page.ts";
 
 @layer base {
   :root {

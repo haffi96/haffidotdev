@@ -73,9 +73,13 @@ Workers, Containers and R2.
 Open `https://agents.haffi.dev`, sign in through Access, and use OpenCode. Clone repos into
 `/data/workspace` from OpenCode's terminal or let the agent do it.
 
-Control endpoints (same Access sign-in, e.g. from the browser's address bar for status):
+`https://agents.haffi.dev/_cloud` shows the instance status with **Restart**, **Back up now** and
+**Stop** buttons. Restart backs up, stops the container and opens OpenCode again, which starts a
+fresh container on the latest deployed image. The page calls these endpoints (same Access sign-in;
+POSTs must come from the site itself):
 
 ```txt
+GET  /_cloud          control page
 GET  /_cloud/status   running, ready, last activity, backups
 POST /_cloud/backup   save to R2 now
 POST /_cloud/stop     back up and stop now

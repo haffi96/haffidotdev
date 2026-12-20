@@ -24,6 +24,11 @@ RUN apk add --no-cache \
       tini \
     && npm install --global pnpm@9.15.4
 
+# uv (static binaries). Alpine's python3 is 3.14, which uv uses by default; a project that
+# pins another version gets it downloaded outside /data, so it doesn't bloat the R2 backups.
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python
+
 COPY --from=sandbox-tools /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
 COPY container/opencode.json container/cloudflare.md /etc/opencode/
 COPY container/start.sh /usr/local/bin/start-opencode

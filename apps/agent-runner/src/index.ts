@@ -5,6 +5,7 @@ import {
 } from "@cloudflare/sandbox";
 import { DurableObject } from "cloudflare:workers";
 import { verifyAccess } from "./access";
+import { controlPage } from "./control-page";
 import { startingPage } from "./starting-page";
 
 // DirectoryBackup reaches R2 through this entrypoint. Never route HTTP to it.
@@ -491,8 +492,15 @@ export default {
 
     const instance = env.SANDBOX.getByName(INSTANCE_NAME);
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/_cloud/")) {
-      const route = `${request.method} ${url.pathname}`;
+    if (url.pathname === "/_cloud" || url.pathname.startsWith("/_cloud/")) {
+      const route = `${request.method} ${url.pathname.replace(/\/$/, "")}`;
+      // Only this site's own pages may trigger actions, not a link or form on another site.
+      if (request.method === "POST" && request.headers.get("Origin") !== url.origin) {
+        return Response.json({ error: "Cross-origin request refused" }, { status: 403 });
+      }
+      if (route === "GET /_cloud") {
+        return new Response(controlPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
       if (route === "GET /_cloud/status") return Response.json(await instance.status());
       if (route === "POST /_cloud/backup") return Response.json(await instance.backupNow());
       if (route === "POST /_cloud/stop") return Response.json(await instance.stop());
