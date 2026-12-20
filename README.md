@@ -7,6 +7,7 @@ Monorepo for AI-built apps deployed to Cloudflare Workers under `haffi.dev`.
 ```txt
 apps/
   mywebsite/  Personal website at haffi.dev
+  agent-runner/ Remote OpenCode agents in Cloudflare containers at agents.haffi.dev
   job-agent/  Job application agent at jobs.haffi.dev
   next/       Next.js starter at next.haffi.dev
   tanstack/   TanStack Start starter at tanstack.haffi.dev
@@ -70,11 +71,14 @@ Deploy locally:
 ```sh
 pnpm deploy:mywebsite
 pnpm deploy:job-agent
+pnpm deploy:agent-runner
 pnpm deploy:next
 pnpm deploy:tanstack
 ```
 
 `apps/job-agent` also requires D1, R2, and app secrets. See `apps/job-agent/README.md` for setup.
+
+`apps/agent-runner` needs Docker where you deploy from and app secrets. See `apps/agent-runner/README.md`.
 
 ## GitHub Deploys
 

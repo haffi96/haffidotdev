@@ -1,0 +1,65 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "haffi-agent-runner",
+  "account_id": "7b90172cb4dfa9ecd9b6582bce068917",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-19",
+  // @cloudflare/sandbox resolves Linux errno names through node:os.
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "agents.haffi.dev",
+      "custom_domain": true
+    }
+  ],
+  "workers_dev": false,
+  "upload_source_maps": true,
+  // Built by `pnpm build` (Tailwind). Only app.css lives here; the page itself comes from the Worker.
+  "assets": {
+    "directory": "./dist/assets"
+  },
+  "vars": {
+    // OpenCode model used when a task doesn't pick one: an opencode/* (free or pay-as-you-go)
+    // or opencode-go/* (Go plan) model. DeepSeek V4.1 Flash Free is zero-retention, no training.
+    "MODEL": "opencode/deepseek-v4.1-flash-free",
+    // standard-1 = 1/2 vCPU, 4 GiB RAM, 8 GB disk. See Containers instance types.
+    "INSTANCE_TYPE": "standard-1",
+    // Hosts the sandbox may reach besides OpenCode and GitHub (comma separated, HTTPS only).
+    "EXTRA_ALLOWED_HOSTS": "registry.npmjs.org",
+    // Author of the commits that the pull-request route makes.
+    "GIT_AUTHOR_NAME": "agent-runner",
+    "GIT_AUTHOR_EMAIL": "agent-runner@users.noreply.github.com"
+  },
+  "secrets": {
+    // Optional, see src/env.d.ts: OPENCODE_API_KEY (free account or Go plan) and GITHUB_TOKEN.
+    "required": ["RUNNER_TOKEN"]
+  },
+  "containers": [
+    {
+      "class_name": "AgentSandbox",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "agent": {
+          "dockerfile": "./Dockerfile"
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SANDBOX",
+        "class_name": "AgentSandbox"
+      }
+    ]
+  },
+  "exports": {
+    "AgentSandbox": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "observability": {
+    "enabled": true
+  }
+}
