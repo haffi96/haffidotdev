@@ -12,34 +12,39 @@
       "custom_domain": true
     }
   ],
+  // Cloudflare Access protects the custom domain only, so no workers.dev URL.
   "workers_dev": false,
+  "preview_urls": false,
   "upload_source_maps": true,
-  // Built by `pnpm build` (Tailwind). Only app.css lives here; the page itself comes from the Worker.
+  // Built by `pnpm build` (Tailwind): only /_cloud/starting.css, for the page shown while
+  // the container starts. Every other path goes to the Worker and then to OpenCode.
   "assets": {
     "directory": "./dist/assets"
   },
   "vars": {
-    // OpenCode model used when a task doesn't pick one: an opencode/* (free or pay-as-you-go)
-    // or opencode-go/* (Go plan) model. DeepSeek V4.1 Flash Free is zero-retention, no training.
-    "MODEL": "opencode/deepseek-v4.1-flash-free",
-    // standard-1 = 1/2 vCPU, 4 GiB RAM, 8 GB disk. See Containers instance types.
+    // Cloudflare Access application protecting agents.haffi.dev. The Worker rejects every
+    // request until both are set. Neither is secret. See README.md.
+    "ACCESS_TEAM_DOMAIN": "haffdev.cloudflareaccess.com",
+    "ACCESS_AUD": "c8dab2af65c14d80649898448e68f379d841297304f52af5bef9cc9c64e97137",
+    // Container size while running. standard-1 = 1/2 vCPU, 4 GiB RAM, 8 GB disk.
     "INSTANCE_TYPE": "standard-1",
-    // Hosts the sandbox may reach besides OpenCode and GitHub (comma separated, HTTPS only).
-    "EXTRA_ALLOWED_HOSTS": "registry.npmjs.org",
-    // Author of the commits that the pull-request route makes.
-    "GIT_AUTHOR_NAME": "agent-runner",
-    "GIT_AUTHOR_EMAIL": "agent-runner@users.noreply.github.com"
+    // Stop (after a final backup) when there has been no request and no running agent for this long.
+    "IDLE_MINUTES": "20",
+    // While in use, save sessions and workspace to R2 at most this often.
+    "CHECKPOINT_MINUTES": "5"
   },
-  "secrets": {
-    // Optional, see src/env.d.ts: OPENCODE_API_KEY (free account or Go plan) and GITHUB_TOKEN.
-    "required": ["RUNNER_TOKEN"]
-  },
+  "r2_buckets": [
+    {
+      "binding": "BACKUPS",
+      "bucket_name": "haffi-agent-runner-backups"
+    }
+  ],
   "containers": [
     {
       "class_name": "AgentSandbox",
       "scheduling_policy": "durable_object",
       "images": {
-        "agent": {
+        "opencode": {
           "dockerfile": "./Dockerfile"
         }
       }

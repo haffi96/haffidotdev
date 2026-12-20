@@ -43,24 +43,26 @@ jobs:
       - name: Check
         run: pnpm --filter @haffi/agent-runner check
 
-      # Worker secrets come from GitHub secrets on every deploy. GitHub reserves the GITHUB_
-      # prefix, hence the AGENT_RUNNER_ names. Empty optional secrets are left out, so a secret
-      # set directly with `wrangler secret put` is kept.
+      # Optional Worker secrets come from GitHub secrets on every deploy (GitHub reserves the
+      # GITHUB_ prefix, hence AGENT_RUNNER_). Empty ones are left out, so a secret set directly
+      # with `wrangler secret put` is kept. Each one set is passed to OpenCode in the container.
       - name: Write Worker secrets
         env:
-          RUNNER_TOKEN: ${{ secrets.AGENT_RUNNER_TOKEN }}
           OPENCODE_API_KEY: ${{ secrets.AGENT_RUNNER_OPENCODE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.AGENT_RUNNER_GITHUB_TOKEN }}
         run: |
-          if [ -z "$RUNNER_TOKEN" ]; then
-            echo "::error::Set the AGENT_RUNNER_TOKEN repository secret (see apps/agent-runner/README.md)."
-            exit 1
-          fi
           node -e '
-            const names = ["RUNNER_TOKEN", "OPENCODE_API_KEY", "GITHUB_TOKEN"];
+            const names = ["OPENCODE_API_KEY", "GITHUB_TOKEN"];
             const secrets = Object.fromEntries(names.filter((n) => process.env[n]).map((n) => [n, process.env[n]]));
             require("node:fs").writeFileSync(process.argv[1], JSON.stringify(secrets), { mode: 0o600 });
           ' "$RUNNER_TEMP/agent-runner-secrets.json"
+
+      # Sessions and workspace backups. Created once; needs R2 edit permission on the API token.
+      - name: Ensure R2 bucket
+        working-directory: apps/agent-runner
+        run: |
+          pnpm wrangler r2 bucket info haffi-agent-runner-backups >/dev/null 2>&1 \
+            || pnpm wrangler r2 bucket create haffi-agent-runner-backups
 
       # Docker is preinstalled on ubuntu-latest; wrangler builds and pushes the image.
       - name: Build and deploy

@@ -1,24 +1,34 @@
-FROM node:24-trixie-slim
-
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends bash ca-certificates git ripgrep \
-	&& rm -rf /var/lib/apt/lists/*
-
-# The baseline x64 binary runs on every x64 CPU. Pin the version: the model list and the
-# JSON event format can change between releases, and src/sandbox.ts parses those events.
-RUN npm install --global --ignore-scripts opencode-linux-x64-baseline@1.19.6 \
-	&& ln -s /usr/local/lib/node_modules/opencode-linux-x64-baseline/bin/opencode /usr/local/bin/opencode
-
-# pnpm for repos that use it (the sandbox can't download it at run time).
-RUN npm install --global pnpm@9.15.4
-
-# Helper that @cloudflare/sandbox (Files) runs inside the container.
+# sandbox-shim is the helper that @cloudflare/sandbox (DirectoryBackup) runs inside the container.
 # Keep this tag equal to the installed @cloudflare/sandbox version.
-COPY --from=docker.io/cloudflare/sandbox:1.0.3 /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
+ARG SANDBOX_TOOLS_IMAGE=docker.io/cloudflare/sandbox:1.0.3
+FROM ${SANDBOX_TOOLS_IMAGE} AS sandbox-tools
 
-# Adds OpenCode Go models that are newer than the pinned OpenCode release.
+# Official OpenCode image (Alpine). `opencode serve` runs the API and the bundled web UI.
+# Pin the version and bump it deliberately.
+FROM ghcr.io/anomalyco/opencode:2.6.6
+
+# Tools for the agent's shell, plus sqlite3 for consistent database backups and tini as init.
+RUN apk add --no-cache \
+      bash \
+      ca-certificates \
+      curl \
+      git \
+      github-cli \
+      jq \
+      nodejs \
+      npm \
+      openssh-client \
+      python3 \
+      ripgrep \
+      sqlite \
+      tini \
+    && npm install --global pnpm@9.15.4
+
+COPY --from=sandbox-tools /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
 COPY container/opencode.json /etc/opencode/opencode.json
+COPY container/start.sh /usr/local/bin/start-opencode
+RUN chmod +x /usr/local/bin/start-opencode
 
-WORKDIR /workspace
-# Keep the container running between requests.
-CMD ["sleep", "infinity"]
+# The base image's entrypoint is the TUI. Replace it with an init and the start script.
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["/usr/local/bin/start-opencode"]

@@ -4,17 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tailwindcss -i src/app.css -o dist/assets/app.css --minify",
+    "build": "tailwindcss -i src/starting.css -o dist/assets/_cloud/starting.css --minify",
     "check": "tsc --noEmit",
     "deploy": "pnpm build && wrangler deploy",
     "dev": "pnpm build && wrangler dev",
-    "types": "wrangler types --include-runtime=false src/worker-configuration.d.ts",
-    "update-models": "node scripts/update-models.mjs"
+    "types": "wrangler types --include-runtime=false src/worker-configuration.d.ts"
   },
   "dependencies": {
     "@cloudflare/sandbox": "1.0.3",
-    "@haffi/shared": "workspace:*",
-    "zod": "^4.6.7"
+    "@haffi/shared": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",

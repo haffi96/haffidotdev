@@ -26,9 +26,6 @@ importers:
       '@haffi/shared':
         specifier: workspace:*
         version: link:../../libraries/shared
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261217.1
