@@ -49,18 +49,16 @@ plan).
 
 Until both are set, the Worker answers every request with 503.
 
-### 2. Secrets (optional)
+### 2. OpenCode key (optional)
 
-Set as GitHub repository secrets; each deploy copies them to the Worker, which passes them to
+Set it as a GitHub repository secret; each deploy copies it to the Worker, which passes it to
 OpenCode:
 
 ```sh
-gh secret set AGENT_RUNNER_OPENCODE_API_KEY   # OpenCode console key
-gh secret set AGENT_RUNNER_GITHUB_TOKEN       # for git push / gh in the container
+gh secret set AGENT_RUNNER_OPENCODE_API_KEY
 ```
 
-The GitHub token is visible to the agent, so make it a fine-grained token limited to the repos
-you work on. Deploys add secrets but never delete them: `pnpm wrangler secret delete <NAME>`.
+Deploys add secrets but never delete them: `pnpm wrangler secret delete <NAME>`.
 
 ### 3. Deploy
 

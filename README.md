@@ -6,13 +6,13 @@ Monorepo for AI-built apps deployed to Cloudflare Workers under `haffi.dev`.
 
 ```txt
 apps/
-  mywebsite/  Personal website at haffi.dev
-  agent-runner/ OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
-  job-agent/  Job application agent at jobs.haffi.dev
-  next/       Next.js starter at next.haffi.dev
-  tanstack/   TanStack Start starter at tanstack.haffi.dev
+  mywebsite/     Personal website at haffi.dev
+  agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
+  job-agent/     Job application agent at jobs.haffi.dev
+  next/          Next.js starter at next.haffi.dev
+  tanstack/      TanStack Start starter at tanstack.haffi.dev
 libraries/
-  shared/     Shared TypeScript package
+  shared/        Shared TypeScript package
 ```
 
 ## Requirements
@@ -82,7 +82,7 @@ pnpm deploy:tanstack
 
 ## GitHub Deploys
 
-Pushes to `main` run `.github/workflows/deploy.yml` and deploy the apps configured in that workflow.
+Pushes to `main` run `.github/workflows/deploy.yml` (next, tanstack, mywebsite) and `.github/workflows/deploy-agent-runner.yml` (agent-runner, when its files change).
 
 Add these GitHub repository secrets:
 

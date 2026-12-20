@@ -39,17 +39,6 @@ const BACKUP_EXCLUDES = [
   "node_modules/",
 ];
 
-// Worker secrets passed to OpenCode when they are set. Logging in with /connect inside
-// OpenCode also works and persists, since it is stored under $HOME.
-const PASSTHROUGH_ENV = [
-  "OPENCODE_API_KEY",
-  "ANTHROPIC_API_KEY",
-  "OPENAI_API_KEY",
-  "OPENROUTER_API_KEY",
-  "GOOGLE_GENERATIVE_AI_API_KEY",
-  "GITHUB_TOKEN",
-] as const;
-
 const INSTANCE_TYPES = [
   "lite",
   "basic",
@@ -448,13 +437,8 @@ export class AgentSandbox extends DurableObject<Env> {
       OPENCODE_PASSWORD: this.#serverPassword(),
       GIT_TERMINAL_PROMPT: "0",
     };
-    const secrets = this.env as unknown as Record<string, unknown>;
-    for (const name of PASSTHROUGH_ENV) {
-      const value = secrets[name];
-      if (typeof value === "string" && value !== "") env[name] = value;
-    }
-    // The GitHub CLI reads GH_TOKEN.
-    if (env.GITHUB_TOKEN) env.GH_TOKEN = env.GITHUB_TOKEN;
+    // Provider logins made with /connect persist under $HOME instead.
+    if (this.env.OPENCODE_API_KEY) env.OPENCODE_API_KEY = this.env.OPENCODE_API_KEY;
     return env;
   }
 

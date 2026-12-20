@@ -10,10 +10,13 @@ This repo hosts AI-built apps for `haffi.dev`. It is a pnpm + Turborepo monorepo
 
 ```txt
 apps/
-  next/       Next.js app deployed at next.haffi.dev
-  tanstack/   TanStack Start app deployed at tanstack.haffi.dev
+  mywebsite/     Personal website at haffi.dev
+  agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
+  job-agent/     Job application agent at jobs.haffi.dev
+  next/          Next.js starter at next.haffi.dev
+  tanstack/      TanStack Start starter at tanstack.haffi.dev
 libraries/
-  shared/     Shared TypeScript package imported as @haffi/shared
+  shared/        Shared TypeScript package imported as @haffi/shared
 ```
 
 Add new apps under `apps/<appname>`. Add shared packages under `libraries/<name>`.
@@ -45,8 +48,7 @@ pnpm dev
 Run one app:
 
 ```sh
-pnpm --filter @haffi/next dev
-pnpm --filter @haffi/tanstack dev
+pnpm --filter @haffi/<app> dev
 ```
 
 Validate before finishing changes:
@@ -59,18 +61,18 @@ pnpm build
 Deploy apps:
 
 ```sh
-pnpm deploy:next
-pnpm deploy:tanstack
+pnpm deploy:<app>
 ```
+
+Pushes to `main` deploy `next`, `tanstack` and `mywebsite` (`.github/workflows/deploy.yml`) and
+`agent-runner` (`.github/workflows/deploy-agent-runner.yml`). App-specific setup lives in each
+app's README.
 
 ## Cloudflare Notes
 
 Wrangler is installed as a workspace dependency. Use `pnpm wrangler ...`, not a global Wrangler install.
 
-The current custom domains are:
-
-- `next.haffi.dev`
-- `tanstack.haffi.dev`
+Each app's custom domain is set in its `wrangler.jsonc` (see the structure above).
 
 If a newly attached custom domain shows `DNS_PROBE_FINISHED_NXDOMAIN`, first check public DNS before changing config. Local routers and devices can cache negative DNS responses.
 

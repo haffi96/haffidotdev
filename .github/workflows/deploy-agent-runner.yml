@@ -43,16 +43,14 @@ jobs:
       - name: Check
         run: pnpm --filter @haffi/agent-runner check
 
-      # Optional Worker secrets come from GitHub secrets on every deploy (GitHub reserves the
-      # GITHUB_ prefix, hence AGENT_RUNNER_). Empty ones are left out, so a secret set directly
-      # with `wrangler secret put` is kept. Each one set is passed to OpenCode in the container.
+      # The optional Worker secret comes from a GitHub secret on every deploy. Left out when
+      # empty, so a secret set directly with `wrangler secret put` is kept.
       - name: Write Worker secrets
         env:
           OPENCODE_API_KEY: ${{ secrets.AGENT_RUNNER_OPENCODE_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.AGENT_RUNNER_GITHUB_TOKEN }}
         run: |
           node -e '
-            const names = ["OPENCODE_API_KEY", "GITHUB_TOKEN"];
+            const names = ["OPENCODE_API_KEY"];
             const secrets = Object.fromEntries(names.filter((n) => process.env[n]).map((n) => [n, process.env[n]]));
             require("node:fs").writeFileSync(process.argv[1], JSON.stringify(secrets), { mode: 0o600 });
           ' "$RUNNER_TEMP/agent-runner-secrets.json"
