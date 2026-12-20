@@ -23,6 +23,9 @@ Browser ──Cloudflare Access (your email only)──▶ Worker (src/index.ts,
   logins, git config, SSH keys) and `/data/workspace` is where projects go. `/data` is saved
   to R2 every `CHECKPOINT_MINUTES` (5) while in use and once more before shutdown, with a
   consistent `sqlite3 .backup` copy of the database. `node_modules/` and caches are not saved.
+- **Agent context:** `container/cloudflare.md` is loaded into every session (via `instructions`
+  in `container/opencode.json`), telling the agent what persists, which tools exist and what
+  it can't do here. Your own `~/.config/opencode/AGENTS.md` still applies on top.
 - **Models:** OpenCode's free models work without any key. Set `OPENCODE_API_KEY` (free
   OpenCode account) for a higher free limit, or log in to providers with `/connect`.
 

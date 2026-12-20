@@ -25,7 +25,7 @@ RUN apk add --no-cache \
     && npm install --global pnpm@9.15.4
 
 COPY --from=sandbox-tools /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
-COPY container/opencode.json /etc/opencode/opencode.json
+COPY container/opencode.json container/cloudflare.md /etc/opencode/
 COPY container/start.sh /usr/local/bin/start-opencode
 RUN chmod +x /usr/local/bin/start-opencode
 
