@@ -16,7 +16,8 @@ import { wordStarts, alignWords } from "../src/word-timing.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
-import { collectionOf, hasNeuralVoice, isLanguage, languages } from "../src/languages.ts";
+import { collectionOf, hasScribeVoice, isLanguage, languages } from "../src/languages.ts";
+import { defaultVoices, exampleVoices, isExampleVoice, sampleFile } from "../src/example-voices.ts";
 import { speechInput, synthesize } from "../src/synthesis.ts";
 import { latinTokens, speechSegments, frameStarts, renderPhrase } from "../src/neural.ts";
 
@@ -49,19 +50,54 @@ for (const [language, { greeting, passage }] of Object.entries(languages)) {
   });
 }
 
-test("fictional lessons have distinct keys and use only Basic playback", () => {
+test("fictional lessons have distinct keys and use cloud neural voices", () => {
   for (const language of ["dothraki", "quenya", "klingon"]) {
     assert.ok(isLanguage(language));
     assert.equal(collectionOf(language), "Fictional");
-    assert.equal(hasNeuralVoice(language), false);
+    assert.equal(hasScribeVoice(language), false);
     assert.ok(languages[language].scenario);
   }
   for (const language of ["latin", "farsi", "norse"]) {
     assert.equal(collectionOf(language), "Natural");
-    assert.equal(hasNeuralVoice(language), true);
+    assert.equal(hasScribeVoice(language), true);
   }
   assert.equal(isLanguage("elvish"), false);
   assert.equal(isLanguage("toString"), false);
+});
+
+test("lesson voices are self-hosted and limited to models for the selected language", () => {
+  assert.deepEqual(defaultVoices, {
+    dothraki: "am_onyx", quenya: "paola", klingon: "am_fenrir",
+    norse: "scribe", latin: "scribe", farsi: "scribe",
+  });
+  for (const language of Object.keys(languages)) {
+    assert.equal(isExampleVoice(language, "scribe"), hasScribeVoice(language));
+    const choices = exampleVoices(language).map(([id]) => id);
+    assert.ok(choices.includes(defaultVoices[language]));
+    assert.ok(choices.includes("paola") && choices.includes("am_onyx"));
+    for (const id of choices) assert.ok(isExampleVoice(language, id));
+    for (const id of ["eleven_v4", "kokoro-82m", "inworld/tts-2", "../file", "toString", null, 4])
+      assert.equal(isExampleVoice(language, id), false);
+  }
+});
+
+test("the language picker puts the default first and gives each voice a distinct preview", () => {
+  const files = new Set();
+  for (const language of Object.keys(languages)) {
+    const choices = exampleVoices(language);
+    assert.equal(choices[0][0], defaultVoices[language]);
+    assert.equal(choices.length, hasScribeVoice(language) ? 8 : 7);
+    assert.match(choices[0][1].hint, /Default/);
+    assert.equal(new Set(choices.map(([, details]) => details.name)).size, choices.length);
+    for (const [id, { name, hint }] of choices) {
+      assert.ok(name && hint);
+      assert.equal(isSpeaker(id), false);
+      const file = sampleFile(language, id);
+      assert.equal(files.has(file), false);
+      files.add(file);
+    }
+  }
+  assert.equal(files.size, 45);
 });
 
 test("Klingon preserves q/Q, apostrophes and multiletter consonants in eSpeak", () => {

@@ -16,10 +16,16 @@ a new one. The message box expands while you type. Focus it to show special char
 The speaker button appears when there is text to preview.
 
 Use the sliders button to the left of the message box to open playback settings.
-Select **Scribe voice** to preview and choose a voice. This sets
-the English voice for **Read aloud** under a reply and for your next call in any lesson.
-The **Pronunciation accuracy** menu controls marked examples in chat. Scribe remembers
-both choices and the desktop sidebar setting in this browser.
+**English voice** reads explanations and speaks English during calls. The next row
+uses the language name, such as **Old Norse voice**. It controls words and phrases
+in that language, including during calls. Tap play beside a name to preview it.
+Tap the name to select it. Scribe remembers the English choice and each lesson
+language’s voice separately in this browser.
+
+**Playback mode** switches between Cloud, Device (where supported) and Basic.
+The language voice picker is available in Cloud mode. Its samples are generated
+at build time using one practice phrase per language. Replays reuse the recording
+in the current tab and leave the selection unchanged.
 
 **Read aloud** highlights each word as the audio plays. Tap a word to continue from there.
 Pause, resume or stop above the message box while scrolling. If the next clip
@@ -74,8 +80,9 @@ isolation, reopening and deletion. This uses two Workers AI prompts with a fresh
 Run `pnpm build` again after editing the browser script or CSS. Run `pnpm check` and
 `pnpm build` at the repository root before deploying. Deploy manually with `pnpm deploy:tutor`
 from the root. Development and deployment run `pnpm voices` using a local Docker build. It
-downloads pinned model revisions, converts them to half-precision ONNX, splits them into
-20 MiB files, and checks both greeting speeds. The model build is cached by Docker.
+exports the three Scribe Neural models to half-precision ONNX and splits the Device
+versions into 20 MiB files. It also fetches pinned Kokoro and Paola weights for the
+default greeting clips at both speeds. Those weights stay outside the public assets.
 Wrangler builds the speech server from the app Dockerfile using those weights. The
 image runs as an unprivileged user with no outbound internet and no storage mounts.
 
@@ -88,7 +95,7 @@ Worker, run `TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leave
 Pull requests that touch this app get a preview at `tutor-pr-<N>.preview.haffi.dev` from
 `.github/workflows/preview-tutor.yml`. It deploys `env.preview` from `wrangler.jsonc`, which
 has no routes, with its own lessons and speech container. `.github/workflows/cloudflare-cleanup.yml`
-deletes the Worker, its container application and its registry images when the PR closes. CI caches the voice models until
+deletes the Worker, its container application and its registry images when the PR closes. CI caches the Scribe Neural models until
 `voices/Dockerfile`, `export.py` or `timing.py` changes.
 
 The custom domain and account are configured in `wrangler.jsonc`. Use a Workers
@@ -115,7 +122,7 @@ exercises. Explanations and corrections are generated and can contain errors.
 
 Review rights before publishing, especially the [Tolkien Estate’s guidance on invented languages](https://www.tolkienestate.com/frequently-asked-questions-and-links/).
 
-## Scribe voice
+## English voice
 
 The six [Deepgram Aura-2 voices](https://developers.deepgram.com/docs/tts-models) run on Workers AI.
 Luna is the default. The preview buttons play the same sample in each voice without changing
@@ -133,10 +140,9 @@ these clips with examples played by the selected pronunciation engine. Tap again
   and matches recognized word times to the original text. This adds transcription
   usage and up to two seconds of waiting per clip. Previews and calls skip this step.
   Recognition timestamps are approximate. Missed words between matches use interpolation.
-- Cloud and Device derive word boundaries from the frame counts produced by the same
-  neural model that generates the recording. The models and voices are unchanged.
+- Scribe Neural derives word boundaries from model frame counts where available.
 - If timing is missing or does not match the displayed words, the browser estimates
-  timing from word length and pauses. Basic always uses that fallback.
+  timing from word length and pauses. Kokoro, Paola and Basic use that fallback.
 
 ## Pronunciation
 
@@ -144,16 +150,12 @@ Tap **Listen** on a greeting or a marked phrase in a new reply. In the composer,
 reads the selected text or the entire draft (up to 300 characters) without sending a chat message.
 Use **Normal** to switch to **Slow**, and tap the playing control again to stop.
 
-Greetings are small precomputed clips. Fictional lessons use approximate **Basic** voices
-locally for examples and in the speech container during calls. Quenya uses eSpeak NG’s
-`qya` voice. Klingon maps romanized letters to the `piqd` voice’s private-use characters
-to preserve case. Dothraki maps spelling and stress to phonemes for the Spanish voice.
-Use English for microphone input in these lessons.
+The default greeting in each language is a small precomputed audio clip. Changing the
+voice also changes how greetings are generated. Lesson examples use only the self-hosted
+models or Basic, with no requests to paid playground providers. Container usage can
+still incur Cloudflare charges.
 
-For natural languages, choose an engine below the draft.
-Cloud and Device use the same neural models. The options do not represent measured accuracy scores.
-
-- **Cloud** (default) sends the phrase, language and speed to the Worker's
+- **Cloud** (default) sends the phrase, language, voice and speed to the Worker's
   `POST /speak` route. Playback and calls share a pool of two Cloudflare Containers.
   One container handles ordinary traffic. The second starts on demand when requests
   overlap. Each runs one inference at a time on one CPU with 3 GiB RAM and a 2 GB disk.
@@ -162,7 +164,7 @@ Cloud and Device use the same neural models. The options do not represent measur
   queue fills or a wait expires, the Worker returns 503 and manual playback can use
   Basic. The separate per-IP limits still return 429. The app does not persist phrases
   or audio from this route.
-- **Device** uses the same neural voices locally in a web worker. The first request
+- **Device** runs Scribe Neural for Farsi, Latin or Old Norse in a web worker. The first request
   downloads about 61–74 MiB before compression including shared runtimes. Large files
   allow private browser caching for one day.
 - **Basic** uses [eSpeak NG](https://github.com/ianmarmour/espeak-ng.js) locally. It also
@@ -170,6 +172,15 @@ Cloud and Device use the same neural models. The options do not represent measur
   the speech server.
 
 ### Voice models
+
+Dothraki defaults to **Kokoro 82M · Onyx**, Elvish (Quenya) to **Piper · Paola**,
+and Klingon to **Kokoro 82M · Fenrir**. All six Kokoro voices share a model.
+Paola and Kokoro are available for every language. Both use approximate eSpeak NG
+phonemes. Quenya uses `qya`, Klingon preserves letter case using `piqd`, and Dothraki
+uses a custom spelling and stress transformation with Spanish phonemes. Use English
+for microphone input in fictional lessons.
+
+The three natural languages default to their existing **Scribe Neural** models.
 
 - Farsi uses [Piper Ganji](https://huggingface.co/rhasspy/piper-voices/tree/main/fa/fa_IR/ganji/medium).
   Use Persian script for playback.
@@ -215,6 +226,52 @@ save the audio or maintain a separate call history.
 [Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
 connects the browser to a dedicated Durable Object over a same-origin WebSocket. Deepgram
 Flux handles English recognition and turn detection, Aura-2 reads English, and the speech
-container reads marked examples in the lesson language. The playback engine selector below
-the composer applies to manual playback. Call recognition is English only. Recognition can
+container reads marked examples in the lesson language. Calls use the selected Cloud
+voice, or the language default when manual playback is set to Device or Basic. Call recognition is English only. Recognition can
 mishear non-English words, especially historical forms. Scribe does not grade pronunciation.
+
+## Private voice playground
+
+Open **Voice and playback settings → Voice playground** at `/settings/voices` on a configured
+HTTPS deployment. The link and page are disabled by default. Configure a unique random
+`VOICE_LAB_PASSWORD` Worker secret of at least 32 characters for that deployment,
+plus any provider secrets listed below. Use Wrangler's secret commands directly against
+the intended Worker. Never include keys in a URL, frontend bundle or PR workflow.
+A preview must be trusted before adding credentials, since subsequent deployments
+to that Worker can use them. Rotate the passcode to invalidate all sessions.
+
+The Worker checks the passcode, issues an eight-hour host-only, secure, HTTP-only
+session cookie, and checks the origin and rate limits for audio requests. Sign out
+to clear this browser's session. The playground does not load or update lesson history.
+Hosted voices are off until selected. Scribe voices run in a dedicated on-demand
+instance of the speech container. Its image includes about 374 MiB of additional
+model data. Only generated clips cross the network to the browser.
+
+### Desktop development
+
+Run `pnpm --filter @haffi/tutor playground` with Node 24, then open
+[the local playground](http://127.0.0.1:8791). The desktop server binds to IPv4 loopback only and requires no sign-in. Override the port with
+`PLAYGROUND_PORT`. No credentials are required for local voices.
+
+- eSpeak NG works immediately. For local neural comparisons run
+  `pnpm --filter @haffi/tutor playground:voices` once before starting the server.
+  This downloads about 374 MiB of [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)
+  and [Piper Paola](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/paola/medium)
+  files to the ignored playground directory under `.wrangler`. The normal
+  `pnpm --filter @haffi/tutor voices` build adds the three natural-language voices.
+- Cloudflare Inworld uses the local Wrangler login and [AI Gateway credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/).
+  The connection opens on the first explicit Cloudflare generation.
+- Optional keys go in the tutor app's ignored `.dev.vars` or the shell environment.
+  Restart after changing keys. Use `ELEVENLABS_API_KEY` for [Eleven v4 and Turbo](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
+  with Text to Speech access and optional Voices read permission.
+  Use `INWORLD_API_KEY` for [direct Inworld TTS-2 and Flash](https://docs.inworld.ai/api-reference/ttsAPI/texttospeech/synthesize-speech)
+  with the Base64 credential as provided, without a Basic prefix.
+  Use `OPENCODE_API_KEY` with [Console pay-as-you-go credit](https://opencode.ai/docs/console/models/)
+  for Kokoro, Gemini, Grok, Voxtral and Sonic. Go subscriptions exclude speech.
+- Select models and generate once. Changing the voice or text lets you compare
+  another take. Identical requests reuse audio in this tab until reload. The time
+  includes the full response and any cold start. Price estimates exclude fees,
+  plan limits and retries. Save records a preferred model and voice for the
+  language in this browser only. It has no effect on lessons.
+- The suggested IPA is approximate. An override replaces the whole phrase on
+  supported models. Check Klingon consonants and vowel length by ear.

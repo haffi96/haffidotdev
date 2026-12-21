@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { defaultVoices, isExampleVoice } from "./example-voices";
 import { isLanguage } from "./languages";
 import { SpeechPool } from "./speech-pool";
 
@@ -37,7 +38,9 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
   override async fetch(request: Request): Promise<Response> {
     const body = await request.text();
     // Only reachable through the private binding, never the public Worker router.
-    if (new URL(request.url).pathname === "/render") return this.render(body);
+    const path = new URL(request.url).pathname;
+    if (path === "/audition" || path === "/ipa") return this.render(body, path);
+    if (path === "/render") return this.render(body);
     const job = this.pool.run(request.signal, (slot) => {
       if (slot === "primary") return this.render(body);
       return this.env.SPEECH.getByName("tutor-overflow").fetch("https://speech.internal/render", {
@@ -50,15 +53,17 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
     return (await job) ?? new Response(null, { status: 503, headers: { "Retry-After": "2" } });
   }
 
-  private async render(body: string) {
+  private async render(body: string, path = "/speak") {
     await this.start();
-    const reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container/speak", {
+    const reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container" + path, {
       method: "POST",
       body,
       signal: AbortSignal.timeout(35_000),
     });
     if (!reply.ok) return new Response(null, { status: reply.status });
+    if (path === "/ipa") return new Response(reply.body);
     const headers = new Headers({ "Content-Type": "audio/wav" });
+    if (path === "/audition") headers.set("X-USD", "0");
     const starts = reply.headers.get("X-Word-Starts");
     if (starts) headers.set("X-Word-Starts", starts);
     return new Response(reply.body, { headers });
@@ -71,7 +76,7 @@ export async function speak(request: Request, speech: DurableObjectNamespace<Spe
   if (!size || size > 4096 || !request.headers.get("Content-Type")?.startsWith("application/json"))
     return new Response(null, { status: 400 });
   const data = await request
-    .json<{ language?: unknown; phrase?: unknown; slow?: unknown }>()
+    .json<{ language?: unknown; phrase?: unknown; slow?: unknown; voice?: unknown }>()
     .catch(() => null);
   if (
     typeof data?.language !== "string" ||
@@ -83,9 +88,11 @@ export async function speak(request: Request, speech: DurableObjectNamespace<Spe
   )
     return new Response(null, { status: 400 });
   const { language, phrase, slow } = data;
+  const voice = data.voice === undefined ? defaultVoices[language] : data.voice;
+  if (!isExampleVoice(language, voice)) return new Response(null, { status: 400 });
   return speech.getByName("tutor").fetch("https://speech.internal/speak", {
     method: "POST",
     signal: request.signal,
-    body: JSON.stringify({ language, phrase, slow }),
+    body: JSON.stringify({ language, phrase, slow, voice }),
   });
 }

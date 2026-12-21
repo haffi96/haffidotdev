@@ -6,3 +6,7 @@
 !voices/wav.mjs
 !.wrangler/voices/*.onnx
 !.wrangler/voices/*.json
+!playground/models.mjs
+!playground/local.mjs
+!playground/download.mjs
+!src/example-voices.ts

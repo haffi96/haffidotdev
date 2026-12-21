@@ -1,3 +1,4 @@
+import type { ExampleVoice } from "./example-voices";
 import { VoiceClient, WebSocketVoiceTransport } from "agents/voice/client";
 import { speakers, type Speaker } from "./voices";
 import { languages, type Language } from "./languages";
@@ -12,9 +13,10 @@ export function startCall(
   language: Language,
   session: string,
   speaker: Speaker,
+  example: ExampleVoice,
   done: (notice: string) => void,
 ) {
-  const options = { agent: "call", name: language, query: { session, speaker } };
+  const options = { agent: "call", name: language, query: { session, speaker, example } };
   const transport = new WebSocketVoiceTransport(options);
   const client = new VoiceClient({ ...options, transport, maxTranscriptMessages: 4 });
   const lifetime = new AbortController();

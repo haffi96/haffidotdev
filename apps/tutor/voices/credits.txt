@@ -1,9 +1,16 @@
 Scribe pronunciation
 
 Cloud sends the phrase, language and speed to a private Cloudflare container.
-Device runs the same neural models in your browser. Basic runs eSpeak NG locally.
-The neural models were converted to half-precision ONNX.
-The greeting clips use the same models as the interactive examples.
+Device runs Scribe Neural in your browser. Basic runs eSpeak NG locally.
+The default greeting clips use the same models as the interactive examples.
+
+Kokoro 82M — Onyx, Heart, Fenrir, Emma, George and Sara
+https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
+Default for Dothraki (Onyx) and Klingon (Fenrir).
+
+Piper — Paola (Italian)
+https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/paola/medium
+Default for Quenya. The fictional pronunciations of both models are approximate.
 
 Latin — Ken-Z, Latin SpeechT5, trained with Vox Classica audio
 https://huggingface.co/Ken-Z/latin_SpeechT5

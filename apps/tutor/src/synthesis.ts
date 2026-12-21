@@ -129,6 +129,15 @@ export type Engine = (options: {
   wasmBinary?: ArrayBuffer;
 }) => Promise<{ FS: { readFile(path: string): Uint8Array } }>;
 
+export const basicVoices = {
+  norse: "is",
+  latin: "la",
+  farsi: "fa",
+  dothraki: "es",
+  quenya: "qya",
+  klingon: "piqd",
+} as const;
+
 export async function synthesize(
   engine: Engine,
   language: Language,
@@ -140,14 +149,7 @@ export async function synthesize(
   const words = speechInput(language, text);
   if (!/\p{L}/u.test(text) || !words || text.trim().length > 300)
     throw new Error("Choose a word or short phrase of up to 300 characters.");
-  const voice = {
-    norse: "is",
-    latin: "la",
-    farsi: "fa",
-    dothraki: "es",
-    quenya: "qya",
-    klingon: "piqd",
-  }[language];
+  const voice = basicVoices[language];
   const instance = await engine({
     wasmBinary,
     arguments: ["-v", voice, "-s", slow ? "105" : "150", "-w", "phrase.wav", "--", words],

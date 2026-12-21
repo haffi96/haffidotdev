@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Voice playground · Scribe</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/client.js"></script>
+  </head>
+  <body>
+    <header>
+      <div><strong>Scribe</strong><span>Private · This computer</span></div>
+    </header>
+    <main>
+      <h1>Voice playground</h1>
+      <p>Compare one phrase across voices. Save a favourite for each language on this device.</p>
+      <fieldset id="settings">
+        <div class="line">
+          <select id="language" aria-label="Language"></select>
+          <button id="greeting">Greeting</button>
+          <button id="example">Practice phrase</button>
+          <small id="length"></small>
+        </div>
+        <textarea id="text" dir="auto" aria-label="Phrase" maxlength="300" rows="2"></textarea>
+        <details>
+          <summary>Pronunciation <span id="mode"></span></summary>
+          <p>
+            Enter IPA without slashes. Local Kokoro, Paola, Inworld and Eleven v4 use this override.
+            Others read the original text. Check any suggested sounds by ear.
+          </p>
+          <div class="line">
+            <input
+              id="ipa"
+              placeholder="Optional IPA"
+              aria-label="IPA override"
+              maxlength="480"
+            /><button id="suggest">Suggest IPA</button>
+          </div>
+        </details>
+      </fieldset>
+      <div class="line toolbar">
+        <button id="generate">Generate selected</button>
+        <button id="play" disabled>Play in order</button>
+        <label><input id="slow" type="checkbox" /> 0.75× replay</label>
+        <small id="estimate"></small>
+      </div>
+      <p id="status" role="status"></p>
+      <p class="billing">
+        Local voices are free. Cloudflare uses Wrangler and AI Gateway credits. Only checked providers
+        receive your phrase when you generate.
+      </p>
+      <section id="models" aria-label="Models"></section>
+      <details id="setup">
+        <summary>Connect more voices</summary>
+        <p>
+          Set provider keys in the tutor’s local .dev.vars and restart the playground. OpenCode needs
+          Console credit. Only selected hosted models receive your text. Replays use this tab’s audio.
+        </p>
+        <div id="missing"></div>
+      </details>
+      <footer>
+        Times include the full request and model loading. Costs are in USD using list estimates or
+        OpenCode’s reported usage. Fictional pronunciations are approximate.
+      </footer>
+    </main>
+    <template id="row">
+      <article>
+        <div class="model">
+          <input type="checkbox" />
+          <div><b></b><small></small></div>
+        </div>
+        <div class="voice">
+          <select></select
+          ><input hidden placeholder="Custom voice ID" />
+        </div>
+        <div class="clip">
+          <span></span><audio controls preload="metadata" hidden></audio><small></small>
+        </div>
+        <button class="pick" aria-pressed="false">☆ Save</button>
+      </article>
+    </template>
+  </body>
+</html>

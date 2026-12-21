@@ -1,9 +1,12 @@
 import * as ort from "onnxruntime-web/wasm";
+import "../playground/download.mjs";
+import { exampleAudio, localAudio } from "../playground/local.mjs";
+import { defaultVoices, exampleVoices, sampleFile } from "../src/example-voices.ts";
 import { wav } from "../voices/wav.mjs";
 import { copyFile, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import espeak from "espeak-ng";
-import { hasNeuralVoice, languages } from "../src/languages.ts";
+import { hasScribeVoice, languages } from "../src/languages.ts";
 import { speechInput } from "../src/synthesis.ts";
 import { loadVoice, phonemes } from "../src/neural.ts";
 
@@ -15,7 +18,14 @@ for (const file of ["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs"]
 }
 
 for (const [language, { greeting }] of Object.entries(languages)) {
-  if (!hasNeuralVoice(language)) continue;
+  if (!hasScribeVoice(language)) {
+    const voice = defaultVoices[language];
+    for (const slow of [false, true]) {
+      const clip = await exampleAudio(language, greeting, voice, slow);
+      await writeFile(out + language + "-neural" + (slow ? "-slow" : "") + ".wav", clip);
+    }
+    continue;
+  }
   const base = ".wrangler/voices/" + language;
   const model = await readFile(base + ".onnx");
   const vocabulary = JSON.parse(await readFile(base + ".json", "utf8"));
@@ -43,6 +53,15 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     if (!slow) normalLength = samples.length;
     console.log(language, input, slow ? "slow" : "normal", samples.length / 22050);
     await writeFile(out + language + "-neural" + (slow ? "-slow" : "") + ".wav", wav(samples));
+  }
+}
+// A shared phrase per language makes comparison fair and avoids a container cold start.
+for (const [language, { passage }] of Object.entries(languages)) {
+  const text = passage.split(" — ")[1];
+  for (const [voice] of exampleVoices(language)) {
+    const id = voice === "scribe" ? language : voice === "paola" ? "paola" : "kokoro";
+    const clip = await localAudio({ id, language, text, voice });
+    await writeFile(out + sampleFile(language, voice), clip);
   }
 }
 // Keep the current voice files available to a running dev server throughout a rebuild.

@@ -1,6 +1,7 @@
 import { Agent, type Connection, type ConnectionContext } from "agents";
 import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
 import type { Env } from "./index";
+import { defaultVoices, isExampleVoice } from "./example-voices";
 import { isLanguage, languages } from "./languages";
 import { spokenText } from "./call-audio";
 import { defaultSpeaker, isSpeaker, portions, type Speaker } from "./voices";
@@ -21,6 +22,11 @@ export class Call extends VoiceAgent<Env> {
   private get english() {
     const speaker = this.name.split("-").at(-1);
     return englishVoice(this.env.AI, isSpeaker(speaker) ? speaker : defaultSpeaker);
+  }
+
+  private get exampleVoice() {
+    const value = this.name.split("-").at(-2);
+    return isExampleVoice(this.language, value) ? value : defaultVoices[this.language];
   }
 
   override createTranscriber() {
@@ -45,7 +51,7 @@ export class Call extends VoiceAgent<Env> {
         const response = await this.env.SPEECH.getByName("tutor")
           .fetch("https://speech.internal/speak", {
             method: "POST",
-            body: JSON.stringify({ language: this.language, phrase, slow: false }),
+            body: JSON.stringify({ language: this.language, phrase, slow: false, voice: this.exampleVoice }),
             signal,
           })
           .catch(() => null);
