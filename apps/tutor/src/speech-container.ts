@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { defaultVoices, isExampleVoice } from "./example-voices";
 import { isLanguage } from "./languages";
 import { SpeechPool } from "./speech-pool";
 
@@ -75,7 +76,7 @@ export async function speak(request: Request, speech: DurableObjectNamespace<Spe
   if (!size || size > 4096 || !request.headers.get("Content-Type")?.startsWith("application/json"))
     return new Response(null, { status: 400 });
   const data = await request
-    .json<{ language?: unknown; phrase?: unknown; slow?: unknown }>()
+    .json<{ language?: unknown; phrase?: unknown; slow?: unknown; voice?: unknown }>()
     .catch(() => null);
   if (
     typeof data?.language !== "string" ||
@@ -87,9 +88,11 @@ export async function speak(request: Request, speech: DurableObjectNamespace<Spe
   )
     return new Response(null, { status: 400 });
   const { language, phrase, slow } = data;
+  const voice = data.voice === undefined ? defaultVoices[language] : data.voice;
+  if (!isExampleVoice(language, voice)) return new Response(null, { status: 400 });
   return speech.getByName("tutor").fetch("https://speech.internal/speak", {
     method: "POST",
     signal: request.signal,
-    body: JSON.stringify({ language, phrase, slow }),
+    body: JSON.stringify({ language, phrase, slow, voice }),
   });
 }

@@ -1,5 +1,5 @@
 import type * as Ort from "onnxruntime-web/wasm";
-import type { NeuralLanguage } from "./languages";
+import type { ScribeLanguage } from "./languages";
 import type { Engine } from "./synthesis";
 
 type Vocabulary = Record<string, number | number[]>;
@@ -38,7 +38,7 @@ export function latinTokens(text: string, vocab: Vocabulary) {
 
 export async function phonemes(
   engine: Engine,
-  language: NeuralLanguage,
+  language: ScribeLanguage,
   words: string,
   wasmBinary?: ArrayBuffer,
 ) {
@@ -59,7 +59,7 @@ export async function phonemes(
 }
 
 export async function loadVoice(
-  language: NeuralLanguage,
+  language: ScribeLanguage,
   model: Uint8Array,
   vocabulary: Vocabulary,
   { InferenceSession, Tensor }: typeof Ort,

@@ -1,7 +1,8 @@
 import { stopRecordingPlayback } from "./voice-player";
 import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
 import { wordStarts } from "./word-timing";
-import { hasNeuralVoice, type Language, type NeuralLanguage, languages } from "./languages";
+import { defaultVoices, exampleVoices, isExampleVoice } from "./example-voices";
+import { hasScribeVoice, type Language, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
 const status = document.getElementById("status")!;
@@ -46,19 +47,51 @@ function choose(option: HTMLButtonElement) {
   stop();
   unload();
   mode.value = option.dataset.engine!;
+  document.getElementById("example-picker")!.hidden = mode.value !== "cloud";
   const label = option.querySelector("span")!.firstChild!.textContent!;
-  mode.title = "Pronunciation accuracy · " + option.querySelector("small")!.textContent;
-  mode.setAttribute("aria-label", "Pronunciation accuracy, " + label);
+  mode.title = "Example playback · " + option.querySelector("small")!.textContent;
+  mode.setAttribute("aria-label", "Example playback, " + label);
   mode.querySelector("span")!.replaceChildren(option.querySelector("svg")!.cloneNode(true), label);
   options.forEach((row) => row.setAttribute("aria-pressed", String(row === option)));
   closePicker();
 }
 
-let preference = "cloud";
-try {
-  preference = localStorage.getItem("scribe-engine") ?? preference;
-} catch {}
-choose(Array.from(options).find((option) => option.dataset.engine === preference) ?? options[0]!);
+const examples = document.querySelector<HTMLSelectElement>("#example-voice")!;
+let activeLanguage: Language;
+
+export function selectedExample(language: Language) {
+  if (mode.value === "cloud" && isExampleVoice(language, examples.value)) return examples.value;
+  return defaultVoices[language];
+}
+
+export function setPlaybackLanguage(language: Language) {
+  activeLanguage = language;
+  examples.replaceChildren(...exampleVoices(language).map(([id, label]) => new Option(label, id)));
+  examples.value = defaultVoices[language];
+  let engine = "cloud";
+  try {
+    const stored = localStorage.getItem("scribe-example-" + language);
+    if (isExampleVoice(language, stored)) examples.value = stored;
+    engine =
+      localStorage.getItem("scribe-engine-" + language) ??
+      (hasScribeVoice(language) ? localStorage.getItem("scribe-engine") : null) ??
+      engine;
+  } catch {}
+  options.forEach((option) => {
+    option.hidden = option.dataset.engine === "device" && !hasScribeVoice(language);
+  });
+  choose(
+    Array.from(options).find((option) => !option.hidden && option.dataset.engine === engine) ??
+      options[0]!,
+  );
+}
+
+examples.onchange = () => {
+  stop();
+  try {
+    localStorage.setItem("scribe-example-" + activeLanguage, examples.value);
+  } catch {}
+};
 
 mode.onclick = () => {
   if (!menu.hidden) return closePicker();
@@ -66,18 +99,20 @@ mode.onclick = () => {
   mode.setAttribute("aria-expanded", "true");
   menu.querySelector<HTMLButtonElement>('[aria-pressed="true"]')!.focus();
 };
-options.forEach((option, i) => {
+options.forEach((option) => {
   option.onclick = () => {
     choose(option);
     try {
-      localStorage.setItem("scribe-engine", mode.value);
+      localStorage.setItem("scribe-engine-" + activeLanguage, mode.value);
     } catch {}
     mode.focus();
   };
   option.onkeydown = (event) => {
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
-      options[(i + (event.key === "ArrowUp" ? -1 : 1) + options.length) % options.length]!.focus();
+      const visible = Array.from(options).filter((row) => !row.hidden);
+      const i = visible.indexOf(option);
+      visible[(i + (event.key === "ArrowUp" ? -1 : 1) + visible.length) % visible.length]!.focus();
     }
   };
 });
@@ -109,8 +144,9 @@ async function decode(ctx: AudioContext, response: Response): Promise<Recording>
   return { clip };
 }
 
-async function naturalVoice(ctx: AudioContext, language: NeuralLanguage, phrase: string, slow: boolean) {
-  if (phrase === languages[language].greeting) {
+async function neuralVoice(ctx: AudioContext, language: Language, phrase: string, slow: boolean) {
+  const voice = selectedExample(language);
+  if (voice === defaultVoices[language] && phrase === languages[language].greeting) {
     const response = await fetch(`/speech/${language}-neural${slow ? "-slow" : ""}.wav`);
     if (!response.ok) throw new Error("Missing neural greeting");
     return decode(ctx, response);
@@ -126,7 +162,7 @@ async function naturalVoice(ctx: AudioContext, language: NeuralLanguage, phrase:
       const response = await fetch("/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ language, phrase, slow }),
+        body: JSON.stringify({ language, phrase, slow, voice }),
         signal: controller.signal,
       });
       if (!response.ok) throw new Error("Cloud voice unavailable");
@@ -136,6 +172,7 @@ async function naturalVoice(ctx: AudioContext, language: NeuralLanguage, phrase:
       if (cancel === abort) cancel = undefined;
     }
   }
+  if (!hasScribeVoice(language)) throw new Error("Device voice unavailable");
   if (loaded !== language) {
     unload();
     if (reader.hidden && !current?.source)
@@ -209,8 +246,8 @@ export function selectedSpeaker() {
 function displaySpeaker() {
   const name = speakers[speaker].name;
   speakerButton.querySelector("span")!.textContent = name;
-  speakerButton.title = "Scribe voice · " + name;
-  speakerButton.setAttribute("aria-label", "Scribe voice, " + name);
+  speakerButton.title = "English voice · " + name;
+  speakerButton.setAttribute("aria-label", "English voice, " + name);
   speakerPicker.querySelectorAll<HTMLButtonElement>("[data-speaker]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.speaker === speaker));
   });
@@ -335,10 +372,10 @@ async function pronunciation(
   phrase: string,
   signal: AbortSignal,
 ) {
-  const neural = hasNeuralVoice(language) && mode.value !== "basic";
+  const neural = mode.value !== "basic";
   if (neural) {
     try {
-      return { ...(await naturalVoice(ctx, language, phrase, slow)), fallback: false };
+      return { ...(await neuralVoice(ctx, language, phrase, slow)), fallback: false };
     } catch {
       signal.throwIfAborted();
       if (reader.hidden) status.textContent = "Neural voice unavailable. Loading basic voice…";

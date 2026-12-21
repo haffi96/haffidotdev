@@ -1,6 +1,7 @@
+import { kokoroStyles } from "../src/example-voices.ts";
 export const directory = ".wrangler/playground/";
 export const paola = "it_IT-paola-medium.onnx";
-export const styles = ["am_onyx", "af_heart", "am_fenrir", "bf_emma", "bm_george", "if_sara"];
+export const styles = Object.keys(kokoroStyles);
 const files = ["model.onnx", "tokenizer.json", ...styles.map((v) => v + ".bin")];
 export function localModels(existsSync = () => true) {
   return [

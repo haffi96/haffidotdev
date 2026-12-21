@@ -15,6 +15,7 @@ import {
 } from "./languages";
 import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
 import { hasVoiceReply } from "./voice-note";
+import { defaultVoices, isExampleVoice } from "./example-voices";
 import { voiceSettings } from "./voice-settings";
 import { page } from "./page";
 import { speak, Speech } from "./speech-container";
@@ -376,10 +377,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     )
       return new Response("Call refused.", { status: 403 });
     const speaker = url.searchParams.get("speaker") ?? defaultSpeaker;
-    if (!isSpeaker(speaker)) return new Response("Unknown voice.", { status: 400 });
+    const example = url.searchParams.get("example") ?? defaultVoices[call];
+    if (!isSpeaker(speaker) || !isExampleVoice(call, example))
+      return new Response("Unknown voice.", { status: 400 });
     if (!(await env.CALL_LIMIT.limit({ key })).success) return limited();
     const lesson = env.LESSONS.idFromName(`${call}:${id}`);
-    const agent = await getAgentByName(env.CALLS, `${call}-${lesson}-${speaker}`);
+    const agent = await getAgentByName(env.CALLS, `${call}-${lesson}-${example}-${speaker}`);
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
     headers.set("X-Scribe-Session", session ?? "");

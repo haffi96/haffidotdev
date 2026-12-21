@@ -85,7 +85,7 @@ const closeIcon = icon('<path d="m6 6 12 12M6 18 18 6"/>');
 const tick = icon('<path d="m4 12 5 5L20 6"/>');
 const choices = [
   ["cloud", "Cloud", "Neural pronunciation on Cloudflare. Sends the phrase for playback.", '<path d="M6 19a5 5 0 1 1 .7-10A6.5 6.5 0 0 1 19 10a4.5 4.5 0 0 1-1 9Z"/>'],
-  ["device", "Device", "Same model as Cloud, on your device. Downloads up to 75 MB.", '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>'],
+  ["device", "Device", "Scribe Neural on your device. Downloads up to 75 MB.", '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>'],
   ["basic", "Basic", "Fast local speech with simpler pronunciation rules.", '<path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>'],
 ] as const;
 
@@ -123,7 +123,7 @@ const historyPanel = `
 const dialogs = `
 <dialog class="sheet" id="speaker-picker" aria-labelledby="speaker-title" aria-describedby="speaker-hint">
   <button class="dismiss" aria-label="Close">${closeIcon}</button>
-  <h2 id="speaker-title">Scribe voice</h2>
+  <h2 id="speaker-title">English voice</h2>
   <p id="speaker-hint">Choose the English voice for Read aloud and calls. Language examples keep their own pronunciation.</p>
   <div class="speakers">
     ${Object.entries(speakers).map(([key, {name,hint}])=>`<div class="speaker-row">
@@ -156,11 +156,11 @@ const dialogs = `
 
 const playerPicker = `
 <div id="player-picker">
-  <span>Pronunciation accuracy</span>
+  <span>Example playback</span>
   <button id="mode" aria-expanded="false" aria-controls="engines" class="flex items-center gap-1">
     <span class="flex items-center gap-1"></span>${icon('<path d="m6 10 6 6 6-6"/>')}
   </button>
-  <div id="engines" role="group" aria-label="Pronunciation accuracy" hidden>
+  <div id="engines" role="group" aria-label="Example playback" hidden>
     ${choices.map(([key,label,hint,path])=>`<button class="option" data-engine="${key}" aria-pressed="false">
       ${icon(path)}<span>${label}<small>${hint}</small></span>${tick}
     </button>`).join("")}
@@ -255,14 +255,17 @@ ${historyPanel}
       </div>
     </form>
     <footer id="playback" aria-label="Voice and playback settings" hidden>
-      <div><span>Scribe voice</span>
+      <div><span>English voice</span>
         <button id="speaker" class="flex items-center gap-1" aria-haspopup="dialog" aria-controls="speaker-picker">
           ${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}
           <span></span>${icon('<path d="m6 10 6 6 6-6"/>')}
         </button>
       </div>
       ${playerPicker}
-      <div id="basic-only" hidden><span>Example voice</span>Basic · approximate</div>
+      <div id="example-picker">
+        <label for="example-voice">Example voice</label>
+        <select id="example-voice"></select>
+      </div>
       <div><span>Example speed</span><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></div>
       <!--voice-settings-->
       <a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a>

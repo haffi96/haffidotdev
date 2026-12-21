@@ -3,16 +3,16 @@ import { startCall } from "./call";
 import { hasVoiceReply, noteDuration } from "./voice-note";
 import { record, type Recording } from "./recorder";
 import { forgetRecordings, saveRecording, voicePlayer } from "./voice-player";
-import { closePicker, play, renderReply, stop, selectedSpeaker } from "./playback";
 import {
-  collectionOf,
-  hasNeuralVoice,
-  isLanguage,
-  languages,
-  lessonId,
-  type Language,
-  type Message,
-} from "./languages";
+  closePicker,
+  play,
+  renderReply,
+  stop,
+  selectedSpeaker,
+  setPlaybackLanguage,
+  selectedExample,
+} from "./playback";
+import { collectionOf, isLanguage, languages, lessonId, type Language, type Message } from "./languages";
 
 const byId = (id: string) => document.getElementById(id)!;
 const text = document.querySelector("textarea")!;
@@ -340,9 +340,7 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
   byId("greeting").lang = subject.tag;
   byId("greeting").textContent = subject.greeting;
   byId("meaning").textContent = subject.meaning;
-  const neural = hasNeuralVoice(language);
-  byId("player-picker").hidden = !neural;
-  byId("basic-only").hidden = neural;
+  setPlaybackLanguage(language);
   byId("voice").textContent = "Voice credits · " + subject.voice;
   byId("conversation-starter").textContent =
     "conversation" in subject ? subject.conversation : "Say hello";
@@ -437,7 +435,7 @@ byId("mic").onclick = () => {
 byId("call").onclick = () => {
   if (busy) return;
   voiceMode(true);
-  startCall(language, session, selectedSpeaker(), async (notice) => {
+  startCall(language, session, selectedSpeaker(), selectedExample(language), async (notice) => {
     await shelf.refresh();
     voiceMode(false);
     await lesson("GET");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasNeuralVoice, languages } from "../src/languages.ts";
+import { defaultVoices } from "../src/example-voices.ts";
+import { hasScribeVoice, languages } from "../src/languages.ts";
 
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
 const live = process.env.TUTOR_LIVE === "1";
@@ -44,6 +45,9 @@ test("speech requests require same origin and a bounded phrase", async () => {
   for (const invalid of [
     { language: "other" },
     { slow: "false" },
+    { voice: "eleven_v4" },
+    { language: "klingon", voice: "scribe" },
+    { voice: "../model" },
     { phrase: "..." },
     { phrase: "a".repeat(301) },
   ])
@@ -60,9 +64,11 @@ for (const [language, { passage }] of Object.entries(languages)) {
       assert.match(response.headers.get("Cache-Control"), /no-store/);
       const wav = Buffer.from(await response.arrayBuffer());
       assert.equal(wav.toString("ascii", 0, 4), "RIFF");
-      assert.equal(wav.readUInt32LE(24), 22050);
+      const rate =
+        defaultVoices[language] === "scribe" || defaultVoices[language] === "paola" ? 22050 : 24000;
+      assert.equal(wav.readUInt32LE(24), rate);
       const starts = JSON.parse(response.headers.get("X-Word-Starts"));
-      if (hasNeuralVoice(language)) {
+      if (hasScribeVoice(language)) {
         assert.equal(starts.length, passage.split(" — ")[1].split(/\s+/).length);
         assert.equal(starts[0], 0);
         assert.ok(
@@ -77,6 +83,18 @@ for (const [language, { passage }] of Object.entries(languages)) {
     }
   });
 }
+
+test("a lesson can switch between Piper and Kokoro voices", async () => {
+  const clips = new Set();
+  for (const voice of ["paola", "am_fenrir", "af_heart"]) {
+    const response = await request({ language: "dothraki", phrase: "Hajas!", slow: false, voice });
+    assert.equal(response.status, 200);
+    const wav = Buffer.from(await response.arrayBuffer());
+    assert.equal(wav.readUInt32LE(24), voice === "paola" ? 22050 : 24000);
+    clips.add(wav.toString("base64"));
+  }
+  assert.equal(clips.size, 3);
+});
 
 test("a burst of simultaneous speech requests returns distinct playable clips", async () => {
   const clips = await Promise.all(

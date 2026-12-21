@@ -29,7 +29,7 @@ export async function pronunciation(language, text) {
 }
 
 let session, vocab;
-async function kokoro(input, voice) {
+async function kokoro(input, voice, slow) {
   if (!styles.includes(voice)) throw Error("Invalid voice");
   vocab ??= JSON.parse(await readFile(directory + "tokenizer.json", "utf8")).model.vocab;
   session ??= await ort.InferenceSession.create(
@@ -55,7 +55,7 @@ async function kokoro(input, voice) {
   const result = await session.run({
     input_ids: new ort.Tensor("int64", BigInt64Array.from([0, ...ids, 0], BigInt), [1, ids.length + 2]),
     style: new ort.Tensor("float32", style.slice(start, start + 256), [1, 256]),
-    speed: new ort.Tensor("float32", [0.95], [1]),
+    speed: new ort.Tensor("float32", [slow ? 0.68 : 0.95], [1]),
   });
   const data = result.waveform.data;
   const peak = data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
@@ -67,9 +67,9 @@ async function kokoro(input, voice) {
 }
 
 const loaded = new Map();
-export async function localAudio({ id, language, voice, text, ipa }) {
-  if (id === "basic") return synthesize(espeak, language, text, false);
-  if (id === "kokoro") return kokoro(ipa || (await pronunciation(language, text)), voice);
+export async function localAudio({ id, language, voice, text, ipa, slow = false }) {
+  if (id === "basic") return synthesize(espeak, language, text, slow);
+  if (id === "kokoro") return kokoro(ipa || (await pronunciation(language, text)), voice, slow);
   const italian = id === "paola";
   if (!loaded.has(id)) {
     const path = italian ? directory + paola : (native ? "models/" : ".wrangler/voices/") + language;
@@ -87,9 +87,14 @@ export async function localAudio({ id, language, voice, text, ipa }) {
       ),
     );
   }
-  const { pcm } = await renderPhrase(italian && ipa ? ipa : text, false, async (part, slow) => {
+  const { pcm } = await renderPhrase(italian && ipa ? ipa : text, slow, async (part, speed) => {
     const input = id === "latin" || (italian && ipa) ? part : await pronunciation(language, part);
-    return loaded.get(id)(input, slow);
+    return loaded.get(id)(input, speed);
   });
   return wav(pcm);
+}
+
+// Use the same pronunciation and audio as the playground.
+export function exampleAudio(language, text, voice, slow) {
+  return localAudio({ id: voice === "paola" ? "paola" : "kokoro", language, voice, text, slow });
 }

@@ -114,11 +114,11 @@ export function collectionOf(language: Language) {
   return Object.hasOwn(fictional, language) ? "Fictional" : "Natural";
 }
 
-// Model files exported by voices/export.py. Other languages use eSpeak directly.
-const neuralVoices = ["norse", "farsi", "latin"] as const satisfies readonly Language[];
-export type NeuralLanguage = (typeof neuralVoices)[number];
-export function hasNeuralVoice(language: Language): language is NeuralLanguage {
-  return neuralVoices.some((key) => key === language);
+// Language-specific Scribe Neural models also available for Device playback.
+const scribeVoices = ["norse", "farsi", "latin"] as const satisfies readonly Language[];
+export type ScribeLanguage = (typeof scribeVoices)[number];
+export function hasScribeVoice(language: Language): language is ScribeLanguage {
+  return scribeVoices.some((key) => key === language);
 }
 
 export type VoiceNote = { id: string; transcript: string; seconds: number };
