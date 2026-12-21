@@ -1,5 +1,5 @@
 {
-  "name": "scribe-voice-playground",
+  "name": "lingua-voice-playground",
   "compatibility_date": "2026-12-19",
   "ai": { "binding": "AI", "remote": true }
 }

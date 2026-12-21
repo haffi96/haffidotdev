@@ -362,7 +362,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       entries.sort((a, b) => b.updated - a.updated),
       {
         status: unavailable.length === subjects.length ? 503 : 200,
-        headers: { "X-Scribe-Unavailable": unavailable.join(",") },
+        headers: { "X-Lingua-Unavailable": unavailable.join(",") },
       },
     );
   }
@@ -390,9 +390,9 @@ async function route(request: Request, env: Env): Promise<Response> {
     const agent = await getAgentByName(env.CALLS, `${call}-${lesson}-${mode}${example}-${speaker}`);
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
-    headers.set("X-Scribe-Session", session ?? "");
-    headers.set("X-Scribe-IP", key);
-    headers.set("X-Scribe-Lesson", `${call}:${id}`);
+    headers.set("X-Lingua-Session", session ?? "");
+    headers.set("X-Lingua-IP", key);
+    headers.set("X-Lingua-Lesson", `${call}:${id}`);
     return agent.fetch(url.origin + url.pathname, { headers });
   }
   if (

@@ -3,7 +3,7 @@ import { noteDuration, validNote } from "./voice-note.ts";
 
 type Scores = Partial<Record<"clear" | "endings" | "rushed" | "pauses" | "english", { noul: number }>>;
 type SpokenTurn = { text: string; voice: VoiceNote; cues: string };
-export const notePrefix = "[Scribe voice note] ";
+export const notePrefix = "[Lingua voice note] ";
 
 export function voiceTurn(text: string): SpokenTurn | undefined {
   if (!text.startsWith(notePrefix)) return;

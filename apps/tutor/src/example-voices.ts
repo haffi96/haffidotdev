@@ -10,7 +10,7 @@ export const kokoroStyles = {
   if_sara: "Sara",
 } as const;
 
-export type ExampleVoice = "scribe" | "paola" | keyof typeof kokoroStyles;
+export type ExampleVoice = "lingua" | "paola" | keyof typeof kokoroStyles;
 
 export const defaultVoices = {
   dothraki: "paola",
@@ -22,12 +22,12 @@ export const defaultVoices = {
 } as const satisfies Record<Language, ExampleVoice>;
 
 export function isExampleVoice(language: Language, value: unknown): value is ExampleVoice {
-  return value === "scribe"
-    ? Object.hasOwn(scribeNames, language)
+  return value === "lingua"
+    ? Object.hasOwn(linguaNames, language)
     : value === "paola" || (typeof value === "string" && Object.hasOwn(kokoroStyles, value));
 }
 
-const scribeNames: Partial<Record<Language, string>> = {
+const linguaNames: Partial<Record<Language, string>> = {
   norse: "Búi",
   farsi: "Ganji",
   latin: "Vox Classica",
@@ -42,8 +42,8 @@ export function exampleVoices(language: Language) {
   }
   add("paola", "Paola", "Piper");
   for (const [id, name] of Object.entries(kokoroStyles)) add(id, name, "Kokoro 82M");
-  const scribe = scribeNames[language];
-  if (scribe) add("scribe", scribe, "Lingua Neural");
+  const lingua = linguaNames[language];
+  if (lingua) add("lingua", lingua, "Lingua Neural");
   return choices;
 }
 
@@ -51,7 +51,7 @@ export function exampleVoices(language: Language) {
 export function greetingFile(language: Language, voice: ExampleVoice, slow: boolean) {
   const suffix = slow ? "-slow.wav" : ".wav";
   if (voice === defaultVoices[language]) return language + "-neural" + suffix;
-  if (voice === "scribe" && scribeNames[language]) return language + "-scribe" + suffix;
+  if (voice === "lingua" && linguaNames[language]) return language + "-lingua" + suffix;
 }
 
 export function sampleFile(language: Language, id: string) {

@@ -14,7 +14,7 @@ const remove = document.querySelector<HTMLDialogElement>("#delete-lesson")!;
 
 let expanded = true;
 try {
-  expanded = localStorage.getItem("scribe-sidebar") !== "closed";
+  expanded = localStorage.getItem("lingua-sidebar") !== "closed";
 } catch {}
 
 function panel(open: boolean) {
@@ -32,7 +32,7 @@ function setOpen(open: boolean) {
   if (!narrow.matches) {
     expanded = open;
     try {
-      localStorage.setItem("scribe-sidebar", open ? "open" : "closed");
+      localStorage.setItem("lingua-sidebar", open ? "open" : "closed");
     } catch {}
   }
   if (!open) toggle.focus();
@@ -158,7 +158,7 @@ export function lessonHistory(
         if (!response.ok) throw new Error();
         const data: LessonSummary[] = await response.json();
         if (request !== revision) return;
-        unavailable = (response.headers.get("X-Scribe-Unavailable") ?? "").split(",").filter(isLanguage);
+        unavailable = (response.headers.get("X-Lingua-Unavailable") ?? "").split(",").filter(isLanguage);
         // Keep the last good rows for failed languages only. A successful empty
         // result means the lesson was deleted and must disappear from the drawer.
         lessons = [...data, ...lessons.filter((item) => unavailable.includes(item.language))].sort(

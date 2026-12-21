@@ -115,10 +115,10 @@ export function collectionOf(language: Language) {
 }
 
 // Language-specific Lingua Neural models also available for Device playback.
-const scribeVoices = ["norse", "farsi", "latin"] as const satisfies readonly Language[];
-export type ScribeLanguage = (typeof scribeVoices)[number];
-export function hasScribeVoice(language: Language): language is ScribeLanguage {
-  return scribeVoices.some((key) => key === language);
+const linguaVoices = ["norse", "farsi", "latin"] as const satisfies readonly Language[];
+export type LinguaLanguage = (typeof linguaVoices)[number];
+export function hasLinguaVoice(language: Language): language is LinguaLanguage {
+  return linguaVoices.some((key) => key === language);
 }
 
 export type VoiceNote = { id: string; transcript: string; seconds: number };

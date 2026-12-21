@@ -19,7 +19,7 @@ import { CallInput, callTranscript } from "../src/call-listen.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
-import { collectionOf, hasScribeVoice, isLanguage, languages } from "../src/languages.ts";
+import { collectionOf, hasLinguaVoice, isLanguage, languages } from "../src/languages.ts";
 import {
   defaultVoices,
   exampleVoices,
@@ -64,12 +64,12 @@ test("fictional lessons have distinct keys and use cloud neural voices", () => {
   for (const language of ["dothraki", "quenya", "klingon"]) {
     assert.ok(isLanguage(language));
     assert.equal(collectionOf(language), "Fictional");
-    assert.equal(hasScribeVoice(language), false);
+    assert.equal(hasLinguaVoice(language), false);
     assert.ok(languages[language].scenario);
   }
   for (const language of ["latin", "farsi", "norse"]) {
     assert.equal(collectionOf(language), "Natural");
-    assert.equal(hasScribeVoice(language), true);
+    assert.equal(hasLinguaVoice(language), true);
   }
   assert.equal(isLanguage("elvish"), false);
   assert.equal(isLanguage("toString"), false);
@@ -77,13 +77,13 @@ test("fictional lessons have distinct keys and use cloud neural voices", () => {
 
 test("lesson voices are self-hosted and limited to models for the selected language", () => {
   for (const language of Object.keys(languages)) {
-    assert.equal(isExampleVoice(language, "scribe"), hasScribeVoice(language));
+    assert.equal(isExampleVoice(language, "lingua"), hasLinguaVoice(language));
     const choices = exampleVoices(language).map(([id]) => id);
     assert.equal(defaultVoices[language], "paola");
     assert.deepEqual(choices, [
       "paola",
       ...Object.keys(kokoroStyles),
-      ...(hasScribeVoice(language) ? ["scribe"] : []),
+      ...(hasLinguaVoice(language) ? ["lingua"] : []),
     ]);
     for (const id of choices) assert.ok(isExampleVoice(language, id));
     for (const id of ["eleven_v4", "kokoro-82m", "inworld/tts-2", "../file", "toString", null, 4])
@@ -97,8 +97,8 @@ test("Paola and Device greetings stay separate at both speeds", () => {
       const suffix = slow ? "-slow.wav" : ".wav";
       assert.equal(greetingFile(language, "paola", slow), language + "-neural" + suffix);
       assert.equal(
-        greetingFile(language, "scribe", slow),
-        hasScribeVoice(language) ? language + "-scribe" + suffix : undefined,
+        greetingFile(language, "lingua", slow),
+        hasLinguaVoice(language) ? language + "-lingua" + suffix : undefined,
       );
       assert.equal(greetingFile(language, "am_onyx", slow), undefined);
     }
@@ -110,7 +110,7 @@ test("the language picker puts the default first and gives each voice a distinct
   for (const language of Object.keys(languages)) {
     const choices = exampleVoices(language);
     assert.equal(choices[0][0], defaultVoices[language]);
-    assert.equal(choices.length, hasScribeVoice(language) ? 8 : 7);
+    assert.equal(choices.length, hasLinguaVoice(language) ? 8 : 7);
     assert.match(choices[0][1].hint, /Default/);
     assert.equal(new Set(choices.map(([, details]) => details.name)).size, choices.length);
     for (const [id, { name, hint }] of choices) {
@@ -538,6 +538,7 @@ test("audio goes to both models and the tutor gets a spoken turn separate from t
   } };
   const turn = await processNote(ai, makeRequest("auto"), "farsi", "Farsi");
   assert.deepEqual(calls, [undefined, "fa"]);
+  assert.ok(turn.startsWith("[Lingua voice note] "));
   const message = userMessage(turn);
   assert.equal(message.voice.id, id);
   assert.equal(message.voice.transcript, "سلام");

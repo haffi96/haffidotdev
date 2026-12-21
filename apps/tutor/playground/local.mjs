@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 // The existing container has native CPU inference. The desktop server uses WASM.
-const native = process.env.SCRIBE_ORT === "cpu";
+const native = process.env.LINGUA_ORT === "cpu";
 const ort = native ? await import("onnxruntime-node") : await import("onnxruntime-web/wasm");
 const backend = native ? "cpu" : "wasm";
 import espeak from "espeak-ng";

@@ -123,9 +123,9 @@ export class Call extends VoiceAgent<Env> {
   override onConnect(connection: Connection, context: ConnectionContext) {
     this.clients.set(connection.id, {
       input: new CallInput(),
-      session: context.request.headers.get("X-Scribe-Session")!,
-      lesson: context.request.headers.get("X-Scribe-Lesson")!,
-      key: context.request.headers.get("X-Scribe-IP")!,
+      session: context.request.headers.get("X-Lingua-Session")!,
+      lesson: context.request.headers.get("X-Lingua-Lesson")!,
+      key: context.request.headers.get("X-Lingua-IP")!,
     });
   }
 

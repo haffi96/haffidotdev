@@ -21,7 +21,7 @@ async function synthesize({ language, phrase, slow, voice: choice = defaultVoice
     typeof slow !== "boolean"
   )
     throw new Error("Invalid phrase");
-  if (choice !== "scribe") return { audio: await exampleAudio(language, phrase, choice, slow) };
+  if (choice !== "lingua") return { audio: await exampleAudio(language, phrase, choice, slow) };
   let voice = voices.get(language);
   if (!voice) {
     const model = await readFile(`models/${language}.onnx`);

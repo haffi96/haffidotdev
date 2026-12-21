@@ -126,7 +126,7 @@ function setTheme(dark: boolean) {
 
 let preference: string | null = null;
 try {
-  preference = localStorage.getItem("scribe-theme");
+  preference = localStorage.getItem("lingua-theme");
 } catch {
   // Storage may be disabled in a private browsing window.
 }
@@ -139,7 +139,7 @@ theme.onclick = () => {
   systemDark.onchange = null;
   setTheme(document.documentElement.dataset.theme !== "dark");
   try {
-    localStorage.setItem("scribe-theme", document.documentElement.dataset.theme!);
+    localStorage.setItem("lingua-theme", document.documentElement.dataset.theme!);
   } catch {
     // Keep the choice for the current page.
   }

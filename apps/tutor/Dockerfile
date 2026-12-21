@@ -14,7 +14,7 @@ RUN node playground/download.mjs && cd .wrangler/playground && \
 
 FROM node:24-bookworm-slim
 WORKDIR /app
-ENV SCRIBE_ORT=cpu
+ENV LINGUA_ORT=cpu
 COPY --from=auditions /app/kokoro-aa .wrangler/playground/
 COPY --from=auditions /app/kokoro-ab .wrangler/playground/
 COPY --from=auditions /app/kokoro-ac .wrangler/playground/

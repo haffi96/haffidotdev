@@ -1,12 +1,12 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-const cookie = "__Host-scribe-voices";
+const cookie = "__Host-lingua-voices";
 const lifetime = 8 * 60 * 60;
 const seconds = () => Math.floor(Date.now() / 1000);
 const sign = (key, origin, expires) =>
   createHmac("sha256", key)
-    .update("scribe-voices/" + origin + "/" + expires)
+    .update("lingua-voices/" + origin + "/" + expires)
     .digest("base64url");
 const equal = (a, b) =>
   Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));

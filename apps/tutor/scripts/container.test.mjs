@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasScribeVoice, languages } from "../src/languages.ts";
+import { hasLinguaVoice, languages } from "../src/languages.ts";
 
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
 const live = process.env.TUTOR_LIVE === "1";
@@ -58,7 +58,7 @@ test("speech requests require same origin and a bounded phrase", async () => {
     { language: "other" },
     { slow: "false" },
     { voice: "eleven_v4" },
-    { language: "klingon", voice: "scribe" },
+    { language: "klingon", voice: "lingua" },
     { voice: "../model" },
     { phrase: "..." },
     { phrase: "a".repeat(301) },
@@ -102,11 +102,11 @@ test("a lesson can switch between Piper and Kokoro voices", async () => {
 test("a burst of simultaneous speech requests returns distinct playable clips", async () => {
   const requests = [
     ...Object.keys(languages)
-      .filter(hasScribeVoice)
+      .filter(hasLinguaVoice)
       .map((language) => ({
         language,
         phrase: languages[language].passage.split(" — ")[1],
-        voice: "scribe",
+        voice: "lingua",
       })),
     ...["Salvē", "Grātiās tibi agō", "Quid agis"].map((phrase) => ({ language: "latin", phrase })),
   ];
@@ -118,7 +118,7 @@ test("a burst of simultaneous speech requests returns distinct playable clips", 
       assert.equal(wav.toString("ascii", 0, 4), "RIFF");
       assert.equal(wav.readUInt32LE(24), 22050);
       assert.ok(wav.byteLength > 1000);
-      if (input.voice === "scribe") {
+      if (input.voice === "lingua") {
         const starts = JSON.parse(response.headers.get("X-Word-Starts"));
         assert.equal(starts.length, input.phrase.split(/\s+/).length);
         assert.equal(starts[0], 0);

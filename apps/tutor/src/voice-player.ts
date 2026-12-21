@@ -4,7 +4,7 @@ import type { VoiceNote } from "./languages";
 // browser's Cache Storage after processing and is never fetched by URL.
 const memory = new Map<string, Blob>();
 const key = (session: string, id: string) => "/voice-notes/" + session + "/" + id;
-const cache = () => caches.open("scribe-voice-notes");
+const cache = () => caches.open("lingua-voice-notes");
 
 export async function saveRecording(session: string, id: string, audio: Blob) {
   const path = key(session, id);

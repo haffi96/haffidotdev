@@ -2,7 +2,7 @@ import { stopRecordingPlayback } from "./voice-player";
 import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
 import { wordStarts } from "./word-timing";
 import { defaultVoices, exampleVoices, greetingFile, isExampleVoice, sampleFile } from "./example-voices";
-import { hasScribeVoice, type Language, languages } from "./languages";
+import { hasLinguaVoice, type Language, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
 const status = document.getElementById("status")!;
@@ -74,16 +74,16 @@ export function setPlaybackLanguage(language: Language) {
   examples.value = defaultVoices[language];
   let engine = "cloud";
   try {
-    const stored = localStorage.getItem("scribe-example-" + language);
+    const stored = localStorage.getItem("lingua-example-" + language);
     if (isExampleVoice(language, stored)) examples.value = stored;
     engine =
-      localStorage.getItem("scribe-engine-" + language) ??
-      (hasScribeVoice(language) ? localStorage.getItem("scribe-engine") : null) ??
+      localStorage.getItem("lingua-engine-" + language) ??
+      (hasLinguaVoice(language) ? localStorage.getItem("lingua-engine") : null) ??
       engine;
   } catch {}
   displayExample();
   options.forEach((option) => {
-    option.hidden = option.dataset.engine === "device" && !hasScribeVoice(language);
+    option.hidden = option.dataset.engine === "device" && !hasLinguaVoice(language);
   });
   choose(
     Array.from(options).find((option) => !option.hidden && option.dataset.engine === engine) ??
@@ -101,7 +101,7 @@ options.forEach((option) => {
   option.onclick = () => {
     choose(option);
     try {
-      localStorage.setItem("scribe-engine-" + activeLanguage, mode.value);
+      localStorage.setItem("lingua-engine-" + activeLanguage, mode.value);
     } catch {}
     mode.focus();
   };
@@ -143,7 +143,7 @@ async function decode(ctx: AudioContext, response: Response): Promise<Recording>
 }
 
 async function neuralVoice(ctx: AudioContext, language: Language, phrase: string, slow: boolean) {
-  const voice = mode.value === "device" ? "scribe" : selectedExample(language);
+  const voice = mode.value === "device" ? "lingua" : selectedExample(language);
   const greeting = greetingFile(language, voice, slow);
   if (greeting && phrase === languages[language].greeting) {
     const response = await fetch("/speech/" + greeting);
@@ -171,7 +171,7 @@ async function neuralVoice(ctx: AudioContext, language: Language, phrase: string
       if (cancel === abort) cancel = undefined;
     }
   }
-  if (!hasScribeVoice(language)) throw new Error("Device voice unavailable");
+  if (!hasLinguaVoice(language)) throw new Error("Device voice unavailable");
   if (loaded !== language) {
     unload();
     if (reader.hidden && !current?.source)
@@ -234,7 +234,7 @@ const sampleStatus = document.getElementById("sample-status")!;
 const sampleHint = sampleStatus.textContent;
 let speaker: Speaker = defaultSpeaker;
 try {
-  const saved = localStorage.getItem("scribe-speaker");
+  const saved = localStorage.getItem("lingua-speaker");
   if (isSpeaker(saved)) speaker = saved;
 } catch {}
 
@@ -324,13 +324,13 @@ speakerPicker.onclick = (event) => {
   if (isExampleVoice(activeLanguage, choice)) {
     examples.value = choice;
     try {
-      localStorage.setItem("scribe-example-" + activeLanguage, choice);
+      localStorage.setItem("lingua-example-" + activeLanguage, choice);
     } catch {}
     displayExample();
   } else if (isSpeaker(choice)) {
     speaker = choice;
     try {
-      localStorage.setItem("scribe-speaker", speaker);
+      localStorage.setItem("lingua-speaker", speaker);
     } catch {}
     displayChoice(speakerButton, "English voice", speakers[speaker].name);
   }

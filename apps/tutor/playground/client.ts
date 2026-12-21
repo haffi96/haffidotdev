@@ -28,7 +28,7 @@ let rows: ReturnType<typeof createRow>[] = [];
 let busy = false;
 let queue: HTMLAudioElement[] = [];
 const current = () => language.value as Language;
-const preference = () => "scribe.voice." + current();
+const preference = () => "lingua.voice." + current();
 const dollars = (value: number) =>
   value === 0
     ? "Free"

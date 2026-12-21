@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { voiceSettings } from "../src/voice-settings.ts";
 
-const origin = "https://scribe.example";
+const origin = "https://lingua.example";
 const password = "example-test-code-that-is-long-enough";
 const env = {
   VOICE_LAB_PASSWORD: password,
@@ -28,7 +28,7 @@ async function signIn() {
   const header = reply.headers.get("Set-Cookie");
   assert.match(
     header,
-    /^__Host-scribe-voices=.*; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=28800/,
+    /^__Host-lingua-voices=.*; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=28800/,
   );
   assert.ok(!header.includes(password));
   return header.split(";")[0];

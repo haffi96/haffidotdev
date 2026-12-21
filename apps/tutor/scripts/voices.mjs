@@ -6,7 +6,7 @@ import { wav } from "../voices/wav.mjs";
 import { copyFile, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import espeak from "espeak-ng";
-import { hasScribeVoice, languages } from "../src/languages.ts";
+import { hasLinguaVoice, languages } from "../src/languages.ts";
 import { speechInput } from "../src/synthesis.ts";
 import { loadVoice, phonemes } from "../src/neural.ts";
 
@@ -23,7 +23,7 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     const clip = await exampleAudio(language, greeting, preferred, slow);
     await writeFile(out + greetingFile(language, preferred, slow), clip);
   }
-  if (!hasScribeVoice(language)) continue;
+  if (!hasLinguaVoice(language)) continue;
   const base = ".wrangler/voices/" + language;
   const model = await readFile(base + ".onnx");
   const vocabulary = JSON.parse(await readFile(base + ".json", "utf8"));
@@ -50,14 +50,14 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     if (samples.length <= normalLength) throw new Error("Invalid greeting duration for " + language);
     if (!slow) normalLength = samples.length;
     console.log(language, input, slow ? "slow" : "normal", samples.length / 22050);
-    await writeFile(out + greetingFile(language, "scribe", slow), wav(samples));
+    await writeFile(out + greetingFile(language, "lingua", slow), wav(samples));
   }
 }
 // A shared phrase per language makes comparison fair and avoids a container cold start.
 for (const [language, { passage }] of Object.entries(languages)) {
   const text = passage.split(" — ")[1];
   for (const [voice] of exampleVoices(language)) {
-    const id = voice === "scribe" ? language : voice === "paola" ? "paola" : "kokoro";
+    const id = voice === "lingua" ? language : voice === "paola" ? "paola" : "kokoro";
     const clip = await localAudio({ id, language, text, voice });
     await writeFile(out + sampleFile(language, voice), clip);
   }
