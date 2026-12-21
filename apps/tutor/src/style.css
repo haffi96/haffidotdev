@@ -59,8 +59,16 @@ nav button[aria-pressed=true], #send { background: var(--ink); color: var(--on-f
 #theme { border-radius: 50%; padding: 10px }
 #theme svg:last-child, [data-theme=dark] #theme svg:first-child { display: none }
 [data-theme=dark] #theme svg:last-child { display: block }
-main { flex: 1; min-height: 0 }
-#thread { flex: 1; overflow: auto; display: flex; flex-direction: column; padding: 20px 16px }
+main {
+  flex: 1; min-height: 0; position: relative;
+  --bottom-gap: max(12px, env(safe-area-inset-bottom));
+}
+#thread {
+  --clearance: calc(var(--composer-height, 52px) + var(--bottom-gap) + 12px);
+  flex: 1; overflow: auto; display: flex; flex-direction: column;
+  padding: 20px 16px var(--clearance); scroll-padding-bottom: var(--clearance);
+  mask-image: linear-gradient(black calc(100% - var(--bottom-gap) - 32px), transparent calc(100% - var(--bottom-gap)));
+}
 #welcome { margin: auto; max-width: 650px }
 .landscape { width: min(360px, 74vw, 44vh); margin: 0 auto 1rem }
 [data-scene] { display: none }
@@ -72,29 +80,30 @@ html[data-language=farsi] h1 { letter-spacing: normal }
 #intro { color: var(--muted); margin: 14px auto 24px; max-width: 425px; line-height: 1.6; text-wrap: balance }
 #ideas button { display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); padding: 10px 16px; border-radius: 24px }
 #ideas svg { color: var(--rust); width: 17px }
-#messages, #composer { width: min(740px, 100%); margin: 0 auto }
-#messages { font: 19px/1.65 Georgia, serif; overflow-wrap: anywhere }
+#messages { width: min(740px, 100%); margin: 0 auto; font: 19px/1.65 Georgia, serif; overflow-wrap: anywhere }
 article { padding: 14px 20px; margin: 8px 0 }
 article.user { background: var(--panel); border-radius: 18px 18px 3px; margin-left: auto; width: fit-content; max-width: 90% }
 article strong { font: 600 12px system-ui; letter-spacing: .12em; text-transform: uppercase; color: var(--rust) }
 article.user strong { color: var(--muted) }
 article p { white-space: pre-wrap; unicode-bidi: plaintext }
 #composer {
-  position: relative; width: min(740px, 100% - 24px);
-  padding: 6px 0 max(12px, env(safe-area-inset-bottom));
-}
-#status { text-align: center; font-size: 13px; color: var(--rust); margin-bottom: 5px }
-#status:empty { display:none }
-#reader, form {
+  position: absolute; inset: auto 0 var(--bottom-gap); margin-inline: auto;
+  width: min(740px, 100% - 24px);
   background: linear-gradient(115deg, #ffffff0e, transparent 55%),
-    color-mix(in srgb, var(--field) 78%, transparent);
-  backdrop-filter: blur(14px) saturate(120%);
+    color-mix(in srgb, var(--field) 58%, transparent);
+  backdrop-filter: blur(6px) saturate(120%);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   border-radius: 26px;
-  box-shadow: inset 0 1px #ffffff1a, 0 4px 16px #10221f0a;
+  box-shadow: inset 0 1px #ffffff1a, 0 4px 18px #10221f14;
 }
+@supports not (backdrop-filter: blur(1px)) {
+  #composer { background: var(--field) }
+}
+#composer:focus-within { border-color: #688279 }
+#status { text-align: center; font-size: 13px; color: var(--rust); padding: 10px 16px 0 }
+#status:empty { display:none }
 #reader:not([hidden]) {
-  display:flex; align-items:center; gap:4px; margin-bottom:4px; padding-inline:16px 4px;
-  outline:1px solid color-mix(in srgb, var(--border) 45%, transparent); outline-offset:-1px;
+  display:flex; align-items:center; gap:4px; padding:3px 3px 0 16px;
 }
 #reader-status {
   display:flex; flex:1; align-items:center; gap:7px; color:var(--muted); font-size:13px; line-height:1.25;
@@ -116,11 +125,7 @@ article p { white-space: pre-wrap; unicode-bidi: plaintext }
 @media (prefers-reduced-motion:reduce) {
   #reader[data-state=loading] #reader-status::before { animation:none }
 }
-form {
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  padding: 5px;
-}
-form:focus-within { border-color: #688279 }
+form { padding: 5px }
 #typing:not([hidden]) { display:flex; flex-direction:column-reverse }
 .compose-row { display:flex; align-items:flex-end; gap:3px }
 .compose-row button {
@@ -319,7 +324,7 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 #delete { background:#ad392d; color:white }
 #keep { border:1px solid var(--border) }
 #playback {
-  position:absolute; z-index:3; bottom:100%; left:0; padding:10px 15px;
+  position:absolute; z-index:3; bottom:calc(100% + 8px); left:0; padding:10px 15px;
   width:min(340px,100%); border-radius:18px; font-size:14px; overflow:auto;
   max-height:calc(100dvh - 100% - 12px);
 }

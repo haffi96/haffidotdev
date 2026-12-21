@@ -94,6 +94,15 @@ new ResizeObserver(([entry]) => {
   }
 }).observe(text.form!);
 
+// Let the lesson scroll behind the floating composer, with enough room at
+// the end to clear playback controls, special characters and long drafts.
+new ResizeObserver(([entry]) => {
+  if (!entry || !entry.target.clientHeight) return;
+  const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 2;
+  thread.style.setProperty("--composer-height", entry.target.getBoundingClientRect().height + "px");
+  if (atEnd) thread.scrollTop = thread.scrollHeight;
+}).observe(byId("composer"));
+
 const theme = byId("theme");
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 function setTheme(dark: boolean) {

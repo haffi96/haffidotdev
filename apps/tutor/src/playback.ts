@@ -382,8 +382,9 @@ function followWords(
       word.classList.add("speaking");
       if (current?.follow) {
         const bounds = word.getBoundingClientRect();
-        const thread = document.getElementById("thread")!.getBoundingClientRect();
-        if (bounds.top < thread.top || bounds.bottom > thread.bottom)
+        const top = document.getElementById("thread")!.getBoundingClientRect().top;
+        const bottom = document.getElementById("composer")!.getBoundingClientRect().top;
+        if (bounds.top < top || bounds.bottom > bottom - 12)
           word.scrollIntoView({ block: "center", behavior: "instant" });
       }
     }
