@@ -80,13 +80,15 @@ export function startCall(
     panel.dataset.status = player.playing ? "speaking" : client.status;
     if (!player.playing) {
       state.textContent =
-        client.status === "thinking" || client.status === "speaking"
-          ? "Preparing audio…"
-          : client.isMuted
-            ? "Muted"
-            : listening
-              ? "Listening"
-              : "Connecting…";
+        client.status === "thinking"
+          ? "Thinking…"
+          : client.status === "speaking"
+            ? "Preparing audio…"
+            : client.isMuted
+              ? "Muted"
+              : listening
+                ? "Listening"
+                : "Connecting…";
       if (listening && player.example) show(player.example);
     }
     replay.hidden = player.playing || !listening || !player.example;
@@ -165,8 +167,10 @@ export function startCall(
       show({ phrase: last.text, example: false });
     }
   });
+  // Keep the example visible while the caller tries it. Flux's English
+  // interim guesses can look very different from the final transcript.
   client.addEventListener("interimtranscript", (text) => {
-    if (text && !player.playing) show({ phrase: text, example: false });
+    if (text === "" && !player.playing) state.textContent = "Thinking…";
   });
   client.addEventListener("error", (error) => {
     if (!error || signal.aborted) return;

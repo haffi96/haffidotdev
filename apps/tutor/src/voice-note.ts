@@ -16,7 +16,7 @@ export function noteDuration(bytes: number) {
   return (bytes - 44) / (sampleRate * 2);
 }
 
-function header(samples: number) {
+export function wavHeader(samples: number) {
   const bytes = new Uint8Array(44);
   const view = new DataView(bytes.buffer);
   const label = (offset: number, text: string) => bytes.set(new TextEncoder().encode(text), offset);
@@ -38,7 +38,7 @@ function header(samples: number) {
 export function encodeNote(samples: Float32Array) {
   const length = Math.min(samples.length, maxSamples);
   const bytes = new Uint8Array(44 + length * 2);
-  bytes.set(header(length));
+  bytes.set(wavHeader(length));
   const view = new DataView(bytes.buffer);
   for (let i = 0; i < length; i++)
     view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i]!)) * 32767, true);
@@ -51,6 +51,6 @@ export function validNote(bytes: Uint8Array) {
     Number.isInteger(count) &&
     count > 0 &&
     count <= maxSamples &&
-    header(count).every((value, i) => bytes[i] === value)
+    wavHeader(count).every((value, i) => bytes[i] === value)
   );
 }

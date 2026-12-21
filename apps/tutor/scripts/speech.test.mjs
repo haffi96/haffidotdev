@@ -15,6 +15,7 @@ import {
 } from "../src/voices.ts";
 import { wordStarts, alignWords } from "../src/word-timing.ts";
 import { callSilence, endOfTurnMs, packClip, pauseMs, unpackClip } from "../src/call-clip.ts";
+import { CallInput, callTranscript } from "../src/call-listen.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
@@ -130,6 +131,60 @@ test("rejects empty and oversized phrases before invoking the engine", async () 
   for (const phrase of ["", "...", "a".repeat(301)]) {
     await assert.rejects(synthesize(assert.fail, "latin", phrase, false), /short phrase/);
   }
+});
+
+test("call recognition keeps the beginning of a phrase and isolates consecutive turns", async () => {
+  const input = new CallInput();
+  let start, closed = false;
+  const frames = [];
+  const provider = {
+    createSession(options) {
+      start = options.onSpeechStart;
+      return { feed: (chunk) => frames.push(chunk), close: () => { closed = true; } };
+    },
+  };
+  const session = input.wrap(provider).createSession();
+  const frame = (n) => new Int16Array(sampleRate).fill(n).buffer;
+  for (let i = 0; i < 5; i++) session.feed(frame(i));
+  start();
+  session.feed(frame(5));
+  session.feed(callSilence("mute"));
+  const wav = input.take();
+  assert.ok(validNote(wav));
+  assert.equal(new Int16Array(wav.buffer, 44)[0], 2);
+  assert.equal(new Int16Array(wav.buffer, 44)[3 * sampleRate], 5);
+  assert.equal(frames.length, 7);
+  assert.equal(input.take(), undefined);
+  start();
+  for (let i = 0; i < 30; i++) session.feed(frame(i));
+  assert.equal(input.take(), undefined);
+  session.feed(frame(8));
+  assert.equal(input.take().length, 44 + sampleRate * 2);
+  session.feed(frame(9));
+  session.close();
+  assert.ok(closed);
+  assert.equal(input.take(), undefined);
+});
+
+test("calls recover short phrases, preserve English requests and fall back on uncertain scripts", async () => {
+  const wav = encodeNote(new Float32Array(sampleRate));
+  const listen = (language, code, text, focused, fallback) =>
+    callTranscript({
+      async run(model, options) {
+        assert.equal(model, "@cf/openai/whisper-large-v3-turbo");
+        assert.equal(options.task, "transcribe");
+        return options.language
+          ? { text: focused }
+          : { text, transcription_info: { language: code } };
+      },
+    }, language, wav, fallback);
+  assert.equal(await listen("farsi", "fr", "Salam.", "سلام", "Salom."), "سلام");
+  assert.equal(await listen("farsi", "en", "Move on.", "موو", "Move on"), "Move on.");
+  assert.equal(await listen("latin", "ru", "Шалва.", "Salve", "Shall"), "Salve");
+  assert.equal(await listen("latin", "ru", "Шалва.", "", "Shall"), "Shall");
+  assert.equal(await listen("norse", "is", "Heill", "", "Hail"), "Heill");
+  const offline = { async run() { throw new Error("unavailable"); } };
+  assert.equal(await callTranscript(offline, "quenya", wav, "Aiya"), "Aiya");
 });
 
 test("muting supplies a full Flux turn boundary without any microphone samples", () => {

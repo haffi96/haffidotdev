@@ -66,11 +66,31 @@ async function listen(ai: Ai, audio: string, name: string) {
   return result.answers as Scores | undefined;
 }
 
+export function speechLanguage(language: Language) {
+  return language === "farsi" ? "fa" : language === "latin" ? "la" : undefined;
+}
+
 export function retryLanguage(language: Language, detected?: string, confidence = 0, english = 0.5) {
-  const target = language === "farsi" ? "fa" : language === "latin" ? "la" : undefined;
+  const target = speechLanguage(language);
   if (detected === target || !target) return;
   if (detected === "en" && (confidence >= 0.85 || english >= 0.5)) return;
   return english >= 0.8 ? "en" : target;
+}
+
+export function audioBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
+export function transcribeAudio(ai: Ai, audio: string, language?: string) {
+  return ai.run("@cf/openai/whisper-large-v3-turbo", {
+    audio,
+    language,
+    task: "transcribe",
+    vad_filter: true,
+  });
 }
 
 export async function processNote(ai: Ai, request: Request, language: Language, name: string) {
@@ -81,7 +101,7 @@ export async function processNote(ai: Ai, request: Request, language: Language, 
   const file = form?.get("audio");
   const spoken = form?.get("spoken");
   const text = form?.get("caption");
-  const target = language === "farsi" ? "fa" : language === "latin" ? "la" : "";
+  const target = speechLanguage(language);
   if (
     !(file instanceof File) ||
     typeof text !== "string" ||
@@ -92,17 +112,8 @@ export async function processNote(ai: Ai, request: Request, language: Language, 
     return;
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!validNote(bytes)) return;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 8192)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  const audio = btoa(binary);
-  const transcribe = (language?: string) =>
-    ai.run("@cf/openai/whisper-large-v3-turbo", {
-      audio,
-      language,
-      task: "transcribe",
-      vad_filter: true,
-    });
+  const audio = audioBase64(bytes);
+  const transcribe = (language?: string) => transcribeAudio(ai, audio, language);
   const [first, scores] = await Promise.all([
     transcribe(spoken === "auto" ? undefined : spoken),
     listen(ai, audio, name).catch(() => undefined),

@@ -291,6 +291,6 @@ ${dialogs}
     <button id="mute" aria-pressed="false">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}<span>Mute</span></button>
     <button id="hangup">${icon('<path d="M2 14q10-11 20 0l-3 4-4-2v-3a12 12 0 0 0-6 0v3l-4 2Z"/>')}End call</button>
   </div>
-  <small>Speak in English · Interrupt anytime</small>
+  <small>Try a phrase · Interrupt anytime</small>
 </section>
 </body></html>`;

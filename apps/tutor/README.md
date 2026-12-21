@@ -222,7 +222,8 @@ Calls stream microphone audio to Cloudflare until muted or disconnected. Tap **M
 as soon as you finish speaking. Scribe answers what you already said and keeps playing
 while muted. Tap **Unmute** to speak again or talk over a reply to interrupt it.
 Calls end after five minutes.
-Each turn focuses on a single short example. Captions follow the current audio clip.
+Say a word or phrase for a translation, try saying it back, or change the subject.
+You can also ask for an exercise. Captions follow the current audio clip.
 Use **CC** to hide them. When Scribe finishes, the example stays on screen and
 **Replay** plays the same audio again locally. Select **Slow** in chat before calling
 to slow down the lesson voice. Scribe leaves a pause on either side of examples.
@@ -232,10 +233,16 @@ save the audio or maintain a separate call history.
 
 [Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
 connects the browser to a dedicated Durable Object over a same-origin WebSocket. Deepgram
-Flux handles English recognition and turn detection, Aura-2 reads English, and the speech
-container reads marked examples in the lesson language. Calls use the selected Cloud
-voice, or the language default when manual playback is set to Device or Basic. Call recognition is English only. Recognition can
-mishear non-English words, especially historical forms. Scribe does not grade pronunciation.
+Flux detects turns and interruptions. Scribe keeps up to 25 seconds of microphone audio
+in memory per turn for a multilingual Whisper transcription. Short phrases in Farsi
+and Latin lessons also get a language-specific pass. If recognition takes more than
+2.5 seconds, fails, or exceeds the audio buffer, Scribe can use Flux’s English transcript.
+Short phrases, historical forms and fictional languages can be misheard. Scribe does
+not grade pronunciation.
+
+Aura-2 reads English, and the speech container reads marked examples in the lesson
+language. Calls use the selected Cloud voice, or the language default when manual
+playback is set to Device or Basic.
 
 ## Private voice playground
 

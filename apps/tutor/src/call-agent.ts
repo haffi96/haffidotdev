@@ -3,6 +3,7 @@ import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from
 import type { Env } from "./index";
 import { defaultVoices, isExampleVoice } from "./example-voices";
 import { isLanguage, languages } from "./languages";
+import { CallInput, callTranscript } from "./call-listen";
 import { spokenText } from "./call-audio";
 import { endOfTurnMs, packClip, type CallCaption } from "./call-clip";
 import { defaultSpeaker, isSpeaker, callPhrases, type Speaker } from "./voices";
@@ -16,7 +17,13 @@ export class Call extends VoiceAgent<Env> {
   static override options = { sendIdentityOnConnect: false };
   private clients = new Map<
     string,
-    { key: string; lesson: string; session: string; timer?: ReturnType<typeof setTimeout> }
+    {
+      key: string;
+      lesson: string;
+      session: string;
+      input: CallInput;
+      timer?: ReturnType<typeof setTimeout>;
+    }
   >();
   // Each voice has its own agent name. Concurrent tabs can use different
   // speakers while reading and writing the same OpenCode lesson.
@@ -30,12 +37,21 @@ export class Call extends VoiceAgent<Env> {
     return isExampleVoice(this.language, value) ? value : defaultVoices[this.language];
   }
 
-  override createTranscriber() {
-    return new WorkersAIFluxSTT(this.env.AI, {
+  override createTranscriber(connection: Connection) {
+    const flux = new WorkersAIFluxSTT(this.env.AI, {
       eotThreshold: 0.78,
       eotTimeoutMs: endOfTurnMs,
       keyterms: [languages[this.language].name],
     });
+    return this.clients.get(connection.id)?.input.wrap(flux) ?? flux;
+  }
+
+  override async afterTranscribe(text: string, connection: Connection) {
+    const client = this.clients.get(connection.id);
+    const wav = client?.input.take();
+    if (!client?.timer || !wav || !(await this.env.VOICE_LIMIT.limit({ key: client.key })).success)
+      return text;
+    return callTranscript(this.env.AI, this.language, wav, text);
   }
 
   private get pace() {
@@ -106,6 +122,7 @@ export class Call extends VoiceAgent<Env> {
 
   override onConnect(connection: Connection, context: ConnectionContext) {
     this.clients.set(connection.id, {
+      input: new CallInput(),
       session: context.request.headers.get("X-Scribe-Session")!,
       lesson: context.request.headers.get("X-Scribe-Lesson")!,
       key: context.request.headers.get("X-Scribe-IP")!,
@@ -125,7 +142,7 @@ export class Call extends VoiceAgent<Env> {
   override onCallStart(connection: Connection) {
     return this.speak(
       connection,
-      `What would you like to practice in ${languages[this.language].name}?`,
+      `Hi! Say a phrase or ask me anything about ${languages[this.language].name}.`,
     );
   }
 
