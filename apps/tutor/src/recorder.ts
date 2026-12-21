@@ -113,6 +113,10 @@ insert.onclick = async () => {
       body: clip,
       signal: attempt.signal,
     });
+    if (response.status === 429 && !attempt.signal.aborted) {
+      notice.textContent = "Voice limit reached. Try again in a minute.";
+      return;
+    }
     const text = (await response.text()).trim();
     if (!response.ok || !text || attempt.signal.aborted) throw new Error();
     const combined = [draft.value, text].filter(Boolean).join(" ");

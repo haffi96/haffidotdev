@@ -1,6 +1,6 @@
 # Scribe
 
-A private, single-learner chat at [scribe.haffi.dev](https://scribe.haffi.dev). Choose Old Norse,
+A conversational language tutor at [scribe.haffi.dev](https://scribe.haffi.dev). Choose Old Norse,
 Farsi or Latin. The conversation, reading and quiz buttons fill in an editable first message.
 Enter sends a message, Shift+Enter inserts a line break. **New lesson** removes the current
 language's OpenCode session after confirmation.
@@ -10,10 +10,16 @@ beside **New lesson**. Your browser remembers the choice when local storage is a
 
 ## How it works
 
-- The Worker checks HTTP Basic authentication before serving HTML, assets or lesson routes.
-  The username is `student`. Everyone with the password shares the same three histories.
-  Close the private browsing window to end a private browsing session.
-- Each language gets its own SQLite Durable Object with an
+- Scribe opens without sign-in. A random, secure, HTTP-only cookie identifies a browser
+  profile for one year. People who use the same browser profile share its lessons.
+  Clearing the cookie loses access to the history. Use **New lesson** to delete the
+  current session before clearing cookies. The old shared sessions are retained separately
+  and cannot be reached through the public routes.
+- Each IP address can make up to 12 chat requests and 30 combined cloud speech and
+  transcription requests per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+  are approximate and local to a Cloudflare location. Total spend can still vary with traffic.
+  Device and Basic playback run locally.
+- Each browser and language pair gets its own SQLite Durable Object with an
   [OpenCode Workerd host](https://opencode.ai/docs/build/sdk/cloudflare/). The first lesson
   request loads the SDK to keep script startup within the Worker CPU budget.
 - The SDK owns sessions, history and turn execution. The adapter sends the teaching prompt and
@@ -31,8 +37,6 @@ access. Use Node 22.6+ and an active Docker daemon with BuildKit. Local developm
 local database and remote Workers AI.
 
 ```sh
-# Create .dev.vars once. Use a different password for production.
-(umask 077 && echo "TUTOR_PASSWORD=$(openssl rand -hex 24)" > .dev.vars)
 pnpm dev
 ```
 
@@ -48,16 +52,10 @@ While the local Worker is running on port 8787, run `pnpm test:container` here t
 access controls and both speeds for each language. On this Linux host Wrangler can time
 out starting its Docker proxy. To work on the rest of the app, run `pnpm build`, then
 `pnpm wrangler dev --enable-containers=false` and select **Basic**. To check the live
-Worker, set TUTOR_LIVE_PASSWORD securely in the environment and run
-`TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leaves lessons untouched.
+Worker, run `TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leaves lessons untouched.
 
 The custom domain and account are configured in `wrangler.jsonc`. Use a Workers
 Paid plan with [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/).
-
-Set or rotate the production password from this directory using
-`pnpm wrangler secret put TUTOR_PASSWORD`. Choose a long random ASCII password and save it
-in a password manager. With no password configured, the Worker returns 503. Changing the
-password preserves lesson histories.
 
 ## Lesson material
 
@@ -75,7 +73,7 @@ Use **Normal** to switch to **Slow**, and tap the playing control again to stop.
 
 Greetings are small precomputed clips. For other phrases, choose an engine below the draft.
 
-- **Cloud** (default) sends the phrase, language and speed to the signed-in Worker's
+- **Cloud** (default) sends the phrase, language and speed to the Worker's
   `POST /speak` route. One named Durable Object starts a Cloudflare Container on demand.
   It runs ONNX Runtime on one CPU with 3 GiB RAM and a 2 GB disk. The voices load on
   first use and the container stops after two idle minutes. The first request can take
@@ -105,7 +103,7 @@ Greetings are small precomputed clips. For other phrases, choose an engine below
 ## Voice practice
 
 Tap the microphone, record up to 30 seconds and replay locally. Only **Add transcript to draft**
-uploads a clip to the authenticated Worker, which uses
+uploads a clip to the Worker, which uses
 [Whisper Large V3 Turbo on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/).
 Closing the dialog clears the recording. The app does not store audio. The transcript stays in
 the editable draft until you send it to the tutor. Transcription can incur Workers AI charges.

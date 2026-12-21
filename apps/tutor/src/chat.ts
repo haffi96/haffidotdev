@@ -76,8 +76,11 @@ async function lesson(method: "GET" | "POST" | "DELETE", body?: string) {
     thread.scrollTop = thread.scrollHeight;
     text.value = "";
   }
+  let failure;
   try {
     const response = await fetch("/lesson/" + language, { method, body });
+    if (response.status === 429) failure = "Message limit reached. Try again in a minute.";
+    if (response.status === 400) failure = await response.text();
     if (!response.ok) throw new Error();
     show(await response.json());
     status.textContent = "";
@@ -89,9 +92,10 @@ async function lesson(method: "GET" | "POST" | "DELETE", body?: string) {
       text.value = body;
     }
     status.textContent =
-      method === "POST"
+      failure ||
+      (method === "POST"
         ? "No reply received. Your message is ready to retry."
-        : "Couldn’t load the lesson. Select the language to retry.";
+        : "Couldn’t load the lesson. Select the language to retry.");
   } finally {
     busy = false;
     controls.forEach((button) => (button.disabled = false));

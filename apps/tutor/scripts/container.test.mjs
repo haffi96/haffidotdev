@@ -5,10 +5,7 @@ import { languages } from "../src/languages.ts";
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
 const live = process.env.TUTOR_LIVE === "1";
 const origin = live ? "https://scribe.haffi.dev" : "http://localhost:8787";
-const password = live ? process.env.TUTOR_LIVE_PASSWORD : process.env.TUTOR_PASSWORD;
-assert.ok(password, "Set the tutor password for the selected environment");
 const headers = {
-  Authorization: "Basic " + btoa("student:" + password),
   Origin: origin,
   "Content-Type": "application/json",
 };
@@ -21,9 +18,28 @@ function request(input, overrides) {
   });
 }
 
-test("speech requests require authentication, same origin and a bounded phrase", async () => {
+test("Scribe opens without sign-in and assigns separate anonymous cookies", async () => {
+  async function open() {
+    const response = await fetch(origin);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.has("WWW-Authenticate"), false);
+    const cookie = response.headers.get("Set-Cookie");
+    assert.match(cookie, /^__Host-scribe=[a-f0-9-]+;/);
+    assert.match(cookie, /Secure; HttpOnly; SameSite=Lax/);
+    await response.body.cancel();
+    return cookie.split(";")[0];
+  }
+  const first = await open();
+  assert.notEqual(first, await open());
+  const reload = await fetch(origin, { headers: { Cookie: first } });
+  assert.equal(reload.headers.has("Set-Cookie"), false);
+  await reload.body.cancel();
+  const missing = await fetch(origin + "/lesson/latin", { method: "POST", headers, body: "Hello" });
+  assert.equal(missing.status, 400);
+});
+
+test("speech requests require same origin and a bounded phrase", async () => {
   const input = { language: "latin", phrase: "Salvē", slow: false };
-  assert.equal((await request(input, { Authorization: "" })).status, 401);
   assert.equal((await request(input, { Origin: "https://example.com" })).status, 403);
   for (const invalid of [
     { language: "other" },

@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tailwindcss -i src/style.css -o dist/style.css --minify && esbuild src/chat.ts --bundle --minify --outfile=dist/chat.js && node --experimental-strip-types scripts/speech.mjs && esbuild src/voice-worker.ts --bundle --format=esm --minify --outfile=dist/speech/voice-worker.js",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && node --experimental-strip-types --test scripts/speech.test.mjs",
-    "test:container": "node --env-file=.dev.vars --experimental-strip-types --test scripts/container.test.mjs",
+    "test:container": "node --experimental-strip-types --test scripts/container.test.mjs",
     "deploy": "pnpm build && pnpm voices && wrangler deploy",
     "dev": "pnpm build && pnpm voices && wrangler dev",
     "voices": "docker build --output type=local,dest=.wrangler/voices voices && node --experimental-strip-types scripts/voices.mjs"

@@ -9,8 +9,9 @@ interface Env {
   SPEECH: DurableObjectNamespace<Speech>;
   ASSETS: Fetcher;
   AI: Ai;
+  CHAT_LIMIT: RateLimit;
+  VOICE_LIMIT: RateLimit;
   LESSONS: DurableObjectNamespace<Lesson>;
-  TUTOR_PASSWORD?: string;
 }
 
 const baseURL = "https://workers-ai.invalid/v1";
@@ -80,18 +81,20 @@ Stay focused on language, literature and historical context. You have no tools o
 }
 
 export class Lesson extends DurableObject<Env> {
-  private readonly host: Promise<OpenCodeWorkerd.Interface>;
+  private host?: Promise<OpenCodeWorkerd.Interface>;
   private busy = false;
 
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    const language = Object.keys(languages).find((key) => ctx.id.equals(env.LESSONS.idFromName(key)));
+  // An empty browser history should not initialize the SDK or write to storage.
+  private getHost() {
+    const language = this.ctx.id.name?.split(":")[0];
     if (!language || !isLanguage(language)) throw new Error("Unknown language");
-    this.host = ctx.blockConcurrencyWhile(() => createTutor(ctx.storage, env.AI, language));
+    return (this.host ??= this.ctx.blockConcurrencyWhile(() =>
+      createTutor(this.ctx.storage, this.env.AI, language),
+    ));
   }
 
   override async alarm() {
-    await (await this.host).alarm();
+    await (await this.getHost()).alarm();
   }
 
   override async fetch(request: Request) {
@@ -99,18 +102,17 @@ export class Lesson extends DurableObject<Env> {
       return new Response("A lesson is already in progress. Try again in a moment.", { status: 409 });
     this.busy = true;
     try {
-      const host = await this.host;
       const kv = this.ctx.storage.kv;
       let sessionID = kv.get<string>("current");
+      if (!sessionID && request.method !== "POST") return Response.json([]);
+      const host = await this.getHost();
       if (request.method === "DELETE") {
         if (sessionID) await host.sessions.remove({ sessionID });
         kv.delete("current");
         return Response.json([]);
       }
       if (request.method === "POST") {
-        const text = (await request.text()).trim();
-        if (!text || text.length > 2000)
-          return new Response("Use 1 to 2,000 characters.", { status: 400 });
+        const text = await request.text();
         if (!sessionID) {
           const session = await host.sessions.create({
             agent: "tutor",
@@ -152,32 +154,48 @@ export class Lesson extends DurableObject<Env> {
   }
 }
 
-async function route(request: Request, env: Env): Promise<Response> {
-  if (!env.TUTOR_PASSWORD) return new Response("Tutor sign-in is not configured.", { status: 503 });
-  const expected = "Basic " + btoa("student:" + env.TUTOR_PASSWORD);
-  const actual = request.headers.get("Authorization") ?? "";
-  const encoder = new TextEncoder();
-  if (
-    actual.length !== expected.length ||
-    !crypto.subtle.timingSafeEqual(encoder.encode(actual), encoder.encode(expected))
-  ) {
-    return new Response("Sign in to your lessons.", {
-      status: 401,
-      headers: { "WWW-Authenticate": 'Basic realm="Scribe", charset="UTF-8"' },
-    });
-  }
+const cookieName = "__Host-scribe";
+function browserId(request: Request) {
+  const id = request.headers
+    .get("Cookie")
+    ?.split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(cookieName + "="))
+    ?.slice(cookieName.length + 1);
+  return id && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+    ? id
+    : undefined;
+}
 
+function limited() {
+  return new Response("Try again in a minute.", { status: 429, headers: { "Retry-After": "60" } });
+}
+
+async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (request.method === "GET") {
-    if (url.pathname === "/")
-      return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    if (url.pathname === "/") {
+      const headers = new Headers({ "Content-Type": "text/html; charset=utf-8" });
+      if (!browserId(request)) {
+        headers.set(
+          "Set-Cookie",
+          `${cookieName}=${crypto.randomUUID()}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000`,
+        );
+      }
+      return new Response(page, { headers });
+    }
     if (url.pathname.startsWith("/speech/") || ["/style.css", "/chat.js"].includes(url.pathname))
       return env.ASSETS.fetch(request);
   }
   if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
     return new Response("Cross-origin request refused.", { status: 403 });
-  if (url.pathname === "/speak") return speak(request, env.SPEECH);
   const spoken = url.pathname.match(/^\/transcribe\/(fa|la|en)$/)?.[1];
+  // Use the edge-provided address so clearing the browser cookie cannot reset quotas.
+  const key = request.headers.get("CF-Connecting-IP") ?? "local";
+  if (request.method === "POST" && (spoken || url.pathname === "/speak")) {
+    if (!(await env.VOICE_LIMIT.limit({ key })).success) return limited();
+  }
+  if (url.pathname === "/speak") return speak(request, env.SPEECH);
   if (spoken && request.method === "POST") {
     const size = Number(request.headers.get("Content-Length"));
     if (!size || size > 2_000_000 || !request.headers.get("Content-Type")?.startsWith("audio/"))
@@ -197,8 +215,22 @@ async function route(request: Request, env: Env): Promise<Response> {
   const language = url.pathname.match(/^\/lesson\/([a-z]+)$/)?.[1];
   if (!language || !isLanguage(language)) return new Response("Not found", { status: 404 });
   if (!["GET", "POST", "DELETE"].includes(request.method)) return new Response(null, { status: 405 });
-  const lesson = env.LESSONS.getByName(language);
-  return lesson.fetch(url.href, { method: request.method, body: request.body });
+  const id = browserId(request);
+  if (!id) {
+    if (request.method === "GET") return Response.json([]);
+    return new Response("Enable cookies and reload Scribe.", { status: 400 });
+  }
+  let body;
+  if (request.method === "POST") {
+    const size = Number(request.headers.get("Content-Length"));
+    if (!size || size > 8000) return new Response("Use 1 to 2,000 characters.", { status: 400 });
+    if (!(await env.CHAT_LIMIT.limit({ key })).success) return limited();
+    body = (await request.text()).trim();
+    if (!body || body.length > 2000) return new Response("Use 1 to 2,000 characters.", { status: 400 });
+  }
+  // Never route anonymous traffic to the original language-only objects.
+  const lesson = env.LESSONS.getByName(`${language}:${id}`);
+  return lesson.fetch(url.origin + url.pathname, { method: request.method, body });
 }
 
 export default {

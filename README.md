@@ -8,7 +8,7 @@ Monorepo for AI-built apps deployed to Cloudflare Workers under `haffi.dev`.
 apps/
   mywebsite/     Personal website at haffi.dev
   agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
-  tutor/         Private language tutor at scribe.haffi.dev
+  tutor/         Language tutor at scribe.haffi.dev
   job-agent/     Job application agent at jobs.haffi.dev
   next/          Next.js starter at next.haffi.dev
   tanstack/      TanStack Start starter at tanstack.haffi.dev
@@ -78,7 +78,7 @@ pnpm deploy:next
 pnpm deploy:tanstack
 ```
 
-`apps/tutor` requires a private sign-in password and uses Workers AI. See [tutor setup](apps/tutor/README.md).
+`apps/tutor` uses Workers AI and Cloudflare Containers. See [tutor setup](apps/tutor/README.md).
 
 `apps/job-agent` also requires D1, R2, and app secrets. See `apps/job-agent/README.md` for setup.
 
