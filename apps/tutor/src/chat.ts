@@ -8,6 +8,7 @@ import {
   play,
   renderReply,
   stop,
+  examplePace,
   selectedSpeaker,
   setPlaybackLanguage,
   selectedExample,
@@ -435,7 +436,7 @@ byId("mic").onclick = () => {
 byId("call").onclick = () => {
   if (busy) return;
   voiceMode(true);
-  startCall(language, session, selectedSpeaker(), selectedExample(language), async (notice) => {
+  startCall(language, session, selectedSpeaker(), selectedExample(language), examplePace(), async (notice) => {
     await shelf.refresh();
     voiceMode(false);
     await lesson("GET");

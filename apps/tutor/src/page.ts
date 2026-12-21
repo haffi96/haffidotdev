@@ -271,14 +271,26 @@ ${historyPanel}
 </div>
 ${dialogs}
 <section id="conversation" hidden aria-label="Call Scribe">
-  <div class="call-title">Scribe <span>·</span> <span id="subject"></span></div>
-  <div id="orb" aria-hidden="true"></div>
-  <div id="call-state" role="status"></div>
-  <div id="captions" aria-live="polite"><p id="heard" dir="auto"></p><p id="reply" dir="auto"></p></div>
+  <div class="call-title">
+    <span>Scribe <i>·</i> <span id="subject"></span></span>
+    <time id="remaining" aria-label="Time remaining">5:00</time>
+    <button id="call-cc" aria-label="Captions" title="Toggle captions" aria-pressed="true" aria-controls="captions">${icon('<rect x="1" y="4" width="22" height="16" rx="4"/><path d="M10 10a2.5 2.5 0 1 0 0 4m9-4a2.5 2.5 0 1 0 0 4"/>')}</button>
+  </div>
+  <div class="call-stage">
+    <div id="orb" aria-hidden="true"></div>
+    <div id="call-state" role="status"></div>
+    <div id="call-copy">
+      <div id="captions" aria-live="polite" aria-atomic="true">
+        <p id="reply" dir="auto"></p>
+        <p id="call-reading" dir="auto"></p>
+      </div>
+      <button id="call-replay" hidden>${icon('<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/><path d="m10 9 5 3-5 3Z"/>')} Replay</button>
+    </div>
+  </div>
   <div class="flex justify-center gap-4">
     <button id="mute" aria-pressed="false">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}<span>Mute</span></button>
     <button id="hangup">${icon('<path d="M2 14q10-11 20 0l-3 4-4-2v-3a12 12 0 0 0-6 0v3l-4 2Z"/>')}End call</button>
   </div>
-  <small>Speak in English · <time id="remaining">5:00</time> remaining</small>
+  <small>Speak in English · Interrupt anytime</small>
 </section>
 </body></html>`;

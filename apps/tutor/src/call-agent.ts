@@ -4,7 +4,8 @@ import type { Env } from "./index";
 import { defaultVoices, isExampleVoice } from "./example-voices";
 import { isLanguage, languages } from "./languages";
 import { spokenText } from "./call-audio";
-import { defaultSpeaker, isSpeaker, portions, type Speaker } from "./voices";
+import { packClip, type CallCaption } from "./call-clip";
+import { defaultSpeaker, isSpeaker, callPhrases, type Speaker } from "./voices";
 
 export function englishVoice(ai: Ai, speaker: Speaker) {
   return new WorkersAITTS(ai, { model: "@cf/deepgram/aura-2-en", speaker });
@@ -37,32 +38,48 @@ export class Call extends VoiceAgent<Env> {
     });
   }
 
+  private get pace() {
+    return this.name.split("-").at(-3);
+  }
+
+  private clip(caption: CallCaption, audio: ArrayBuffer) {
+    return this.pace === "normal" || this.pace === "slow" ? packClip(caption, audio) : audio;
+  }
+
   override tts = {
-    synthesize: (text: string, signal?: AbortSignal) => this.english.synthesize(text, signal),
+    // The welcome uses speak(), which goes through the non-streaming path.
+    synthesize: async (text: string, signal?: AbortSignal) => {
+      const audio = await this.english.synthesize(text, signal);
+      return audio && this.clip({ phrase: text, example: false }, audio);
+    },
     synthesizeStream: (text: string, signal?: AbortSignal) => this.speakSentence(text, signal),
   };
 
-  // VoiceClient decodes each self-contained audio clip in order. This lets
-  // English explanations and native examples share a sentence without mixing codecs.
   private async *speakSentence(text: string, signal?: AbortSignal) {
-    for (const { phrase, example } of portions(text, this.language)) {
+    for (const caption of callPhrases(text, this.language)) {
       if (signal?.aborted) return;
+      const { phrase, example } = caption;
       if (example) {
         const response = await this.env.SPEECH.getByName("tutor")
           .fetch("https://speech.internal/speak", {
             method: "POST",
-            body: JSON.stringify({ language: this.language, phrase, slow: false, voice: this.exampleVoice }),
+            body: JSON.stringify({
+              language: this.language,
+              phrase,
+              slow: this.pace === "slow",
+              voice: this.exampleVoice,
+            }),
             signal,
           })
           .catch(() => null);
         if (response?.ok) {
-          yield await response.arrayBuffer();
+          yield this.clip(caption, await response.arrayBuffer());
           continue;
         }
       }
       if (signal?.aborted) return;
       const audio = await this.english.synthesize(phrase, signal);
-      if (audio) yield audio;
+      if (audio) yield this.clip(example ? { ...caption, fallback: true } : caption, audio);
     }
   }
 
@@ -108,7 +125,7 @@ export class Call extends VoiceAgent<Env> {
   override onCallStart(connection: Connection) {
     return this.speak(
       connection,
-      `Let's practice ${languages[this.language].name}. What would you like to learn?`,
+      `What would you like to practice in ${languages[this.language].name}?`,
     );
   }
 

@@ -211,3 +211,14 @@ export function speechFrom(parts: ReplyPart[], index = 0, offset = 0) {
 export function portions(text: string, language?: string) {
   return speechFrom(replyParts(text, language));
 }
+
+// After a language switch, punctuation from the example can be the first
+// character in the next English clip (e.g. “. Your turn.”).
+export function callPhrases(text: string, language: string) {
+  const parts = replyParts(text, language);
+  return speechRanges(parts).map(({ phrase, example, part }) => ({
+    phrase: example ? phrase : phrase.replace(/^[.,!?;:—–…\s]+/u, ""),
+    example,
+    reading: parts[part]?.reading,
+  }));
+}

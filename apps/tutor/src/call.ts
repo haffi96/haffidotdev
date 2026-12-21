@@ -1,5 +1,7 @@
-import type { ExampleVoice } from "./example-voices";
-import { VoiceClient, WebSocketVoiceTransport } from "agents/voice/client";
+import { exampleVoices, type ExampleVoice } from "./example-voices";
+import { callPlayer, CallTransport } from "./call-player";
+import type { CallCaption } from "./call-clip";
+import { VoiceClient } from "agents/voice/client";
 import { speakers, type Speaker } from "./voices";
 import { languages, type Language } from "./languages";
 
@@ -14,14 +16,32 @@ export function startCall(
   session: string,
   speaker: Speaker,
   example: ExampleVoice,
+  pace: "normal" | "slow",
   done: (notice: string) => void,
 ) {
-  const options = { agent: "call", name: language, query: { session, speaker, example } };
-  const transport = new WebSocketVoiceTransport(options);
+  const options = { agent: "call", name: language, query: { session, speaker, example, pace } };
+  const transport = new CallTransport(options);
   const client = new VoiceClient({ ...options, transport, maxTranscriptMessages: 4 });
   const lifetime = new AbortController();
   const { signal } = lifetime;
+  const replay = byId("call-replay");
+  const subject = languages[language];
+  const voice = exampleVoices(language).find(([id]) => id === example)![1].name;
+  const player = callPlayer(show, update, () => {
+    if (!signal.aborted) show({ phrase: "Couldn’t play that audio.", example: false });
+  });
+  let interrupted = false;
+  let loud = 0;
   let ready = false;
+  transport.onclip = (data) => {
+    if (!signal.aborted && !interrupted) player.enqueue(data);
+  };
+  transport.oninterrupt = interrupt;
+  function interrupt() {
+    interrupted = true;
+    player.stop();
+    show();
+  }
   const started = Date.now();
   const clock = window.setInterval(() => {
     // Flux drops idle sockets. Send only synthetic silence while muted.
@@ -34,42 +54,64 @@ export function startCall(
     if (signal.aborted) return;
     lifetime.abort();
     clearInterval(clock);
+    player.close();
     client.disconnect();
     panel.hidden = true;
     document.querySelector("main")!.hidden = document.querySelector("header")!.hidden = false;
     done(notice);
   }
+  function show(caption?: CallCaption) {
+    const reply = byId("reply");
+    reply.textContent = caption?.phrase ?? "";
+    reply.lang = caption?.example ? subject.tag : "en";
+    reply.classList.toggle("target", !!caption?.example);
+    byId("call-reading").textContent = caption?.reading ?? "";
+    byId("call-copy").scrollTop = 0;
+    if (caption && player.playing)
+      state.textContent = caption.fallback
+        ? "Using English voice"
+        : caption.example
+          ? subject.name + " · " + voice
+          : "English · " + speakers[speaker].name;
+  }
   function update() {
-    const status = client.status;
-    panel.dataset.status = status;
-    state.textContent =
-      status === "speaking"
-        ? "Scribe is speaking"
-        : status === "thinking"
-          ? "Thinking…"
+    if (signal.aborted) return;
+    const listening = client.status === "listening";
+    panel.dataset.status = player.playing ? "speaking" : client.status;
+    if (!player.playing) {
+      state.textContent =
+        client.status === "thinking" || client.status === "speaking"
+          ? "Preparing audio…"
           : client.isMuted
             ? "Muted"
-            : status === "listening"
+            : listening
               ? "Listening"
               : "Connecting…";
+      if (listening && player.example) show(player.example);
+    }
+    replay.hidden = player.playing || !listening || !player.example;
     mute.setAttribute("aria-pressed", String(client.isMuted));
     mute.querySelector("span")!.textContent = client.isMuted ? "Unmute" : "Mute";
   }
-  function captions() {
-    const last = client.transcript.at(-1);
-    const user = last?.role === "user" ? last : client.transcript.at(-2);
-    byId("heard").textContent = client.interimTranscript || user?.text || "";
-    byId("reply").textContent = last?.role === "assistant" ? last.text : "";
-    byId("captions").scrollTop = byId("captions").scrollHeight;
-  }
   document.querySelector("main")!.hidden = document.querySelector("header")!.hidden = true;
-  byId("subject").textContent = languages[language].name + " · " + speakers[speaker].name;
+  byId("subject").textContent = subject.name;
   byId("orb").style.removeProperty("--level");
   byId("remaining").textContent = "5:00";
   panel.hidden = false;
-  captions();
+  show();
   update();
   hangup.focus();
+  replay.addEventListener("click", () => player.replay(), { signal });
+  const toggle = byId("call-cc");
+  toggle.addEventListener(
+    "click",
+    () => {
+      const captions = byId("captions");
+      captions.hidden = !captions.hidden;
+      toggle.setAttribute("aria-pressed", String(!captions.hidden));
+    },
+    { signal },
+  );
   hangup.addEventListener("click", () => finish(), { signal });
   mute.addEventListener("click", () => client.toggleMute(), { signal });
   window.addEventListener("pagehide", () => finish(), { signal });
@@ -98,20 +140,35 @@ export function startCall(
   });
   client.addEventListener("statuschange", () => {
     if (client.status === "listening") ready = true;
+    if (client.status === "thinking" || client.status === "speaking") interrupted = false;
     update();
   });
-  client.addEventListener("audiolevelchange", (level) =>
-    byId("orb").style.setProperty("--level", String(Math.min(1, level * 7))),
-  );
+  client.addEventListener("audiolevelchange", (level) => {
+    byId("orb").style.setProperty("--level", String(Math.min(1, level * 7)));
+    // Match VoiceClient's two consecutive loud mic frames for barge-in.
+    loud = player.playing && !client.isMuted && level > 0.05 ? loud + 1 : 0;
+    if (loud === 2) {
+      interrupt();
+      client.sendJSON({ type: "interrupt" });
+    }
+  });
   client.addEventListener("mutechange", update);
-  client.addEventListener("transcriptchange", captions);
-  client.addEventListener("interimtranscript", captions);
+  client.addEventListener("transcriptchange", (messages) => {
+    const last = messages.at(-1);
+    if (last?.role === "user") {
+      player.stop();
+      show({ phrase: last.text, example: false });
+    }
+  });
+  client.addEventListener("interimtranscript", (text) => {
+    if (text && !player.playing) show({ phrase: text, example: false });
+  });
   client.addEventListener("error", (error) => {
     if (!error || signal.aborted) return;
     if (error.includes("Microphone")) finish("Allow microphone access to call Scribe.");
     else if (!ready || error.includes("connection"))
       finish("Couldn’t connect to Scribe. Try again in a minute.");
-    else byId("reply").textContent = "Couldn’t hear a reply. Try again.";
+    else show({ phrase: "Couldn’t hear a reply. Try again.", example: false });
   });
   client.connect();
 }

@@ -11,6 +11,7 @@ const reader = document.getElementById("reader")!;
 const readerStatus = document.getElementById("reader-status")!;
 const pause = document.querySelector<HTMLButtonElement>("#pause")!;
 let slow = false;
+export const examplePace = () => (slow ? "slow" : "normal");
 let context: AudioContext | undefined;
 let current:
   | {

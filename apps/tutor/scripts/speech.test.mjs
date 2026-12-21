@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { SpeechPool } from "../src/speech-pool.ts";
 import {
   portions,
+  callPhrases,
   replyParts,
   speechFrom,
   speechRanges,
@@ -13,6 +14,7 @@ import {
   narrationChunks,
 } from "../src/voices.ts";
 import { wordStarts, alignWords } from "../src/word-timing.ts";
+import { packClip, pauseMs, unpackClip } from "../src/call-clip.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
@@ -128,6 +130,25 @@ test("rejects empty and oversized phrases before invoking the engine", async () 
   for (const phrase of ["", "...", "a".repeat(301)]) {
     await assert.rejects(synthesize(assert.fail, "latin", phrase, false), /short phrase/);
   }
+});
+
+test("call captions travel with their own audio and preserve silent readings", () => {
+  const caption = { phrase: "سلام", reading: "salām", example: true };
+  const audio = new Uint8Array([0, 255, 0, 128, 32]).buffer;
+  const packet = packClip(caption, audio);
+  assert.deepEqual(unpackClip(packet), { caption, audio });
+  assert.deepEqual(callPhrases("«سلام» [salām]. Your turn.", "farsi"), [
+    caption,
+    { phrase: "Your turn.", example: false, reading: undefined },
+  ]);
+});
+
+test("calls leave more time around an example than between English sentences", () => {
+  const english = { phrase: "Listen.", example: false };
+  const example = { phrase: "Salvē", example: true };
+  assert.ok(pauseMs(english, english) < pauseMs(english, example));
+  assert.ok(pauseMs(english, example) >= 600);
+  assert.ok(pauseMs(example, english) >= 900);
 });
 
 test("call audio preserves the order of English and target-language voices", () => {

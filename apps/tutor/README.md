@@ -220,7 +220,12 @@ storage eviction can also remove recordings. Earlier text-only transcripts have 
 **Call Scribe** appears in the empty composer. Allow microphone access to speak hands-free.
 Calls stream microphone audio to Cloudflare until muted or disconnected. You can talk over a
 reply to interrupt, mute the microphone or end the call. Calls end after five minutes.
-Each call uses the current lesson. Scribe stores completed turns in OpenCode and does not
+Each turn focuses on a single short example. Captions follow the current audio clip.
+Use **CC** to hide them. When Scribe finishes, the example stays on screen and
+**Replay** plays the same audio again locally. Select **Slow** in chat before calling
+to slow down the lesson voice. Scribe leaves a pause on either side of examples.
+
+Each call uses the current lesson and the same GLM-5.3 tutor as chat. Scribe stores completed turns in OpenCode and does not
 save the audio or maintain a separate call history.
 
 [Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
