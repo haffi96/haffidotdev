@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { portions, spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
 import { languages } from "../src/languages.ts";
@@ -46,4 +47,42 @@ test("rejects empty and oversized phrases before invoking the engine", async () 
   for (const phrase of ["", "...", "a".repeat(301)]) {
     await assert.rejects(synthesize(assert.fail, "latin", phrase, false), /short phrase/);
   }
+});
+
+test("call audio preserves the order of English and target-language voices", () => {
+  assert.deepEqual(portions("Say «سلام», then «صبح بخیر»."), [
+    { phrase: "Say", example: false },
+    { phrase: "سلام", example: true },
+    { phrase: ", then", example: false },
+    { phrase: "صبح بخیر", example: true },
+  ]);
+  assert.deepEqual(portions("«Salvē»!"), [{ phrase: "Salvē", example: true }]);
+});
+
+test("call streaming speaks only public text across split UTF-8 and SSE frames", async () => {
+  const events = [
+    { role: "assistant", reasoning_content: "ignore" },
+    { content: "Try " },
+    { content: "«Þórr»." },
+  ]
+    .map((delta) => "data: " + JSON.stringify({ choices: [{ delta }] }) + "\r\n\r\n")
+    .join("");
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const byte of new TextEncoder().encode(events + "data: [DONE]\n\n"))
+        controller.enqueue(Uint8Array.of(byte));
+      controller.close();
+    },
+  });
+  assert.deepEqual(await Array.fromAsync(spokenText(stream, new AbortController().signal)), [
+    "Try ",
+    "«Þórr».",
+  ]);
+});
+
+test("interrupting a call discards the remaining speech", async () => {
+  const controller = new AbortController();
+  const stream = new Response('data: {"choices":[{"delta":{"content":"late"}}]}\n').body;
+  controller.abort();
+  assert.deepEqual(await Array.fromAsync(spokenText(stream, controller.signal)), []);
 });

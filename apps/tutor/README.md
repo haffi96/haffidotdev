@@ -15,8 +15,8 @@ beside **New lesson**. Your browser remembers the choice when local storage is a
   Clearing the cookie loses access to the history. Use **New lesson** to delete the
   current session before clearing cookies. The old shared sessions are retained separately
   and cannot be reached through the public routes.
-- Each IP address can make up to 12 chat requests and 30 combined cloud speech and
-  transcription requests per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+- Each IP address can make up to five call connections, 12 combined chat and call turns,
+  and 30 combined speech requests, call sentences and transcriptions per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
   are approximate and local to a Cloudflare location. Total spend can still vary with traffic.
   Device and Basic playback run locally.
 - Each browser and language pair gets its own SQLite Durable Object with an
@@ -25,7 +25,7 @@ beside **New lesson**. Your browser remembers the choice when local storage is a
 - The SDK owns sessions, history and turn execution. The adapter sends the teaching prompt and
   up to 25 recent conversation messages to [GLM-5.3 on Workers AI](https://developers.cloudflare.com/ai/models/%40cf/zai-org/glm-5.3/).
   Model use can incur charges, including during local development. The UI shows the latest
-  150 SDK records after filtering out internal events. It displays each reply once complete.
+  150 SDK records after filtering out internal events. Chat displays each reply once complete. Calls stream the same response to the voice agent.
 - Tool use is denied. The app has no binding to agent-runner, its files, credentials or backups.
   There is no public OpenCode API. No separate provider key or R2 bucket is required.
 
@@ -102,13 +102,21 @@ Greetings are small precomputed clips. For other phrases, choose an engine below
 
 ## Voice practice
 
-Tap the microphone, record up to 30 seconds and replay locally. Only **Add transcript to draft**
-uploads a clip to the Worker, which uses
-[Whisper Large V3 Turbo on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/).
-Closing the dialog clears the recording. The app does not store audio. The transcript stays in
-the editable draft until you send it to the tutor. Transcription can incur Workers AI charges.
+**Microphone** starts a recording in the composer. It stays on the device while you speak.
+Choose English, Farsi (Farsi lessons) or experimental Latin (Latin lessons). Press **Send**
+to transcribe the clip using [Whisper Large V3 Turbo on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/)
+and send the result with your draft. Cancel or press Escape to discard the recording.
+At 90 seconds recording stops and waits for you to send or cancel.
 
-English questions work in every lesson. The other options are Farsi and experimental Latin.
-A small synthetic audio test produced errors in both languages. Transcribing Old Norse as
-Icelandic changed much of the sentence, so use local replay to practise Old Norse. The app
-does not assign pronunciation scores. A correct transcript alone cannot establish pronunciation.
+**Call Scribe** appears in the empty composer. Allow microphone access to speak hands-free.
+Calls stream microphone audio to Cloudflare until muted or disconnected. You can talk over a
+reply to interrupt, mute the microphone or end the call. Calls end after five minutes.
+Each call uses the current lesson. Scribe stores completed turns in OpenCode and does not
+save the audio or maintain a separate call history.
+
+[Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
+connects the browser to a dedicated Durable Object over a same-origin WebSocket. Deepgram
+Flux handles English recognition and turn detection, Aura-2 reads English, and the speech
+container reads marked examples in the lesson language. The playback engine selector below
+the composer applies to manual playback. Call recognition is English only. Recognition can
+mishear non-English words, especially historical forms. Scribe does not grade pronunciation.

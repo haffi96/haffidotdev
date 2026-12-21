@@ -82,25 +82,38 @@ export const page = `<!doctype html>
   <section id="composer">
     <p id="status" role="status"></p>
     <form>
+      <div id="typing">
       <textarea dir="auto" aria-label="Message your tutor" id="text" rows="2" maxlength="2000" required></textarea>
       <div class="flex items-center justify-between gap-2">
         <div id="letters" aria-label="Special characters" class="flex flex-wrap"></div>
         <button type="button" class="listen" id="preview" title="Hear your text or selection" aria-label="Hear your text or selection"></button>
-        <button type="button" id="mic" aria-label="Voice practice" title="Voice practice">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}</button>
+        <button type="button" id="mic" aria-label="Record a message" title="Record a message">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}</button>
+        <button type="button" id="call" class="flex items-center gap-2" aria-label="Call Scribe" title="Start a live voice lesson">${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}<span>Call<span> Scribe</span></span></button>
         <button id="send" aria-label="Send message">${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
+      </div>
+      </div>
+      <div id="recording" hidden>
+        <canvas id="wave" aria-hidden="true"></canvas>
+        <div class="flex items-center gap-2">
+          <button type="button" id="cancel" aria-label="Cancel recording">${icon('<path d="m6 6 12 12M6 18 18 6"/>')}</button>
+          <span id="record-state" role="status"></span><time id="duration"></time>
+          <select id="spoken" aria-label="Transcription language"></select>
+          <button type="button" id="send-voice" class="flex items-center gap-2">Send ${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
+        </div>
       </div>
     </form>
     <footer class="flex items-center justify-center gap-2"><select id="mode" aria-label="Pronunciation engine" title="Cloud sends the phrase to Cloudflare. Device and Basic run locally."><option value="cloud">Cloud</option><option value="device">Device</option><option value="basic">Basic</option></select><a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></footer>
   </section>
 </main>
-<dialog aria-labelledby="practice">
-  <button id="close" aria-label="Close voice practice">×</button>
-  <h2 id="practice">Voice practice</h2>
-  <p aria-live="polite"></p>
-  <button id="record">Record</button>
-  <audio controls hidden></audio>
-  <label>Transcribe in <select aria-label="Transcription language"></select></label>
-  <button id="insert" disabled>Add transcript to draft</button>
-  <small>Only transcription sends audio to Cloudflare. Closing clears this recording.</small>
-</dialog>
+<section id="conversation" hidden aria-label="Call Scribe">
+  <div class="call-title">Scribe <span>·</span> <span id="subject"></span></div>
+  <div id="orb" aria-hidden="true"></div>
+  <div id="call-state" role="status"></div>
+  <div id="captions" aria-live="polite"><p id="heard" dir="auto"></p><p id="reply" dir="auto"></p></div>
+  <div class="flex justify-center gap-4">
+    <button id="mute" aria-pressed="false">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}<span>Mute</span></button>
+    <button id="hangup">${icon('<path d="M2 14q10-11 20 0l-3 4-4-2v-3a12 12 0 0 0-6 0v3l-4 2Z"/>')}End call</button>
+  </div>
+  <small>Speak in English · <time id="remaining">5:00</time> remaining</small>
+</section>
 </body></html>`;

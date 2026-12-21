@@ -1,0 +1,127 @@
+import { Agent, type Connection, type ConnectionContext } from "agents";
+import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
+import type { Env } from "./index";
+import { isLanguage, languages } from "./languages";
+import { portions, spokenText } from "./call-audio";
+
+const VoiceAgent = withVoice(Agent);
+export class Call extends VoiceAgent<Env> {
+  static override options = { sendIdentityOnConnect: false };
+  private clients = new Map<
+    string,
+    { key: string; lesson: string; timer?: ReturnType<typeof setTimeout> }
+  >();
+  private english = new WorkersAITTS(this.env.AI, { model: "@cf/deepgram/aura-2-en", speaker: "luna" });
+  override createTranscriber() {
+    return new WorkersAIFluxSTT(this.env.AI, {
+      eotThreshold: 0.78,
+      eotTimeoutMs: 1800,
+      keyterms: [languages[this.language].name],
+    });
+  }
+
+  override tts = {
+    synthesize: (text: string, signal?: AbortSignal) => this.english.synthesize(text, signal),
+    synthesizeStream: (text: string, signal?: AbortSignal) => this.speakSentence(text, signal),
+  };
+
+  // VoiceClient decodes each self-contained audio clip in order. This lets
+  // English explanations and native examples share a sentence without mixing codecs.
+  private async *speakSentence(text: string, signal?: AbortSignal) {
+    for (const { phrase, example } of portions(text)) {
+      if (signal?.aborted) return;
+      if (example) {
+        const response = await this.env.SPEECH.getByName("tutor")
+          .fetch("https://speech.internal/speak", {
+            method: "POST",
+            body: JSON.stringify({ language: this.language, phrase, slow: false }),
+            signal,
+          })
+          .catch(() => null);
+        if (response?.ok) {
+          yield await response.arrayBuffer();
+          continue;
+        }
+      }
+      if (signal?.aborted) return;
+      const audio = await this.english.synthesize(phrase, signal);
+      if (audio) yield audio;
+    }
+  }
+
+  override async beforeSynthesize(text: string, connection: Connection) {
+    const key = this.clients.get(connection.id)?.key;
+    if (!key || !(await this.env.VOICE_LIMIT.limit({ key })).success) {
+      connection.close(4001, "Voice limit");
+      return null;
+    }
+    return text;
+  }
+
+  private get language() {
+    const value = this.name.split("-")[0]!;
+    if (!isLanguage(value)) throw new Error("Invalid lesson");
+    return value;
+  }
+
+  // OpenCode is the single source of lesson history, including turns from calls.
+  override saveMessage() {}
+  override getConversationHistory() {
+    return [];
+  }
+
+  override onConnect(connection: Connection, context: ConnectionContext) {
+    this.clients.set(connection.id, {
+      lesson: context.request.headers.get("X-Scribe-Lesson")!,
+      key: context.request.headers.get("X-Scribe-IP")!,
+    });
+  }
+
+  override beforeCallStart(connection: Connection) {
+    const client = this.clients.get(connection.id);
+    if (!client || client.timer) return false;
+    client.timer = setTimeout(() => {
+      this.forceEndCall(connection);
+      connection.close(4000, "Time limit");
+    }, 300000);
+    return true;
+  }
+
+  override onCallStart(connection: Connection) {
+    return this.speak(
+      connection,
+      `Let's practice ${languages[this.language].name}. What would you like to learn?`,
+    );
+  }
+
+  override onCallEnd(connection: Connection) {
+    connection.close(1000, "Call ended");
+  }
+
+  override onClose(connection: Connection) {
+    clearTimeout(this.clients.get(connection.id)?.timer);
+    this.clients.delete(connection.id);
+  }
+
+  override async onTurn(text: string, { connection, signal }: VoiceTurnContext) {
+    const client = this.clients.get(connection.id);
+    if (
+      !client?.timer ||
+      text.length > 2000 ||
+      !(await this.env.CHAT_LIMIT.limit({ key: client.key })).success
+    ) {
+      connection.close(4001, "Turn limit");
+      return "";
+    }
+    if (signal.aborted) return "";
+    const lesson = this.env.LESSONS.getByName(client.lesson);
+    const id = crypto.randomUUID();
+    signal.addEventListener("abort", () => this.ctx.waitUntil(lesson.interruptCall(id)), { once: true });
+    const response = await lesson.fetch("https://lesson.internal/call/" + id, {
+      method: "POST",
+      body: text,
+    });
+    if (!response.ok || !response.body) return "Could you try that again?";
+    return spokenText(response.body, signal);
+  }
+}

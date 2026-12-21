@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@haffi/shared": "workspace:*",
+    "agents": "0.37.1",
     "@opencode/sdk": "2.6.6"
   },
   "devDependencies": {

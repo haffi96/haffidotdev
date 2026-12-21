@@ -13,6 +13,7 @@
   "ai": { "binding": "AI" },
   "ratelimits": [
     { "name": "CHAT_LIMIT", "namespace_id": "72601", "simple": { "limit": 12, "period": 60 } },
+    { "name": "CALL_LIMIT", "namespace_id": "72603", "simple": { "limit": 5, "period": 60 } },
     { "name": "VOICE_LIMIT", "namespace_id": "72602", "simple": { "limit": 30, "period": 60 } }
   ],
   "containers": [
@@ -24,12 +25,14 @@
   ],
   "durable_objects": {
     "bindings": [
+      { "name": "CALLS", "class_name": "Call" },
       { "name": "LESSONS", "class_name": "Lesson" },
       { "name": "SPEECH", "class_name": "Speech" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Lesson"] },
-    { "tag": "v2", "new_sqlite_classes": ["Speech"] }
+    { "tag": "v2", "new_sqlite_classes": ["Speech"] },
+    { "tag": "v3", "new_sqlite_classes": ["Call"] }
   ]
 }

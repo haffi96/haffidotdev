@@ -1,11 +1,15 @@
+import { getAgentByName } from "agents";
+import { Call } from "./call-agent";
 import { DurableObject } from "cloudflare:workers";
 import type { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import { isLanguage, languages, type Language, type Message } from "./languages";
 import { page } from "./page";
 import { speak, Speech } from "./speech-container";
-export { Speech };
+export { Speech, Call };
 
-interface Env {
+export interface Env {
+  CALLS: DurableObjectNamespace<Call>;
+  CALL_LIMIT: RateLimit;
   SPEECH: DurableObjectNamespace<Speech>;
   ASSETS: Fetcher;
   AI: Ai;
@@ -16,7 +20,17 @@ interface Env {
 
 const baseURL = "https://workers-ai.invalid/v1";
 
-async function createTutor(storage: DurableObjectStorage, ai: Ai, language: Language) {
+interface LiveTurn {
+  id: string;
+  respond: (response: Response) => void;
+}
+
+async function createTutor(
+  storage: DurableObjectStorage,
+  ai: Ai,
+  language: Language,
+  live: () => LiveTurn | undefined,
+) {
   // Defer SDK initialization until the first lesson to stay within Worker startup CPU limits.
   const { OpenCodeWorkerd } = await import("@opencode/sdk/workerd");
   const subject = languages[language];
@@ -69,12 +83,28 @@ Stay focused on language, literature and historical context. You have no tools o
             (m.role === "user" || m.role === "assistant") && typeof m.content === "string",
         )
         .slice(-25);
+      const turn = live();
+      const prompt = turn
+        ? system +
+          `
+You are on a live call. Keep each reply to three short sentences under 30 words total.
+Speak conversationally in English. Skip transliterations. Put one example in its own sentence, like «example».
+Use Persian script inside «…» for Farsi. On repeat requests simply repeat.
+Allow for English speech recognition errors, especially sound-alikes for the name of the lesson language.
+If a request is unclear, offer a relevant lesson and let the learner correct you. Never claim to hear pronunciation.`
+        : system;
       const stream = await ai.run("@cf/zai-org/glm-5.3", {
-        messages: [{ role: "system", content: system }, ...recent],
+        messages: [{ role: "system", content: prompt }, ...recent],
         stream: true,
         reasoning_effort: "low",
-        max_completion_tokens: 2048,
+        max_completion_tokens: turn ? 1024 : 2048,
       });
+      if (turn) {
+        // OpenCode persists this same turn while Voice Agents starts speaking the first sentence.
+        const [history, speech] = stream.tee();
+        turn.respond(new Response(speech));
+        return new Response(history, { headers: { "Content-Type": "text/event-stream" } });
+      }
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
     },
   });
@@ -83,13 +113,14 @@ Stay focused on language, literature and historical context. You have no tools o
 export class Lesson extends DurableObject<Env> {
   private host?: Promise<OpenCodeWorkerd.Interface>;
   private busy = false;
+  private live?: LiveTurn;
 
   // An empty browser history should not initialize the SDK or write to storage.
   private getHost() {
     const language = this.ctx.id.name?.split(":")[0];
     if (!language || !isLanguage(language)) throw new Error("Unknown language");
     return (this.host ??= this.ctx.blockConcurrencyWhile(() =>
-      createTutor(this.ctx.storage, this.env.AI, language),
+      createTutor(this.ctx.storage, this.env.AI, language, () => this.live),
     ));
   }
 
@@ -97,10 +128,29 @@ export class Lesson extends DurableObject<Env> {
     await (await this.getHost()).alarm();
   }
 
+  async interruptCall(id: string) {
+    if (this.live?.id !== id) return;
+    const sessionID = this.ctx.storage.kv.get<string>("current");
+    if (sessionID) await (await this.getHost()).sessions.interrupt({ sessionID });
+  }
+
   override async fetch(request: Request) {
-    if (this.busy)
+    if (this.busy && request.method !== "GET")
       return new Response("A lesson is already in progress. Try again in a moment.", { status: 409 });
-    this.busy = true;
+    // Only the Call object can use this internal route. Normal requests receive history.
+    const id = new URL(request.url).pathname.match(/^\/call\/([a-f0-9-]+)$/)?.[1];
+    if (!id) return this.runLesson(request);
+    return new Promise<Response>((respond) => {
+      this.live = { id, respond };
+      // A failed or interrupted prompt may finish without opening an AI stream.
+      const noStream = () => respond(new Response(null, { status: 502 }));
+      this.ctx.waitUntil(this.runLesson(request).then(noStream, noStream));
+    });
+  }
+
+  private async runLesson(request: Request) {
+    const writing = request.method !== "GET";
+    if (writing) this.busy = true;
     try {
       const kv = this.ctx.storage.kv;
       let sessionID = kv.get<string>("current");
@@ -130,6 +180,7 @@ export class Lesson extends DurableObject<Env> {
           throw error;
         }
       }
+      if (writing && this.live) return new Response(null, { status: 204 });
       if (!sessionID) return Response.json([]);
       const { data } = await host.message.list({ sessionID, limit: 150, order: "desc" });
       const history: Message[] = [];
@@ -149,7 +200,10 @@ export class Lesson extends DurableObject<Env> {
       }
       return Response.json(history);
     } finally {
-      this.busy = false;
+      if (writing) {
+        this.live = undefined;
+        this.busy = false;
+      }
     }
   }
 }
@@ -192,6 +246,24 @@ async function route(request: Request, env: Env): Promise<Response> {
   const spoken = url.pathname.match(/^\/transcribe\/(fa|la|en)$/)?.[1];
   // Use the edge-provided address so clearing the browser cookie cannot reset quotas.
   const key = request.headers.get("CF-Connecting-IP") ?? "local";
+  const call = url.pathname.match(/^\/agents\/call\/([a-z]+)$/)?.[1];
+  if (call && isLanguage(call)) {
+    const id = browserId(request);
+    if (
+      !id ||
+      request.headers.get("Origin") !== url.origin ||
+      request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+    )
+      return new Response("Call refused.", { status: 403 });
+    if (!(await env.CALL_LIMIT.limit({ key })).success) return limited();
+    const lesson = env.LESSONS.idFromName(`${call}:${id}`);
+    const agent = await getAgentByName(env.CALLS, `${call}-${lesson}`);
+    const headers = new Headers(request.headers);
+    headers.delete("Cookie");
+    headers.set("X-Scribe-IP", key);
+    headers.set("X-Scribe-Lesson", `${call}:${id}`);
+    return agent.fetch(url.origin + url.pathname, { headers });
+  }
   if (request.method === "POST" && (spoken || url.pathname === "/speak")) {
     if (!(await env.VOICE_LIMIT.limit({ key })).success) return limited();
   }
@@ -238,6 +310,7 @@ export default {
     const response = await route(request, env).catch(
       () => new Response("Could not reach the tutor.", { status: 503 }),
     );
+    if (response.webSocket) return response;
     const result = new Response(response.body, response);
     const engineAsset = /^\/speech\/(espeak-ng\.|ort-wasm-|model-)/.test(new URL(request.url).pathname);
     result.headers.set(
@@ -246,7 +319,7 @@ export default {
     );
     result.headers.set(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self' wss://scribe.haffi.dev; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
     );
     result.headers.set("X-Content-Type-Options", "nosniff");
     return result;

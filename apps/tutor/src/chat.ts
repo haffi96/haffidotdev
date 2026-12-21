@@ -1,4 +1,5 @@
-import { openRecorder } from "./recorder";
+import { startCall } from "./call";
+import { record } from "./recorder";
 import { play, renderExamples, stop } from "./playback";
 import { isLanguage, languages, type Language, type Message } from "./languages";
 
@@ -172,7 +173,37 @@ text.onkeydown = (event) => {
     text.form!.requestSubmit();
   }
 };
-byId("mic").onclick = () => openRecorder(language);
+function voiceMode(active: boolean) {
+  stop();
+  busy = active;
+  status.textContent = "";
+  document
+    .querySelectorAll<HTMLElement>("nav, #reset, #thread, footer")
+    .forEach((element) => (element.inert = active));
+}
+
+byId("mic").onclick = () => {
+  if (busy) return;
+  voiceMode(true);
+  void record(language, text.value, (message, error) => {
+    voiceMode(false);
+    if (message) void lesson("POST", message);
+    else {
+      status.textContent = error ?? "";
+      byId("mic").focus();
+    }
+  });
+};
+byId("call").onclick = () => {
+  if (busy) return;
+  voiceMode(true);
+  startCall(language, async (notice) => {
+    voiceMode(false);
+    await lesson("GET");
+    if (notice) status.textContent = notice;
+    byId("call").focus();
+  });
+};
 const greeting = document.querySelector<HTMLButtonElement>("#listen")!;
 greeting.onclick = () => play(greeting, language, languages[language].greeting);
 const preview = document.querySelector<HTMLButtonElement>("#preview")!;
