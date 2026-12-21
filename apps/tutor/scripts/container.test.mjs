@@ -69,3 +69,18 @@ for (const [language, { passage }] of Object.entries(languages)) {
     }
   });
 }
+
+test("a burst of simultaneous speech requests returns distinct playable clips", async () => {
+  const clips = await Promise.all(
+    ["Salvē", "Grātiās tibi agō", "Quid agis", "Bonum diem", "Avē", "Valē"].map(async (phrase) => {
+      const response = await request({ language: "latin", phrase, slow: false });
+      assert.equal(response.status, 200);
+      const wav = Buffer.from(await response.arrayBuffer());
+      assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+      assert.equal(wav.readUInt32LE(24), 22050);
+      assert.ok(wav.byteLength > 1000);
+      return wav.toString("base64");
+    }),
+  );
+  assert.equal(new Set(clips).size, clips.length);
+});

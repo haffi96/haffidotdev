@@ -62,7 +62,7 @@ setupDialog(remove, () => {
   if (!remove.inert) remove.close();
 });
 byId("keep").onclick = () => remove.close();
-toggle.onclick = () => setOpen(!sidebar.open);
+
 narrow.onchange = () => panel(!narrow.matches && expanded);
 panel(!narrow.matches && expanded);
 
@@ -87,7 +87,9 @@ export function lessonHistory(
   let lessons: LessonSummary[] = [];
   let filter = "all";
   let selected = "";
-  let error = false;
+  const subjects = Object.keys(languages).filter(isLanguage);
+  let unavailable: Language[] = [];
+  let revision = 0;
   let loading = true;
   let pending: LessonSummary | undefined;
   function render() {
@@ -123,8 +125,11 @@ export function lessonHistory(
       return row;
     });
     entries.replaceChildren(...rows);
-    hint.textContent = error
-      ? "Couldn’t refresh history."
+    const missing = unavailable.filter((key) => filter === "all" || filter === key);
+    hint.textContent = missing.length
+      ? missing.length === subjects.length
+        ? "Couldn’t refresh history."
+        : "Couldn’t refresh " + missing.map((key) => languages[key].name).join(" and ") + " history."
       : loading
         ? "Loading lessons…"
         : !lessons.length
@@ -132,7 +137,7 @@ export function lessonHistory(
           : !matches.length
             ? "No matching lessons. Try another language or search."
             : "";
-    if (error) {
+    if (missing.length) {
       const retry = document.createElement("button");
       retry.textContent = "Retry";
       retry.onclick = () => void refresh();
@@ -142,17 +147,46 @@ export function lessonHistory(
   }
 
   async function refresh() {
-    try {
-      const response = await fetch("/history");
-      if (!response.ok) throw new Error();
-      lessons = await response.json();
-      error = false;
-    } catch {
-      error = true;
+    // A retry or deletion must win over an older request finishing late.
+    const request = ++revision;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch("/history", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!response.ok) throw new Error();
+        const data: LessonSummary[] = await response.json();
+        if (request !== revision) return;
+        unavailable = (response.headers.get("X-Scribe-Unavailable") ?? "").split(",").filter(isLanguage);
+        // Keep the last good rows for failed languages only. A successful empty
+        // result means the lesson was deleted and must disappear from the drawer.
+        lessons = [...data, ...lessons.filter((item) => unavailable.includes(item.language))].sort(
+          (a, b) => b.updated - a.updated,
+        );
+      } catch {
+        if (request !== revision) return;
+        unavailable = subjects;
+      }
+      if (!unavailable.length || attempt === 1) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+      if (request !== revision) return;
     }
     loading = false;
     render();
   }
+
+  function recover() {
+    if (unavailable.length) void refresh();
+  }
+  toggle.onclick = () => {
+    setOpen(!sidebar.open);
+    if (sidebar.open) recover();
+  };
+  window.addEventListener("online", recover);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) recover();
+  });
   function setFilter(value: string) {
     filter = value;
     filters.forEach((button) =>
@@ -186,6 +220,7 @@ export function lessonHistory(
         method: "DELETE",
       });
       if (!response.ok) throw new Error();
+      revision++;
       lessons = lessons.filter((lesson) => lesson.id !== item.id);
       remove.close();
       render();

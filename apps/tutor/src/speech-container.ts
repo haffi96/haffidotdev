@@ -1,10 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { isLanguage } from "./languages";
+import { SpeechPool } from "./speech-pool";
 
-// A single named object owns the private speech process. No credentials or history
-// are forwarded to the container, and the image includes all the weights it needs.
-export class Speech extends DurableObject {
-  private starting?: Promise<void>;
+// Both calls and manual playback enter through the same named object. The second
+// object owns an independent process and receives only a validated speech request.
+export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speech> }> {
+  private pool = new SpeechPool();
 
   private async start() {
     const container = this.ctx.container!;
@@ -33,15 +34,27 @@ export class Speech extends DurableObject {
     throw new Error("Voice container unavailable");
   }
 
-  override async fetch(request: Request) {
-    this.starting ??= this.start().finally(() => {
-      this.starting = undefined;
+  override async fetch(request: Request): Promise<Response> {
+    const body = await request.text();
+    // Only reachable through the private binding, never the public Worker router.
+    if (new URL(request.url).pathname === "/render") return this.render(body);
+    const job = this.pool.run(request.signal, (slot) => {
+      if (slot === "primary") return this.render(body);
+      return this.env.SPEECH.getByName("tutor-overflow").fetch("https://speech.internal/render", {
+        method: "POST",
+        body,
+      });
     });
-    await this.starting;
-    // Never retry an inference. The browser offers a local voice if the request fails.
+    // Once inference starts, retain its slot even if the caller stops playback.
+    this.ctx.waitUntil(job);
+    return (await job) ?? new Response(null, { status: 503, headers: { "Retry-After": "2" } });
+  }
+
+  private async render(body: string) {
+    await this.start();
     const reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container/speak", {
       method: "POST",
-      body: await request.text(),
+      body,
       signal: AbortSignal.timeout(35_000),
     });
     if (!reply.ok) return new Response(null, { status: reply.status });
@@ -69,6 +82,7 @@ export async function speak(request: Request, speech: DurableObjectNamespace<Spe
   const { language, phrase, slow } = data;
   return speech.getByName("tutor").fetch("https://speech.internal/speak", {
     method: "POST",
+    signal: request.signal,
     body: JSON.stringify({ language, phrase, slow }),
   });
 }

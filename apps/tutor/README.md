@@ -59,7 +59,7 @@ Wrangler builds the speech server from the app Dockerfile using those weights. T
 image runs as an unprivileged user with no outbound internet and no storage mounts.
 
 While the local Worker is running on port 8787, run `pnpm test:container` here to verify
-access controls and both speeds for each language. On this Linux host Wrangler can time
+access controls, both speeds for each language and a six-request speech burst. On this Linux host Wrangler can time
 out starting its Docker proxy. To work on the rest of the app, run `pnpm build`, then
 `pnpm wrangler dev --enable-containers=false` and select **Basic**. To check the live
 Worker, run `TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leaves lessons untouched.
@@ -84,10 +84,14 @@ Use **Normal** to switch to **Slow**, and tap the playing control again to stop.
 Greetings are small precomputed clips. For other phrases, choose an engine below the draft.
 
 - **Cloud** (default) sends the phrase, language and speed to the Worker's
-  `POST /speak` route. One named Durable Object starts a Cloudflare Container on demand.
-  It runs ONNX Runtime on one CPU with 3 GiB RAM and a 2 GB disk. The voices load on
-  first use and the container stops after two idle minutes. The first request can take
-  longer. The app does not persist phrases or audio from this route.
+  `POST /speak` route. Playback and calls share a pool of two Cloudflare Containers.
+  One container handles ordinary traffic. The second starts on demand when requests
+  overlap. Each runs one inference at a time on one CPU with 3 GiB RAM and a 2 GB disk.
+  Each stops after two idle minutes. The first request can take longer.
+  Up to eight more requests can wait in arrival order for up to 15 seconds. When the
+  queue fills or a wait expires, the Worker returns 503 and manual playback can use
+  Basic. The separate per-IP limits still return 429. The app does not persist phrases
+  or audio from this route.
 - **Device** uses the same neural voices locally in a web worker. The first request
   downloads about 61–74 MiB before compression including shared runtimes. Large files
   allow private browser caching for one day.

@@ -312,13 +312,22 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method === "GET" && url.pathname === "/history") {
     const id = browserId(request);
     if (!id) return Response.json([]);
-    const groups = await Promise.all(
-      Object.keys(languages).map(async (language) => {
+    const subjects = Object.keys(languages).filter(isLanguage);
+    const groups = await Promise.allSettled(
+      subjects.map(async (language) => {
         const entries = await env.LESSONS.getByName(`${language}:${id}`).listLessons();
         return entries.map((entry) => ({ ...entry, language }));
       }),
     );
-    return Response.json(groups.flat().sort((a, b) => b.updated - a.updated));
+    const unavailable = subjects.filter((_, index) => groups[index]?.status === "rejected");
+    const entries = groups.flatMap((group) => (group.status === "fulfilled" ? group.value : []));
+    return Response.json(
+      entries.sort((a, b) => b.updated - a.updated),
+      {
+        status: unavailable.length === subjects.length ? 503 : 200,
+        headers: { "X-Scribe-Unavailable": unavailable.join(",") },
+      },
+    );
   }
   const session = url.searchParams.get("session");
   if (session !== null && !lessonId.test(session))

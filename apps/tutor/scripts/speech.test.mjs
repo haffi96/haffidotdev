@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { SpeechPool } from "../src/speech-pool.ts";
 import { portions, spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
@@ -85,4 +86,57 @@ test("interrupting a call discards the remaining speech", async () => {
   const stream = new Response('data: {"choices":[{"delta":{"content":"late"}}]}\n').body;
   controller.abort();
   assert.deepEqual(await Array.fromAsync(spokenText(stream, controller.signal)), []);
+});
+
+test("speech bursts use two separate workers and hand free workers to queued requests in order", async () => {
+  const pool = new SpeechPool(2);
+  const signal = new AbortController().signal;
+  const jobs = [];
+  const run = (label) =>
+    pool.run(signal, (slot) => new Promise((resolve) => jobs.push({ label, slot, resolve })));
+  const first = run("a"),
+    second = run("b"),
+    third = run("c"),
+    fourth = run("d");
+  assert.equal(await run("queue full"), undefined);
+  assert.deepEqual(
+    jobs.map((job) => job.slot),
+    ["primary", "overflow"],
+  );
+  jobs[1].resolve("two");
+  assert.equal(await second, "two");
+  assert.equal(jobs[2].slot, "overflow");
+  jobs[0].resolve("one");
+  assert.equal(await first, "one");
+  assert.equal(jobs[3].slot, "primary");
+  assert.deepEqual(
+    jobs.map((job) => job.label),
+    ["a", "b", "c", "d"],
+  );
+  jobs[2].resolve("three");
+  jobs[3].resolve("four");
+  assert.deepEqual(await Promise.all([third, fourth]), ["three", "four"]);
+  assert.equal(await pool.run(signal, async (slot) => slot), "primary");
+});
+
+test("speech slots survive cancellation, wait timeouts and inference errors", async () => {
+  const pool = new SpeechPool(1, 20);
+  const signal = new AbortController().signal;
+  const cancel = new AbortController();
+  const gate = Promise.withResolvers();
+  const first = pool.run(signal, () => gate.promise);
+  const second = pool.run(signal, () => gate.promise);
+  const queued = pool.run(cancel.signal, () => assert.fail("cancelled job started"));
+  cancel.abort();
+  assert.equal(await queued, undefined);
+  assert.equal(await pool.run(signal, () => assert.fail("expired job started")), undefined);
+  gate.resolve();
+  await Promise.all([first, second]);
+  await assert.rejects(
+    pool.run(signal, async () => {
+      throw new Error("unavailable");
+    }),
+    /unavailable/,
+  );
+  assert.equal(await pool.run(signal, async (slot) => slot), "primary");
 });
