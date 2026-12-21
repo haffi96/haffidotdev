@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaultVoices } from "../src/example-voices.ts";
 import { hasScribeVoice, languages } from "../src/languages.ts";
 
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
@@ -64,17 +63,8 @@ for (const [language, { passage }] of Object.entries(languages)) {
       assert.match(response.headers.get("Cache-Control"), /no-store/);
       const wav = Buffer.from(await response.arrayBuffer());
       assert.equal(wav.toString("ascii", 0, 4), "RIFF");
-      const rate =
-        defaultVoices[language] === "scribe" || defaultVoices[language] === "paola" ? 22050 : 24000;
-      assert.equal(wav.readUInt32LE(24), rate);
-      const starts = JSON.parse(response.headers.get("X-Word-Starts"));
-      if (hasScribeVoice(language)) {
-        assert.equal(starts.length, passage.split(" — ")[1].split(/\s+/).length);
-        assert.equal(starts[0], 0);
-        assert.ok(
-          starts.every((time, i) => (!i || time > starts[i - 1]) && time < (wav.length - 44) / 44100),
-        );
-      } else assert.equal(starts, null);
+      assert.equal(wav.readUInt32LE(24), 22050);
+      assert.equal(response.headers.get("X-Word-Starts"), null);
       assert.ok(
         new Int16Array(wav.buffer, wav.byteOffset + 44, (wav.length - 44) / 2).some((x) => x > 1000),
       );
@@ -97,14 +87,32 @@ test("a lesson can switch between Piper and Kokoro voices", async () => {
 });
 
 test("a burst of simultaneous speech requests returns distinct playable clips", async () => {
+  const requests = [
+    ...Object.keys(languages)
+      .filter(hasScribeVoice)
+      .map((language) => ({
+        language,
+        phrase: languages[language].passage.split(" — ")[1],
+        voice: "scribe",
+      })),
+    ...["Salvē", "Grātiās tibi agō", "Quid agis"].map((phrase) => ({ language: "latin", phrase })),
+  ];
   const clips = await Promise.all(
-    ["Salvē", "Grātiās tibi agō", "Quid agis", "Bonum diem", "Avē", "Valē"].map(async (phrase) => {
-      const response = await request({ language: "latin", phrase, slow: false });
+    requests.map(async (input) => {
+      const response = await request({ ...input, slow: false });
       assert.equal(response.status, 200);
       const wav = Buffer.from(await response.arrayBuffer());
       assert.equal(wav.toString("ascii", 0, 4), "RIFF");
       assert.equal(wav.readUInt32LE(24), 22050);
       assert.ok(wav.byteLength > 1000);
+      if (input.voice === "scribe") {
+        const starts = JSON.parse(response.headers.get("X-Word-Starts"));
+        assert.equal(starts.length, input.phrase.split(/\s+/).length);
+        assert.equal(starts[0], 0);
+        assert.ok(
+          starts.every((time, i) => (!i || time > starts[i - 1]) && time < (wav.length - 44) / 44100),
+        );
+      }
       return wav.toString("base64");
     }),
   );

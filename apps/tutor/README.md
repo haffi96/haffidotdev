@@ -173,14 +173,14 @@ still incur Cloudflare charges.
 
 ### Voice models
 
-Dothraki defaults to **Kokoro 82M · Onyx**, Elvish (Quenya) to **Piper · Paola**,
-and Klingon to **Kokoro 82M · Fenrir**. All six Kokoro voices share a model.
-Paola and Kokoro are available for every language. Both use approximate eSpeak NG
+**Piper · Paola** is the default Cloud voice for every lesson language in chat
+and calls. The six **Kokoro 82M** voices follow Paola in the picker. Scribe remembers
+your choice for each language in this browser. Both models use approximate eSpeak NG
 phonemes. Quenya uses `qya`, Klingon preserves letter case using `piqd`, and Dothraki
 uses a custom spelling and stress transformation with Spanish phonemes. Use English
 for microphone input in fictional lessons.
 
-The three natural languages default to their existing **Scribe Neural** models.
+The three natural languages also offer **Scribe Neural** in the picker and in Device mode.
 
 - Farsi uses [Piper Ganji](https://huggingface.co/rhasspy/piper-voices/tree/main/fa/fa_IR/ganji/medium).
   Use Persian script for playback.

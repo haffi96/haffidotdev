@@ -1,7 +1,7 @@
 import { stopRecordingPlayback } from "./voice-player";
 import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
 import { wordStarts } from "./word-timing";
-import { defaultVoices, exampleVoices, isExampleVoice, sampleFile } from "./example-voices";
+import { defaultVoices, exampleVoices, greetingFile, isExampleVoice, sampleFile } from "./example-voices";
 import { hasScribeVoice, type Language, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
@@ -143,9 +143,10 @@ async function decode(ctx: AudioContext, response: Response): Promise<Recording>
 }
 
 async function neuralVoice(ctx: AudioContext, language: Language, phrase: string, slow: boolean) {
-  const voice = selectedExample(language);
-  if (voice === defaultVoices[language] && phrase === languages[language].greeting) {
-    const response = await fetch(`/speech/${language}-neural${slow ? "-slow" : ""}.wav`);
+  const voice = mode.value === "device" ? "scribe" : selectedExample(language);
+  const greeting = greetingFile(language, voice, slow);
+  if (greeting && phrase === languages[language].greeting) {
+    const response = await fetch("/speech/" + greeting);
     if (!response.ok) throw new Error("Missing neural greeting");
     return decode(ctx, response);
   }

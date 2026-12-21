@@ -1,7 +1,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import "../playground/download.mjs";
 import { exampleAudio, localAudio } from "../playground/local.mjs";
-import { defaultVoices, exampleVoices, sampleFile } from "../src/example-voices.ts";
+import { defaultVoices, exampleVoices, greetingFile, sampleFile } from "../src/example-voices.ts";
 import { wav } from "../voices/wav.mjs";
 import { copyFile, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -18,14 +18,12 @@ for (const file of ["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs"]
 }
 
 for (const [language, { greeting }] of Object.entries(languages)) {
-  if (!hasScribeVoice(language)) {
-    const voice = defaultVoices[language];
-    for (const slow of [false, true]) {
-      const clip = await exampleAudio(language, greeting, voice, slow);
-      await writeFile(out + language + "-neural" + (slow ? "-slow" : "") + ".wav", clip);
-    }
-    continue;
+  const preferred = defaultVoices[language];
+  for (const slow of [false, true]) {
+    const clip = await exampleAudio(language, greeting, preferred, slow);
+    await writeFile(out + greetingFile(language, preferred, slow), clip);
   }
+  if (!hasScribeVoice(language)) continue;
   const base = ".wrangler/voices/" + language;
   const model = await readFile(base + ".onnx");
   const vocabulary = JSON.parse(await readFile(base + ".json", "utf8"));
@@ -52,7 +50,7 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     if (samples.length <= normalLength) throw new Error("Invalid greeting duration for " + language);
     if (!slow) normalLength = samples.length;
     console.log(language, input, slow ? "slow" : "normal", samples.length / 22050);
-    await writeFile(out + language + "-neural" + (slow ? "-slow" : "") + ".wav", wav(samples));
+    await writeFile(out + greetingFile(language, "scribe", slow), wav(samples));
   }
 }
 // A shared phrase per language makes comparison fair and avoids a container cold start.

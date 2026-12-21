@@ -13,17 +13,17 @@ export const kokoroStyles = {
 export type ExampleVoice = "scribe" | "paola" | keyof typeof kokoroStyles;
 
 export const defaultVoices = {
-  dothraki: "am_onyx",
+  dothraki: "paola",
   quenya: "paola",
-  klingon: "am_fenrir",
-  norse: "scribe",
-  farsi: "scribe",
-  latin: "scribe",
+  klingon: "paola",
+  norse: "paola",
+  farsi: "paola",
+  latin: "paola",
 } as const satisfies Record<Language, ExampleVoice>;
 
 export function isExampleVoice(language: Language, value: unknown): value is ExampleVoice {
   return value === "scribe"
-    ? defaultVoices[language] === "scribe"
+    ? Object.hasOwn(scribeNames, language)
     : value === "paola" || (typeof value === "string" && Object.hasOwn(kokoroStyles, value));
 }
 
@@ -40,11 +40,18 @@ export function exampleVoices(language: Language) {
     if (id === preferred) choices.unshift([id, { name, hint: hint + " · Default" }]);
     else choices.push([id, { name, hint }]);
   }
-  const scribe = scribeNames[language];
-  if (scribe) add("scribe", scribe, "Scribe Neural");
   add("paola", "Paola", "Piper");
   for (const [id, name] of Object.entries(kokoroStyles)) add(id, name, "Kokoro 82M");
+  const scribe = scribeNames[language];
+  if (scribe) add("scribe", scribe, "Scribe Neural");
   return choices;
+}
+
+// Device playback keeps its own greeting even when the Cloud default changes.
+export function greetingFile(language: Language, voice: ExampleVoice, slow: boolean) {
+  const suffix = slow ? "-slow.wav" : ".wav";
+  if (voice === defaultVoices[language]) return language + "-neural" + suffix;
+  if (voice === "scribe" && scribeNames[language]) return language + "-scribe" + suffix;
 }
 
 export function sampleFile(language: Language, id: string) {

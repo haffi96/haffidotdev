@@ -20,7 +20,14 @@ import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
 import { collectionOf, hasScribeVoice, isLanguage, languages } from "../src/languages.ts";
-import { defaultVoices, exampleVoices, isExampleVoice, sampleFile } from "../src/example-voices.ts";
+import {
+  defaultVoices,
+  exampleVoices,
+  greetingFile,
+  isExampleVoice,
+  kokoroStyles,
+  sampleFile,
+} from "../src/example-voices.ts";
 import { speechInput, synthesize } from "../src/synthesis.ts";
 import { latinTokens, speechSegments, frameStarts, renderPhrase } from "../src/neural.ts";
 
@@ -69,18 +76,32 @@ test("fictional lessons have distinct keys and use cloud neural voices", () => {
 });
 
 test("lesson voices are self-hosted and limited to models for the selected language", () => {
-  assert.deepEqual(defaultVoices, {
-    dothraki: "am_onyx", quenya: "paola", klingon: "am_fenrir",
-    norse: "scribe", latin: "scribe", farsi: "scribe",
-  });
   for (const language of Object.keys(languages)) {
     assert.equal(isExampleVoice(language, "scribe"), hasScribeVoice(language));
     const choices = exampleVoices(language).map(([id]) => id);
-    assert.ok(choices.includes(defaultVoices[language]));
-    assert.ok(choices.includes("paola") && choices.includes("am_onyx"));
+    assert.equal(defaultVoices[language], "paola");
+    assert.deepEqual(choices, [
+      "paola",
+      ...Object.keys(kokoroStyles),
+      ...(hasScribeVoice(language) ? ["scribe"] : []),
+    ]);
     for (const id of choices) assert.ok(isExampleVoice(language, id));
     for (const id of ["eleven_v4", "kokoro-82m", "inworld/tts-2", "../file", "toString", null, 4])
       assert.equal(isExampleVoice(language, id), false);
+  }
+});
+
+test("Paola and Device greetings stay separate at both speeds", () => {
+  for (const language of Object.keys(languages)) {
+    for (const slow of [false, true]) {
+      const suffix = slow ? "-slow.wav" : ".wav";
+      assert.equal(greetingFile(language, "paola", slow), language + "-neural" + suffix);
+      assert.equal(
+        greetingFile(language, "scribe", slow),
+        hasScribeVoice(language) ? language + "-scribe" + suffix : undefined,
+      );
+      assert.equal(greetingFile(language, "am_onyx", slow), undefined);
+    }
   }
 });
 
