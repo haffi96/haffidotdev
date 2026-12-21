@@ -110,7 +110,7 @@ If a request is unclear, offer a relevant lesson and let the learner correct you
         : system +
           `
 When showing a transliteration or phonetic spelling, always put it in square brackets immediately after the example, e.g. «سلام» [salām] means “hello”. Use brackets only for these silent reading guides, never for English meanings or explanations.
-Keep the meaning in normal English prose. For Farsi, include a reading guide for each new expression. For other languages, only include one if needed.`;
+Do not combine a reading with its meaning in parentheses or after a dash. Wrap a whole passage in «…», preserving line breaks. Keep the meaning in normal English prose. For Farsi, include a reading guide for each new expression. For other languages, only include one if needed.`;
       const stream = await ai.run("@cf/zai-org/glm-5.3", {
         messages: [{ role: "system", content: prompt }, ...recent],
         stream: true,

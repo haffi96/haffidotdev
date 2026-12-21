@@ -4,10 +4,12 @@ import {
   portions,
   replyParts,
   speechFrom,
+  speechRanges,
   isSpeaker,
   speakers,
   narrationChunks,
 } from "../src/voices.ts";
+import { wordStarts } from "../src/word-timing.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
@@ -103,6 +105,65 @@ test("recognize older guides without suppressing translations or grammar notes",
   ]) {
     assert.equal(portions("«Salvē» " + note)[1].phrase, note);
   }
+});
+
+test("Persian hints keep the English gloss and silence only the phonetic spelling", () => {
+  const text =
+    'Watch for «یکدیگرند» — yek digar-and, "are of one another." Look for «دگر» (digar, other) in the second line.';
+  const parts = replyParts(text, "farsi");
+  assert.deepEqual(
+    parts.filter((p) => p.example).map((p) => p.reading),
+    ["yek digar-and", "digar"],
+  );
+  assert.deepEqual(
+    speechFrom(parts).map((p) => p.phrase),
+    ["Watch for", "یکدیگرند", '— "are of one another." Look for', "دگر", "(other) in the second line."],
+  );
+  assert.equal(replyParts("«سلام» (hello, hi)", "farsi")[0].reading, undefined);
+  assert.equal(replyParts("«تو» (informal, singular)", "farsi")[0].reading, undefined);
+});
+
+test("a Persian stanza plays one line at a time before returning to the English voice", () => {
+  const lines = [
+    "بنی آدم اعضای یکدیگرند",
+    "که در آفرینش ز یک گوهرند",
+    "چو عضوی به‌درد آورد روزگار",
+    "دگر عضوها را نماند قرار",
+  ];
+  for (const stanza of [lines.join("\n"), "«" + lines.join("\n") + "»"]) {
+    const parts = replyParts("The passage:\n\n" + stanza + "\n\nTake your time.", "farsi");
+    assert.deepEqual(speechFrom(parts), [
+      { phrase: "The passage:", example: false },
+      ...lines.map((phrase) => ({ phrase, example: true })),
+      { phrase: "Take your time.", example: false },
+    ]);
+    const offset = parts[1].phrase.indexOf("آفرینش");
+    const ranges = speechRanges(parts, 1, offset);
+    assert.equal(ranges[0].phrase, "آفرینش ز یک گوهرند");
+    assert.equal(ranges[0].start, offset);
+    assert.equal(ranges[1].start, parts[1].phrase.indexOf("چو"));
+  }
+});
+
+test("long repeated passages keep distinct word offsets within the speech limit", () => {
+  const text = "سلام ".repeat(160).trim();
+  const parts = replyParts("«" + text + "»", "farsi");
+  const clips = speechRanges(parts);
+  assert.ok(clips.every((c) => c.example && c.phrase.length <= 300));
+  assert.equal(clips.map((c) => c.phrase).join(" "), text);
+  assert.equal(clips[1].start, clips[0].phrase.length + 1);
+});
+
+test("word highlights follow voiced audio, skipping silence and resetting for each clip", () => {
+  const samples = new Float32Array(1600);
+  samples.fill(0.5, 150, 550);
+  samples.fill(0.5, 1050, 1450);
+  assert.deepEqual(wordStarts(samples, 1000, ["one", "two"]), [0.15, 1.05]);
+  assert.deepEqual(wordStarts(samples, 1000, ["سلام"]), [0]);
+  assert.deepEqual(wordStarts(samples, 1000, []), []);
+  const starts = wordStarts(samples, 1000, ["first", "another", "third", "last"]);
+  assert.ok(starts.every((t, i) => !i || t > starts[i - 1]));
+  assert.ok(starts.every((t) => t < 0.55 || t >= 1.05));
 });
 
 test("seeking starts at the chosen occurrence and continues across voices, skipping guides", () => {

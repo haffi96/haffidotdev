@@ -39,7 +39,7 @@ export class Call extends VoiceAgent<Env> {
   // VoiceClient decodes each self-contained audio clip in order. This lets
   // English explanations and native examples share a sentence without mixing codecs.
   private async *speakSentence(text: string, signal?: AbortSignal) {
-    for (const { phrase, example } of portions(text)) {
+    for (const { phrase, example } of portions(text, this.language)) {
       if (signal?.aborted) return;
       if (example) {
         const response = await this.env.SPEECH.getByName("tutor")

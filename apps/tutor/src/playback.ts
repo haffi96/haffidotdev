@@ -1,4 +1,5 @@
-import { replyParts, speakers, isSpeaker, defaultSpeaker, speechFrom, type Speaker } from "./voices";
+import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
+import { wordStarts } from "./word-timing";
 import { type Language, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
@@ -7,7 +8,13 @@ const speed = document.getElementById("speed")!;
 let slow = false;
 let context: AudioContext | undefined;
 let current:
-  { button: HTMLButtonElement; controller: AbortController; source?: AudioBufferSourceNode } | undefined;
+  | {
+      button: HTMLButtonElement;
+      controller: AbortController;
+      source?: AudioBufferSourceNode;
+      follow: boolean;
+    }
+  | undefined;
 let engine: Promise<{ speak: Engine; wasm: ArrayBuffer }> | undefined;
 
 const mode = document.querySelector<HTMLButtonElement>("#mode")!;
@@ -278,13 +285,55 @@ async function pronunciation(
   };
 }
 
-type Part = { phrase: string; example: boolean };
+type Part = { phrase: string; example: boolean; words?: HTMLElement[] };
+
+function followWords(source: AudioBufferSourceNode, words: HTMLElement[], signal: AbortSignal) {
+  const began = source.context.currentTime;
+  const clip = source.buffer!;
+  const starts = wordStarts(
+    clip.getChannelData(0),
+    clip.sampleRate,
+    words.map((word) => word.textContent!),
+  );
+  let index = -1;
+  let frame: number;
+  function update() {
+    const elapsed = source.context.currentTime - began;
+    let next = index;
+    while (next + 1 < starts.length && starts[next + 1]! <= elapsed) next++;
+    if (next !== index) {
+      words[index]?.classList.remove("speaking");
+      index = next;
+      const word = words[index]!;
+      word.classList.add("speaking");
+      if (current?.follow) {
+        const bounds = word.getBoundingClientRect();
+        const thread = document.getElementById("thread")!.getBoundingClientRect();
+        if (bounds.top < thread.top || bounds.bottom > thread.bottom)
+          word.scrollIntoView({ block: "center", behavior: "instant" });
+      }
+    }
+    if (index + 1 < starts.length) frame = requestAnimationFrame(update);
+  }
+  function clear() {
+    cancelAnimationFrame(frame);
+    words[index]?.classList.remove("speaking");
+    signal.removeEventListener("abort", clear);
+  }
+  signal.addEventListener("abort", clear, { once: true });
+  source.addEventListener("ended", clear, { once: true, signal });
+  update();
+}
 
 async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speaker, language?: Language) {
   const toggle = current?.button === button;
   stop();
   if (toggle || !parts.length) return;
-  const active: NonNullable<typeof current> = { button, controller: new AbortController() };
+  const active: NonNullable<typeof current> = {
+    button,
+    controller: new AbortController(),
+    follow: true,
+  };
   current = active;
   const { signal } = active.controller;
   const notice = button.dataset.sample ? sampleStatus : status;
@@ -292,6 +341,20 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
   button.setAttribute("aria-pressed", "true");
   const reading = button.classList.contains("read-aloud");
   if (reading) button.textContent = "Stop reading";
+  // Let the learner scroll ahead or back without pulling the thread away.
+  for (const event of ["wheel", "touchmove", "pointerdown"]) {
+    document.getElementById("thread")!.addEventListener(
+      event,
+      () => {
+        active.follow = false;
+      },
+      {
+        passive: true,
+        once: true,
+        signal,
+      },
+    );
+  }
   notice.textContent = "Preparing audio…";
   try {
     // Unlock playback on the original tap, before downloading speech data on mobile.
@@ -299,7 +362,7 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
     await ctx.resume();
     // Prepare one clip ahead. Only one device synthesis runs at a time.
     let ended = Promise.resolve();
-    for (const { phrase, example } of parts) {
+    for (const { phrase, example, words } of parts) {
       if (signal.aborted) return;
       const { clip, fallback } =
         example && language
@@ -318,6 +381,7 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
         source.onended = () => resolve();
       });
       source.start();
+      if (words?.length) followWords(source, words, signal);
       button.dataset.playing = "playing";
       const hint = reading ? "Tap a word to read from there." : "Tap again to stop";
       notice.textContent = fallback
@@ -350,13 +414,26 @@ export function play(button: HTMLButtonElement, language: Language, phrase: stri
 const words = new Intl.Segmenter(undefined, { granularity: "word" });
 
 export function renderReply(body: HTMLElement, language: Language, message: string) {
-  const parts = replyParts(message);
+  const parts = replyParts(message, language);
+  const spans = parts.map((): HTMLElement[] => []);
+  function clips(index = 0, offset = 0, single = false) {
+    return speechRanges(single ? parts.slice(0, index + 1) : parts, index, offset).map(
+      ({ phrase, example, part, start }) => ({
+        phrase,
+        example,
+        words: spans[part]!.filter((word) => {
+          const position = Number(word.dataset.offset);
+          return position >= start && position < start + phrase.length;
+        }),
+      }),
+    );
+  }
   const read = document.createElement("button");
   read.type = "button";
   read.className = "listen read-aloud";
   read.textContent = "Read aloud";
   read.title = "Read the reply with Scribe’s cloud voice";
-  read.onclick = () => void playClips(read, speechFrom(parts), speaker, language);
+  read.onclick = () => void playClips(read, clips(), speaker, language);
 
   for (const [index, part] of parts.entries()) {
     let parent = body;
@@ -367,7 +444,8 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
       button.lang = { norse: "non", farsi: "fa", latin: "la" }[language];
       button.dir = "auto";
       button.setAttribute("aria-label", "Hear " + part.phrase);
-      button.onclick = () => play(button, language, part.phrase);
+      if (part.phrase.includes("\n")) button.classList.add("passage");
+      button.onclick = () => void playClips(button, clips(index, 0, true), speaker, language);
       body.append(button);
       parent = button;
     }
@@ -380,6 +458,7 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
       word.textContent = segment;
       word.dataset.part = String(index);
       word.dataset.offset = String(offset);
+      spans[index]!.push(word);
       parent.append(word);
     }
     if (part.reading) {
@@ -401,9 +480,7 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
       if (!(target instanceof HTMLElement) || !target.dataset.part) return;
       event.stopPropagation();
       stop();
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-        target.animate([{ backgroundColor: "var(--playing)" }, { backgroundColor: "transparent" }], 800);
-      const rest = speechFrom(parts, Number(target.dataset.part), Number(target.dataset.offset));
+      const rest = clips(Number(target.dataset.part), Number(target.dataset.offset));
       void playClips(read, rest, speaker, language);
     },
     true,

@@ -12,7 +12,10 @@ the English voice for **Read aloud** under a reply and for your next call in any
 The **Pronunciation accuracy** menu controls marked examples in chat. Scribe remembers
 both choices and the desktop sidebar setting in this browser.
 
-While **Read aloud** is playing, tap a word in that reply to continue from there.
+**Read aloud** highlights each word as the audio plays. Timing is estimated locally
+from word length and pauses in each clip. Tap a word to continue from there.
+A Persian passage plays line by line in the Persian voice before English narration
+resumes. Scrolling manually stops the automatic scrolling until the next seek or play.
 With playback off, tapping an example plays just that phrase. Italic pronunciation
 guides are silent. For example, in `«سلام» [salām] means “hello”`, only the Persian
 greeting and the English explanation are spoken. New replies mark guides with

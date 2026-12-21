@@ -365,7 +365,15 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 }
 article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-radius: 4px }
 @media (hover:hover) {
-  article:has(.read-aloud[data-playing]) [data-part]:hover {
+  article:has(.read-aloud[data-playing]) [data-part]:not(.speaking):hover {
     background: var(--playing); color: var(--rust); text-decoration: underline; text-underline-offset: 3px;
   }
+}
+.example.passage {
+  white-space: pre-wrap; max-width: 100%; padding: .45em .7em;
+  line-height: 1.9; overflow-wrap: anywhere;
+}
+[data-part].speaking {
+  background: var(--rust); color: var(--on-fill); border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--rust); box-decoration-break: clone;
 }
