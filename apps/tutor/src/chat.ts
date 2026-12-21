@@ -139,6 +139,7 @@ function bubble({ role, text, voice }: Message, pending?: Blob) {
   const item = document.createElement("article");
   item.className = role;
   const label = document.createElement("strong");
+  if (voice) label.className = "sr-only";
   label.textContent = role === "user" ? "You" : "Scribe";
   const body = document.createElement("p");
   body.dir = "auto";

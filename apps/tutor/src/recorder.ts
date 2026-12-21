@@ -77,7 +77,12 @@ export async function record(
   byId("recording").hidden = false;
   byId("duration").textContent = "";
   canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-  state.textContent = "Starting…";
+  function showState(label: string) {
+    state.textContent = label;
+    state.classList.toggle("sr-only", label === "Listening");
+    canvas.hidden = label !== "Listening";
+  }
+  showState("Starting…");
   choice.replaceChildren(new Option("Auto", "auto"), new Option("English", "en"));
   if (language !== "norse")
     choice.add(new Option(languages[language].name, language === "latin" ? "la" : "fa"));
@@ -88,7 +93,7 @@ export async function record(
     if (sending || signal.aborted) return;
     sending = true;
     send.disabled = choice.disabled = true;
-    state.textContent = "Preparing…";
+    showState("Preparing…");
     stop();
     if (clip) void prepare(clip);
   };
@@ -133,10 +138,10 @@ export async function record(
       if (!clip.size || clip.size > 2000000)
         return finish(undefined, "Recording unavailable. Try a shorter message.");
       if (sending) void prepare(clip);
-      else state.textContent = "Ready";
+      else showState("Ready");
     };
     recorder.start();
-    state.textContent = "Listening";
+    showState("Listening");
     send.disabled = false;
     // At the upload limit, pause for an explicit send or cancel.
     timeout = window.setTimeout(stop, 90000);

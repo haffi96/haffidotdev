@@ -203,12 +203,12 @@ ${historyPanel}
         <div id="letters" role="group" aria-label="Special characters"></div>
       </div>
       <div id="recording" hidden>
-        <canvas id="wave" aria-hidden="true"></canvas>
         <div class="flex items-center gap-2">
           <button type="button" id="cancel" aria-label="Cancel recording">${icon('<path d="m6 6 12 12M6 18 18 6"/>')}</button>
+          <canvas id="wave" aria-hidden="true"></canvas>
           <span id="record-state" role="status"></span><time id="duration"></time>
           <select id="spoken" aria-label="Transcription language"></select>
-          <button type="button" id="send-voice" class="flex items-center gap-2">Send ${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
+          <button type="button" id="send-voice" aria-label="Send voice message" title="Send voice message">${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
         </div>
       </div>
     </form>

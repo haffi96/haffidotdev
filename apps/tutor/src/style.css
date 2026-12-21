@@ -186,11 +186,11 @@ textarea::placeholder { color: var(--muted) }
 }
 #call { width:auto; display:flex; padding-inline:14px; gap:7px }
 #call:hover, #send-voice:hover { background: var(--send-hover) }
-#wave { width: 100%; height: 36px; color: var(--rust); margin-bottom: 2px }
-#recording { font-size: 14px; padding: 3px 6px }
-#cancel { padding: 10px; border-radius: 50% }
+#wave { flex: 1; width: 0; min-width: 0; height: 28px; color: var(--rust) }
+#recording { font-size: 13px }
+#cancel, #send-voice { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50% }
 #duration { font-variant-numeric: tabular-nums; color: var(--muted) }
-#spoken { margin-inline-start: auto; padding: 5px 8px; border-radius: 14px; border: 1px solid var(--line) }
+#spoken { margin-inline-start: auto; padding: 5px; border-radius: 14px; border: 1px solid var(--line) }
 #send-voice:disabled { opacity: .5 }
 #conversation {
   height: 100%; overflow: auto; text-align: center; display: flex; align-items: center;
@@ -226,16 +226,14 @@ textarea::placeholder { color: var(--muted) }
 @media (max-width: 520px) {
   #call { padding-inline: 12px; gap:5px }
   #call span span { display: none }
-  #recording { font-size: 13px }
-  #cancel, #send-voice { padding-inline: 8px }
   #spoken { padding-inline: 3px }
   #recording .flex { gap: 5px }
 }
 @media (max-width: 380px) {
-  #duration, #send-voice svg, #call span { display: none }
+  #call span { display: none }
   #call { width:40px; padding:0; justify-content:center }
   .compose-row { gap:0 }
-  #recording { padding-inline:0 }
+  #record-state:not(.sr-only) + #duration { display: none }
 }
 @media (prefers-reduced-motion: reduce) {
   #orb, #orb::after, #orb::before { animation: none; transition: none; transform: none }
@@ -464,22 +462,29 @@ article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-rad
 }
 
 /* Recorded voice messages */
-.voice-message { font: 13px/1.5 system-ui, sans-serif; color: var(--muted); margin-block: 4px }
-.voice-row { display: flex; align-items: center; gap: 10px; width: min(232px, 100%); min-height: 40px }
+article.user:has(.voice-message) { padding: 3px; border-radius: 22px 22px 4px 22px }
+.voice-message { position: relative; font: 12px/1.5 system-ui, sans-serif; color: var(--muted) }
+.voice-message:has(details) .voice-row { padding-inline-end: 36px }
+.voice-row { display: flex; align-items: center; gap: 7px; min-height: 36px; padding-inline-end: 10px }
 .voice-row button {
-  display: grid; place-items: center; width: 40px; height: 40px; flex: none;
+  display: grid; place-items: center; width: 36px; height: 36px; flex: none;
   color: var(--on-fill); background: var(--ink); border-radius: 50%;
 }
 .voice-row button:hover { background: var(--send-hover) }
-.voice-row svg { width: 20px; height: 20px }
+.voice-message svg { width: 17px; height: 17px }
 .voice-row .playing path:first-child, .voice-row button:not(.playing) path:last-child { display: none }
 .voice-row time { font-variant-numeric: tabular-nums }
-.voice-track { position: relative; width: 136px; height: 40px; min-width: 64px }
+.voice-track { position: relative; width: 92px; height: 36px; min-width: 64px }
 .voice-track div { display: flex; height: 100%; gap: 2px; align-items: center }
 .voice-track i { flex: 1; border-radius: 3px; background: var(--muted) }
 .voice-track .played { background: var(--rust) }
 .voice-track input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
 .voice-track:focus-within { outline: 2px solid var(--rust); outline-offset: 2px; border-radius: 5px }
-.voice-message summary { cursor: pointer; padding-block: 4px }
-.voice-message p { color: var(--ink); font-size: 16px; margin-top: 4px }
+.voice-message summary {
+  position: absolute; top: 0; right: 0; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 50%; cursor: pointer; list-style: none;
+}
+.voice-message summary::-webkit-details-marker { display: none }
+.voice-message details[open] summary, .voice-message summary:hover { background: var(--hover); color: var(--ink) }
+.voice-message p, .voice-message + p { color: var(--ink); font-size: 16px; padding: 4px 12px 8px }
 #status button { text-decoration: underline }

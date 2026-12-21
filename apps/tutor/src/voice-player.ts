@@ -63,7 +63,11 @@ export function voicePlayer(session: string, note: VoiceNote, stop: () => void, 
   if (note.transcript) {
     const details = document.createElement("details");
     const summary = document.createElement("summary");
-    summary.textContent = "Transcript";
+    summary.title = "Transcript";
+    summary.setAttribute("aria-label", "Transcript");
+    summary.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round">
+      <path d="M4 6h16M4 12h16M4 18h9"/>
+    </svg>`;
     const transcript = document.createElement("p");
     transcript.dir = "auto";
     transcript.textContent = note.transcript;
@@ -131,13 +135,13 @@ export function voicePlayer(session: string, note: VoiceNote, stop: () => void, 
     // Use the recorded signal for the waveform, including quieter syllables.
     void blob.arrayBuffer().then((data) => {
       const pcm = new Int16Array(data, 44);
-      const count = 36;
+      const count = 25;
       for (let i = 0; i < count; i++) {
         let peak = 0;
         for (let j = Math.floor((i * pcm.length) / count); j < ((i + 1) * pcm.length) / count; j++)
           peak = Math.max(peak, Math.abs(pcm[j]!));
         const bar = document.createElement("i");
-        bar.style.height = Math.max(3, 28 * Math.sqrt(peak / 32768)) + "px";
+        bar.style.height = Math.max(3, 22 * Math.sqrt(peak / 32768)) + "px";
         bars.append(bar);
       }
     });
