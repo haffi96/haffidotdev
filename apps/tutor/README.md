@@ -7,7 +7,12 @@ A new lesson appears in history when you send a message or speak to Scribe on a 
 Use the sidebar button beside Scribe to show or hide history. Search by first message or
 filter by language. Select a lesson to resume it or use its trash button to delete it.
 
-Open **Luna** below the composer to preview and select a **Scribe voice**. This sets
+On small screens, tap the current language in the header to switch lessons or **+** to start
+a new one. The message box expands while you type. Focus it to show special characters.
+The speaker button appears when there is text to preview.
+
+Use the sliders button to the left of the message box to open playback settings.
+Select **Scribe voice** to preview and choose a voice. This sets
 the English voice for **Read aloud** under a reply and for your next call in any lesson.
 The **Pronunciation accuracy** menu controls marked examples in chat. Scribe remembers
 both choices and the desktop sidebar setting in this browser.

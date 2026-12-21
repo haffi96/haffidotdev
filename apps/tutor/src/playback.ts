@@ -76,6 +76,7 @@ options.forEach((option, i) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !menu.hidden) {
+    event.preventDefault();
     closePicker();
     mode.focus();
   }

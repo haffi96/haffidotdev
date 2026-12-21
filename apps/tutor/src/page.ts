@@ -120,11 +120,11 @@ const dialogs = `
 
 const playerPicker = `
 <div class="player-picker">
+  <span>Pronunciation accuracy</span>
   <button id="mode" aria-expanded="false" aria-controls="engines" class="flex items-center gap-1">
     <span class="flex items-center gap-1"></span>${icon('<path d="m6 10 6 6 6-6"/>')}
   </button>
   <div id="engines" role="group" aria-label="Pronunciation accuracy" hidden>
-    <h3>Pronunciation accuracy</h3>
     ${choices.map(([key,label,hint,path])=>`<button class="option" data-engine="${key}" aria-pressed="false">
       ${icon(path)}<span>${label}<small>${hint}</small></span>${tick}
     </button>`).join("")}
@@ -134,7 +134,7 @@ const playerPicker = `
 export const page = `<!doctype html>
 <html lang="en" data-language="norse">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Scribe · ${haffiDomain}</title>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script type="module" blocking="render" src="/chat.js"></script>
 </head>
@@ -144,15 +144,20 @@ export const page = `<!doctype html>
     <button id="toggle-history" aria-label="Show history" title="Show history" aria-expanded="false" aria-controls="history">${icon('<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/>')}</button>
     <div class="brand flex items-center gap-2">${icon(book)} Scribe</div>
   </div>
-  <nav aria-label="Lesson language" class="flex">
-    ${Object.entries(languages).map(([key,language]) => `<button data-language="${key}">${language.name}</button>`).join("")}
-  </nav>
+  <div id="languages">
+    <button id="language-toggle" aria-controls="language-options" aria-expanded="false">
+      <span></span>${icon('<path d="m6 10 6 6 6-6"/>')}
+    </button>
+    <nav id="language-options" aria-label="Lesson language" class="flex">
+      ${Object.entries(languages).map(([key,language]) => `<button data-language="${key}">${language.name}${tick}</button>`).join("")}
+    </nav>
+  </div>
   <div class="actions flex items-center">
     <button id="theme" aria-label="Switch to dark mode" title="Switch to dark mode">
       ${icon('<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>')}
       ${icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>')}
     </button>
-    <button id="reset" aria-haspopup="dialog" class="flex items-center gap-2">${icon('<path d="M12 5v14M5 12h14"/>')} New lesson</button>
+    <button id="reset" title="New lesson" aria-label="New lesson" aria-haspopup="dialog" class="flex items-center gap-2">${icon('<path d="M12 5v14M5 12h14"/>')}<span>New lesson</span></button>
   </div>
 </header>
 <div id="workspace">
@@ -177,14 +182,17 @@ ${historyPanel}
     <p id="status" role="status"></p>
     <form>
       <div id="typing">
-      <textarea dir="auto" aria-label="Message your tutor" id="text" rows="2" maxlength="2000" required></textarea>
-      <div class="flex items-center justify-between gap-2">
-        <div id="letters" aria-label="Special characters" class="flex flex-wrap"></div>
-        <button type="button" class="listen" id="preview" title="Hear your text or selection" aria-label="Hear your text or selection"></button>
-        <button type="button" id="mic" aria-label="Record a message" title="Record a message">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}</button>
-        <button type="button" id="call" class="flex items-center gap-2" aria-label="Call Scribe" title="Start a live voice lesson">${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}<span>Call<span> Scribe</span></span></button>
-        <button id="send" aria-label="Send message">${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
-      </div>
+        <div class="compose-row">
+          <button type="button" id="settings" aria-controls="playback" aria-expanded="false" aria-label="Voice and playback settings" title="Voice and playback settings">
+            ${icon('<path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/>')}
+          </button>
+          <textarea dir="auto" aria-label="Message your tutor" id="text" rows="1" maxlength="2000" required></textarea>
+          <button type="button" class="listen" id="preview" title="Hear your text or selection" aria-label="Hear your text or selection"></button>
+          <button type="button" id="mic" aria-label="Record a message" title="Record a message">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}</button>
+          <button type="button" id="call" class="flex items-center gap-2" aria-label="Call Scribe" title="Start a live voice lesson">${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}<span>Call<span> Scribe</span></span></button>
+          <button id="send" aria-label="Send message">${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
+        </div>
+        <div id="letters" role="group" aria-label="Special characters"></div>
       </div>
       <div id="recording" hidden>
         <canvas id="wave" aria-hidden="true"></canvas>
@@ -196,12 +204,17 @@ ${historyPanel}
         </div>
       </div>
     </form>
-    <footer class="flex items-center justify-center gap-2">
-      <button id="speaker" class="flex items-center gap-1" aria-haspopup="dialog" aria-controls="speaker-picker">
-        ${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}
-        <span></span>${icon('<path d="m6 10 6 6 6-6"/>')}
-      </button>
-      ${playerPicker}<a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></footer>
+    <footer id="playback" aria-label="Voice and playback settings" hidden>
+      <div><span>Scribe voice</span>
+        <button id="speaker" class="flex items-center gap-1" aria-haspopup="dialog" aria-controls="speaker-picker">
+          ${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}
+          <span></span>${icon('<path d="m6 10 6 6 6-6"/>')}
+        </button>
+      </div>
+      ${playerPicker}
+      <div><span>Example speed</span><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></div>
+      <a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a>
+    </footer>
   </section>
 </main>
 </div>

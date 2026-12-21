@@ -6,6 +6,7 @@ import { isLanguage, languages, lessonId, type Language, type Message } from "./
 
 const byId = (id: string) => document.getElementById(id)!;
 const text = document.querySelector("textarea")!;
+const touchInput = matchMedia("(pointer: coarse)");
 const thread = byId("thread");
 const messages = byId("messages");
 const status = byId("status");
@@ -24,6 +25,74 @@ const shelf = lessonHistory(select, (item) => {
     select(language, crypto.randomUUID());
   }
 });
+
+const languageToggle = byId("language-toggle");
+const settings = byId("settings");
+const playback = byId("playback");
+function closeMenus() {
+  closePicker();
+  languageToggle.setAttribute("aria-expanded", "false");
+  settings.setAttribute("aria-expanded", "false");
+  playback.hidden = true;
+}
+languageToggle.onclick = () => {
+  const open = languageToggle.getAttribute("aria-expanded") !== "true";
+  closeMenus();
+  if (open) {
+    languageToggle.setAttribute("aria-expanded", "true");
+    document.querySelector<HTMLButtonElement>('nav [aria-pressed="true"]')?.focus();
+  }
+};
+settings.onclick = () => {
+  const open = playback.hidden;
+  closeMenus();
+  if (open) {
+    playback.hidden = false;
+    settings.setAttribute("aria-expanded", "true");
+    byId("speaker").focus({ preventScroll: true });
+  }
+};
+function dismissMenus(event: Event) {
+  const target = event.target as Node;
+  if (
+    !playback.hidden &&
+    (settings.contains(target) || playback.contains(target) || byId("speaker-picker").contains(target))
+  )
+    return;
+  if (languageToggle.getAttribute("aria-expanded") === "true" && byId("languages").contains(target))
+    return;
+  closeMenus();
+}
+document.addEventListener("pointerdown", dismissMenus);
+document.addEventListener("focusin", dismissMenus);
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog:modal")) return;
+  const trigger = !playback.hidden ? settings : languageToggle;
+  if (trigger.getAttribute("aria-expanded") === "true") {
+    closeMenus();
+    trigger.focus();
+  }
+});
+matchMedia("(max-width: 700px)").onchange = closeMenus;
+
+// Keep a short draft on one line, including after inserting a lesson prompt
+// or restoring a draft. Longer messages scroll once the composer reaches its cap.
+function fitDraft() {
+  const typing = byId("typing");
+  typing.classList.remove("multiline");
+  text.style.height = "auto";
+  // Give long drafts the full width instead of squeezing them between buttons.
+  if (text.value && text.scrollHeight > 64) typing.classList.add("multiline");
+  text.style.height = text.scrollHeight + "px";
+}
+text.addEventListener("input", fitDraft);
+let draftWidth = 0;
+new ResizeObserver(([entry]) => {
+  if (entry && entry.contentRect.width !== draftWidth) {
+    draftWidth = entry.contentRect.width;
+    fitDraft();
+  }
+}).observe(text.form!);
 
 const theme = byId("theme");
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -78,7 +147,7 @@ function lock(active: boolean) {
   busy = active;
   byId("entries").inert = active;
   document
-    .querySelectorAll<HTMLButtonElement>("nav button, #reset, main button")
+    .querySelectorAll<HTMLButtonElement>("nav button, #language-toggle, #reset, main button")
     .forEach((button) => (button.disabled = active));
   text.readOnly = active;
 }
@@ -86,7 +155,7 @@ function lock(active: boolean) {
 async function lesson(method: "GET" | "POST", body?: string) {
   if (busy) return;
   stop();
-  closePicker();
+  closeMenus();
   lock(true);
   status.textContent = method === "POST" ? "Scribe is writing…" : "";
   if (body) {
@@ -94,6 +163,8 @@ async function lesson(method: "GET" | "POST", body?: string) {
     bubble({ role: "user", text: body });
     thread.scrollTop = thread.scrollHeight;
     text.value = "";
+    fitDraft();
+    if (touchInput.matches) text.blur();
   }
   let failure;
   try {
@@ -108,6 +179,7 @@ async function lesson(method: "GET" | "POST", body?: string) {
       messages.lastElementChild?.remove();
       byId("welcome").hidden = messages.childElementCount > 0;
       text.value = body;
+      fitDraft();
     }
     status.textContent =
       failure ||
@@ -117,7 +189,7 @@ async function lesson(method: "GET" | "POST", body?: string) {
   } finally {
     if (method === "POST") await shelf.refresh();
     lock(false);
-    if (method === "POST") text.focus();
+    if (method === "POST" && !touchInput.matches) text.focus();
   }
 }
 
@@ -133,28 +205,35 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
   language = next;
   history.replaceState(null, "", "#" + language + "/" + session);
   const subject = languages[language];
+  closeMenus();
+  languageToggle.querySelector("span")!.textContent = subject.name;
+  languageToggle.setAttribute("aria-label", "Switch language, " + subject.name);
   document.documentElement.dataset.language = language;
   tabs.forEach((tab) => tab.setAttribute("aria-pressed", String(tab.dataset.language === language)));
   byId("greeting").textContent = subject.greeting;
   byId("meaning").textContent = subject.meaning;
   byId("voice").textContent =
-    language === "norse"
+    "Voice credits · " +
+    (language === "norse"
       ? "Old Norse · approximate"
       : language === "farsi"
         ? "Persian"
-        : "Classical Latin";
+        : "Classical Latin");
   byId("intro").textContent = subject.introduction;
   byId("reading").textContent = subject.reading;
-  text.placeholder = "Ask a question or write in " + subject.name + "…";
+  text.placeholder = "Message Scribe…";
   text.value = drafts.get(session) ?? "";
+  fitDraft();
   byId("letters").replaceChildren(
     ...subject.letters.split(" ").map((letter) => {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = letter;
+      button.onmousedown = (event) => event.preventDefault();
       button.onclick = () => {
         if (text.value.length < text.maxLength)
           text.setRangeText(letter, text.selectionStart, text.selectionEnd, "end");
+        fitDraft();
         text.focus();
       };
       return button;
@@ -166,6 +245,7 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
 
 for (const tab of tabs) {
   tab.onclick = () => {
+    if (languageToggle.getAttribute("aria-expanded") === "true") languageToggle.focus();
     const value = tab.dataset.language!;
     if (isLanguage(value)) select(value);
   };
@@ -178,6 +258,7 @@ document.querySelectorAll<HTMLButtonElement>("#ideas button").forEach((button, i
       subject.passage + "\nGive me one hint and let me try translating this passage.",
       "Quiz me on three beginner words, one at a time. Give me a hint if I get stuck.",
     ][i]!;
+    fitDraft();
     text.focus();
   };
 });
@@ -193,11 +274,11 @@ text.onkeydown = (event) => {
 };
 function voiceMode(active: boolean) {
   stop();
-  closePicker();
+  closeMenus();
   busy = active;
   status.textContent = "";
   document
-    .querySelectorAll<HTMLElement>("nav, #reset, #thread, footer, #entries")
+    .querySelectorAll<HTMLElement>("#languages, #reset, #thread, footer, #entries")
     .forEach((element) => (element.inert = active));
 }
 
@@ -206,6 +287,7 @@ byId("mic").onclick = () => {
   voiceMode(true);
   void record(language, text.value, (message, error) => {
     voiceMode(false);
+    fitDraft();
     if (message) void lesson("POST", message);
     else {
       status.textContent = error ?? "";
