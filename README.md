@@ -88,12 +88,21 @@ pnpm deploy:tanstack
 
 Pushes to `main` run `.github/workflows/deploy.yml` (next, tanstack, mywebsite) and `.github/workflows/deploy-agent-runner.yml` (agent-runner, when its files change).
 
-Pull requests that touch `apps/mywebsite` or `apps/tutor` get preview deploys on `*.preview.haffi.dev`. `.github/workflows/preview-cleanup.yml` deletes a PR's previews (Workers, containers and images) when it closes, and sweeps daily for any whose PR is no longer open. To list or remove stale previews by hand:
+Pull requests that touch `apps/mywebsite` or `apps/tutor` get preview deploys on `*.preview.haffi.dev`. `.github/workflows/cloudflare-cleanup.yml` deletes a PR's previews (Workers, containers and images) when it closes, and sweeps daily for any whose PR is no longer open. To list or remove stale previews by hand:
 
 ```sh
 node .github/scripts/prune-previews.mjs --dry-run   # list previews of PRs that are not open
 node .github/scripts/prune-previews.mjs             # delete them
 node .github/scripts/prune-previews.mjs --pr 13     # delete one PR's previews
+```
+
+The same daily run prunes old production container images. A Worker version pins its image by
+digest, so every image the live deployment or any `wrangler rollback` target uses is kept, as are
+the newest 3 builds, builds under 7 days old and hand-made tags. Wrangler's `wrangler-<id>` tags
+are build timestamps in base-36 milliseconds, and `--dry-run` prints them as dates:
+
+```sh
+node .github/scripts/prune-images.mjs --dry-run     # show each tag, its build time and why it is kept
 ```
 
 Add these GitHub repository secrets:

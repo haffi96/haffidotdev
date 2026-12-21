@@ -7,33 +7,14 @@
 //
 // Needs CLOUDFLARE_API_TOKEN (or a `wrangler login`) and, without --pr, the gh CLI.
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { listWorkers, previewPr, sleep, wrangler, wranglerJson } from "./cloudflare.mjs";
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const prArg = args.includes("--pr") ? Number(args[args.indexOf("--pr") + 1]) : undefined;
 if (prArg !== undefined && !Number.isInteger(prArg)) throw new Error("--pr needs a PR number");
 
-// Run Wrangler from an app with a pinned version that has the containers commands.
-const appDir = fileURLToPath(new URL("../../apps/tutor", import.meta.url));
-const wrangler = (...command) =>
-  execFileSync("pnpm", ["-s", "wrangler", ...command], {
-    cwd: appDir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-    env: { ...process.env, WRANGLER_HIDE_BANNER: "true" },
-  });
-const json = (...command) => JSON.parse(wrangler(...command, "--json"));
-
-const accountId = process.env.CLOUDFLARE_ACCOUNT_ID ?? "7b90172cb4dfa9ecd9b6582bce068917";
-const token = process.env.CLOUDFLARE_API_TOKEN ?? wrangler("auth", "token").trim().split("\n").at(-1);
-
-// Production names never contain `-pr-<digits>`, so this only matches previews.
-const previewPr = (name) => {
-  const match = /^haffi-[a-z0-9-]+?-pr-(\d+)(?:-[a-z0-9-]+)?$/.exec(name);
-  return match ? Number(match[1]) : undefined;
-};
-
+// Which PR numbers to clean. With --pr only that one; otherwise every PR that is not open.
 let stale;
 if (prArg !== undefined) {
   stale = (pr) => pr === prArg;
@@ -44,26 +25,33 @@ if (prArg !== undefined) {
     ),
   );
   console.log(`Open PRs: ${[...open].join(", ") || "none"}`);
-  stale = (pr) => !open.has(pr);
+  // An empty answer is the one that would make every preview look stale. If GitHub says
+  // nothing is open, keep any PR whose preview was deployed in the last day, in case it is wrong.
+  const kept = new Set();
+  if (open.size === 0) {
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    for (const worker of await listWorkers()) {
+      const pr = previewPr(worker.name);
+      if (pr !== undefined && worker.modified.getTime() > dayAgo) kept.add(pr);
+    }
+    if (kept.size) console.warn(`No open PRs reported. Keeping previews deployed in the last day: PR ${[...kept].join(", ")}`);
+  }
+  stale = (pr) => !open.has(pr) && !kept.has(pr);
 }
 
-async function listWorkers() {
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts`, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  const body = await response.json();
-  if (!body.success) throw new Error("Could not list Workers: " + JSON.stringify(body.errors));
-  return body.result.map((script) => script.id);
-}
+const isStale = (name) => previewPr(name) !== undefined && stale(previewPr(name));
 
-function find() {
-  return Promise.all([listWorkers(), json("containers", "list", "--per-page", "1000"), json("containers", "images", "list")]).then(
-    ([workers, apps, images]) => ({
-      workers: workers.filter((name) => previewPr(name) !== undefined && stale(previewPr(name))),
-      apps: apps.filter((app) => previewPr(app.name) !== undefined && stale(previewPr(app.name))),
-      images: images.filter((image) => previewPr(image.name) !== undefined && stale(previewPr(image.name))),
-    }),
-  );
+async function find() {
+  const [workers, apps, images] = await Promise.all([
+    listWorkers(),
+    wranglerJson("containers", "list", "--per-page", "1000"),
+    wranglerJson("containers", "images", "list"),
+  ]);
+  return {
+    workers: workers.map((worker) => worker.name).filter(isStale),
+    apps: apps.filter((app) => isStale(app.name)),
+    images: images.filter((image) => isStale(image.name)),
+  };
 }
 
 const describe = ({ workers, apps, images }) => [
@@ -92,6 +80,6 @@ for (let attempt = 1; ; attempt++) {
     process.exit(1);
   }
   console.log(`Waiting for ${left.length} deletion(s) to settle...`);
-  await new Promise((resolve) => setTimeout(resolve, 15_000));
+  await sleep(15_000);
 }
 console.log("All stale preview resources deleted.");
