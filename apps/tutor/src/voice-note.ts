@@ -1,3 +1,13 @@
+import type { Message } from "./languages";
+
+// A saved user message alone is not proof that the tutor finished a reply.
+export function hasVoiceReply(history: Message[], id: string) {
+  return history.some(
+    (message, i) =>
+      message.role === "user" && message.voice?.id === id && history[i + 1]?.role === "assistant",
+  );
+}
+
 // Mono 16 kHz PCM gives both speech models and the player the same recording.
 export const sampleRate = 16000;
 export const maxSamples = sampleRate * 90;

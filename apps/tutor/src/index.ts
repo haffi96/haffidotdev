@@ -13,6 +13,7 @@ import {
   type Message,
 } from "./languages";
 import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
+import { hasVoiceReply } from "./voice-note";
 import { page } from "./page";
 import { speak, Speech } from "./speech-container";
 export { Speech, Call };
@@ -206,6 +207,23 @@ export class Lesson extends DurableObject<Env> {
     });
   }
 
+  private async readHistory(host: OpenCodeWorkerd.Interface, sessionID: string) {
+    const { data } = await host.message.list({ sessionID, limit: 150, order: "desc" });
+    const history: Message[] = [];
+    for (const message of data.reverse()) {
+      if (message.type === "user") history.push(userMessage(message.text));
+      if (message.type === "assistant" && !message.error) {
+        const text = message.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n")
+          .trim();
+        if (text) history.push({ role: "assistant", text });
+      }
+    }
+    return history;
+  }
+
   private async runLesson(request: Request) {
     const writing = request.method !== "GET";
     if (writing) this.busy = true;
@@ -231,6 +249,12 @@ export class Lesson extends DurableObject<Env> {
       }
       if (request.method === "POST") {
         const text = await request.text();
+        const note = voiceTurn(text);
+        if (note && sessionID) {
+          // This check and the prompt are serialized by the lesson's write lock.
+          const history = await this.readHistory(host, sessionID);
+          if (hasVoiceReply(history, note.voice.id)) return Response.json(history);
+        }
         if (!sessionID) {
           const session = await host.sessions.create({
             agent: "tutor",
@@ -257,19 +281,7 @@ export class Lesson extends DurableObject<Env> {
       }
       if (writing && this.live) return new Response(null, { status: 204 });
       if (!sessionID) return Response.json([]);
-      const { data } = await host.message.list({ sessionID, limit: 150, order: "desc" });
-      const history: Message[] = [];
-      for (const message of data.reverse()) {
-        if (message.type === "user") history.push(userMessage(message.text));
-        if (message.type === "assistant" && !message.error) {
-          const text = message.content
-            .filter((part) => part.type === "text")
-            .map((part) => part.text)
-            .join("\n")
-            .trim();
-          if (text) history.push({ role: "assistant", text });
-        }
-      }
+      const history = await this.readHistory(host, sessionID);
       if (request.method === "POST" && history.at(-1)?.role !== "assistant") {
         return new Response("The tutor couldn't reply. Please try again.", { status: 502 });
       }

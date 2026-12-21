@@ -1,4 +1,4 @@
-import { encodeNote, validNote, sampleRate } from "../src/voice-note.ts";
+import { encodeNote, hasVoiceReply, validNote, sampleRate } from "../src/voice-note.ts";
 import { processNote, modelInput, userMessage, retryLanguage, audioCues } from "../src/listen.ts";
 
 import assert from "node:assert/strict";
@@ -343,8 +343,10 @@ test("automatic speech detection uses the lesson to resolve ambiguous clips", ()
 
 test("audio goes to both models and the tutor gets a spoken turn separate from the caption", async () => {
   const wav = encodeNote(new Float32Array(sampleRate));
-  const makeRequest = (spoken) => {
+  const id = crypto.randomUUID();
+  const makeRequest = (spoken, noteId = id) => {
     const body = new FormData();
+    body.set("id", noteId);
     body.set("caption", "How was my greeting?");
     body.set("audio", new Blob([wav], { type: "audio/wav" }), "note.wav");
     body.set("spoken", spoken);
@@ -364,6 +366,7 @@ test("audio goes to both models and the tutor gets a spoken turn separate from t
   const turn = await processNote(ai, makeRequest("auto"), "farsi", "Farsi");
   assert.deepEqual(calls, [undefined, "fa"]);
   const message = userMessage(turn);
+  assert.equal(message.voice.id, id);
   assert.equal(message.voice.transcript, "سلام");
   assert.equal(message.voice.seconds, 1);
   assert.equal(message.text, "How was my greeting?");
@@ -375,4 +378,15 @@ test("audio goes to both models and the tutor gets a spoken turn separate from t
   await processNote(ai, makeRequest("en"), "farsi", "Farsi");
   assert.deepEqual(calls, ["en"]);
   assert.equal(await processNote(ai, makeRequest("la"), "farsi", "Farsi"), undefined);
+  assert.equal(await processNote(ai, makeRequest("en", "../bad"), "farsi", "Farsi"), undefined);
+});
+
+test("recover only a reply to the same voice message, even after later turns", () => {
+  const voice = { role: "user", text: "", voice: { id: crypto.randomUUID(), transcript: "سلام", seconds: 1 } };
+  const typed = { role: "user", text: "Hello" };
+  const reply = { role: "assistant", text: "Welcome" };
+  assert.equal(hasVoiceReply([typed, reply, voice], voice.voice.id), false);
+  assert.equal(hasVoiceReply([voice, typed, reply], voice.voice.id), false);
+  assert.equal(hasVoiceReply([voice, reply], crypto.randomUUID()), false);
+  assert.equal(hasVoiceReply([voice, reply, typed, reply], voice.voice.id), true);
 });

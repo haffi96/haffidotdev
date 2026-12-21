@@ -1,4 +1,4 @@
-import type { Language, Message, VoiceNote } from "./languages";
+import { lessonId, type Language, type Message, type VoiceNote } from "./languages.ts";
 import { noteDuration, validNote } from "./voice-note.ts";
 
 type Scores = Partial<Record<"clear" | "endings" | "rushed" | "pauses" | "english", { noul: number }>>;
@@ -75,6 +75,9 @@ export function retryLanguage(language: Language, detected?: string, confidence 
 
 export async function processNote(ai: Ai, request: Request, language: Language, name: string) {
   const form = await request.formData().catch(() => null);
+  // Older tabs send no ID. New tabs reuse a single ID for the lifetime of a recording.
+  const id = form?.get("id") ?? crypto.randomUUID();
+  if (typeof id !== "string" || !lessonId.test(id)) return;
   const file = form?.get("audio");
   const spoken = form?.get("spoken");
   const text = form?.get("caption");
@@ -113,7 +116,7 @@ export async function processNote(ai: Ai, request: Request, language: Language, 
   if (!transcript || transcript.length > 3000) return;
   const note: SpokenTurn = {
     text: text.trim(),
-    voice: { id: crypto.randomUUID(), transcript, seconds: noteDuration(bytes.length) },
+    voice: { id, transcript, seconds: noteDuration(bytes.length) },
     cues: audioCues(scores),
   };
   return notePrefix + JSON.stringify(note);

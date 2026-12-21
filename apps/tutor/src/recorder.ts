@@ -1,7 +1,7 @@
 import { languages, type Language } from "./languages";
 import { encodeNote, sampleRate } from "./voice-note";
 
-export type Recording = { audio: Blob; spoken: string };
+export type Recording = { id: string; audio: Blob; spoken: string };
 
 const byId = (id: string) => document.getElementById(id)!;
 const choice = document.querySelector<HTMLSelectElement>("#spoken")!;
@@ -50,10 +50,7 @@ function waveform(audio: AudioContext, stream: MediaStream) {
   return () => cancelAnimationFrame(frame);
 }
 
-export async function record(
-  language: Language,
-  done: (message?: Recording, error?: string) => void,
-) {
+export async function record(language: Language, done: (message?: Recording, error?: string) => void) {
   const attempt = new AbortController();
   const { signal } = attempt;
   let audio: AudioContext | undefined;
@@ -118,7 +115,11 @@ export async function record(
       const decoder = new OfflineAudioContext(1, 1, sampleRate);
       const decoded = await decoder.decodeAudioData(await body.arrayBuffer());
       const wav = encodeNote(decoded.getChannelData(0));
-      finish({ audio: new Blob([wav], { type: "audio/wav" }), spoken: choice.value });
+      finish({
+        id: crypto.randomUUID(),
+        audio: new Blob([wav], { type: "audio/wav" }),
+        spoken: choice.value,
+      });
     } catch {
       finish(undefined, "Couldn’t read the recording. Try recording again.");
     }

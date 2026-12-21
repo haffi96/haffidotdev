@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { encodeNote, sampleRate } from "../src/voice-note.ts";
 
 const origin = "http://localhost:8787";
 
@@ -50,4 +52,27 @@ test("separate OpenCode lessons can be resumed and deleted within one browser", 
     (await first("/history")).map((item) => item.id),
     [a],
   );
+});
+
+test("retrying the same Farsi recording returns the original exchange", async (t) => {
+  const first = await browser();
+  const path = "/lesson/farsi?session=" + crypto.randomUUID();
+  t.after(() => first(path, "DELETE"));
+  const wav = await readFile(new URL("../dist/speech/farsi-neural-slow.wav", import.meta.url));
+  const rate = wav.readUInt32LE(24);
+  const samples = Float32Array.from(
+    { length: Math.floor((((wav.length - 44) / 2) * sampleRate) / rate) },
+    (_, i) => wav.readInt16LE(44 + 2 * Math.floor((i * rate) / sampleRate)) / 32768,
+  );
+  const id = crypto.randomUUID();
+  const body = new FormData();
+  body.set("id", id);
+  body.set("audio", new Blob([encodeNote(samples)], { type: "audio/wav" }), "voice.wav");
+  body.set("spoken", "fa");
+  body.set("caption", "");
+  const original = await first(path, "POST", body);
+  assert.equal(original[0].voice.id, id);
+  assert.equal(original[1].role, "assistant");
+  assert.deepEqual(await first(path, "POST", body), original);
+  assert.deepEqual(await first(path), original);
 });

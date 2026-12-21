@@ -1,6 +1,6 @@
 import { lessonHistory } from "./history";
 import { startCall } from "./call";
-import { noteDuration } from "./voice-note";
+import { hasVoiceReply, noteDuration } from "./voice-note";
 import { record, type Recording } from "./recorder";
 import { forgetRecordings, saveRecording, voicePlayer } from "./voice-player";
 import { closePicker, play, renderReply, stop, selectedSpeaker } from "./playback";
@@ -144,10 +144,16 @@ function bubble({ role, text, voice }: Message, pending?: Blob) {
   const body = document.createElement("p");
   body.dir = "auto";
   item.append(label);
-  if (voice) item.append(voicePlayer(session, voice, stop, pending));
-  if (text) item.append(body);
-  if (role === "assistant") item.append(renderReply(body, language, text));
-  else body.textContent = text;
+  try {
+    if (voice) item.append(voicePlayer(session, voice, stop, pending));
+    if (text) item.append(body);
+    if (role === "assistant") item.append(renderReply(body, language, text));
+    else body.textContent = text;
+  } catch {
+    // A player or highlighting error must never turn a delivered message into a retry.
+    body.textContent = [voice?.transcript, text].filter(Boolean).join("\n");
+    item.replaceChildren(label, body);
+  }
   messages.append(item);
 }
 
@@ -163,26 +169,61 @@ function lock(active: boolean) {
   busy = active;
   byId("entries").inert = active;
   document
-    .querySelectorAll<HTMLButtonElement>("nav button, #language-toggle, #reset, main button:not(.voice-message button)")
+    .querySelectorAll<HTMLButtonElement>(
+      "nav button, #language-toggle, #reset, main button:not(.voice-message button)",
+    )
     .forEach((button) => (button.disabled = active));
   text.readOnly = active;
 }
 
-async function lesson(method: "GET" | "POST", body?: string, recording?: Recording) {
+async function savedReply(url: string, id: string) {
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+    if (!response.ok) return;
+    const history: Message[] = await response.json();
+    if (hasVoiceReply(history, id)) return history;
+  } catch {
+    // The connection may still be down. The recording remains available for retry.
+  }
+}
+
+async function lesson(method: "GET" | "POST", body?: string, recording?: Recording, retry = false) {
   if (busy) return;
   stop();
   closeMenus();
   lock(true);
-  status.textContent = recording ? "Scribe is listening…" : method === "POST" ? "Scribe is writing…" : "";
+  try {
+    await requestLesson(method, body, recording, retry);
+  } finally {
+    lock(false);
+    if (method === "POST") {
+      if (!touchInput.matches) text.focus();
+      await shelf.refresh();
+    }
+  }
+}
+
+async function requestLesson(
+  method: "GET" | "POST",
+  body: string | undefined,
+  recording: Recording | undefined,
+  retry: boolean,
+) {
+  status.textContent = recording
+    ? "Scribe is listening…"
+    : method === "POST"
+      ? "Scribe is writing…"
+      : "";
   let payload: string | FormData | undefined = body;
   if (recording || body) {
     byId("welcome").hidden = true;
     if (recording) {
       payload = new FormData();
+      payload.set("id", recording.id);
       payload.set("caption", body ?? "");
       payload.set("spoken", recording.spoken);
       payload.set("audio", recording.audio, "voice.wav");
-      const voice = { id: "", transcript: "", seconds: noteDuration(recording.audio.size) };
+      const voice = { id: recording.id, transcript: "", seconds: noteDuration(recording.audio.size) };
       bubble({ role: "user", text: body ?? "", voice }, recording.audio);
     } else bubble({ role: "user", text: body! });
     thread.scrollTop = thread.scrollHeight;
@@ -190,22 +231,56 @@ async function lesson(method: "GET" | "POST", body?: string, recording?: Recordi
     fitDraft();
     if (touchInput.matches) text.blur();
   }
+  const url = "/lesson/" + language + "?session=" + session;
   let failure;
+  let history: Message[] | undefined;
   try {
-    const response = await fetch("/lesson/" + language + "?session=" + session, { method, body: payload });
-    if (response.status === 429) failure = "Message limit reached. Try again in a minute.";
-    if (response.status === 400) failure = await response.text();
-    if (!response.ok) throw new Error();
-    const history: Message[] = await response.json();
+    if (retry && recording) history = await savedReply(url, recording.id);
+    if (!history) {
+      const response = await fetch(url, { method, body: payload });
+      if (response.status === 429) failure = "Message limit reached. Try again in a minute.";
+      if (response.status === 409) failure = "Scribe is still working on a reply. Try again shortly.";
+      if (response.status === 400) failure = await response.text();
+      if (!response.ok) throw new Error();
+      const result: Message[] = await response.json();
+      if (
+        !Array.isArray(result) ||
+        (recording && result.at(-1)?.role !== "assistant" && !hasVoiceReply(result, recording.id))
+      )
+        throw new Error();
+      history = result;
+    }
+  } catch {
+    if (recording && !failure) {
+      status.textContent = "Checking for a saved reply…";
+      history = await savedReply(url, recording.id);
+    }
+  }
+
+  if (history) {
     let saved = true;
     if (recording) {
-      const voice = history.slice().reverse().find((m) => m.role === "user")?.voice;
-      if (!voice) throw new Error();
-      saved = await saveRecording(session, voice.id, recording.audio);
+      // A reply can arrive without its voice metadata. Keep the reply and use
+      // the original clip for playback instead of asking the learner to resend.
+      const user =
+        history.find((m) => m.voice?.id === recording.id) ??
+        history
+          .slice()
+          .reverse()
+          .find((m) => m.role === "user");
+      if (user && !user.voice) {
+        user.voice = {
+          id: recording.id,
+          transcript: user.text,
+          seconds: noteDuration(recording.audio.size),
+        };
+        user.text = body ?? "";
+      }
+      saved = await saveRecording(session, user?.voice?.id ?? recording.id, recording.audio);
     }
     show(history);
     status.textContent = saved ? "" : "Recording available until you close or reload this tab.";
-  } catch {
+  } else {
     stop();
     if (body || recording) {
       messages.lastElementChild?.remove();
@@ -215,20 +290,18 @@ async function lesson(method: "GET" | "POST", body?: string, recording?: Recordi
     }
     status.textContent =
       failure ||
-      (method === "POST"
-        ? "No reply received. Your message is ready to retry."
-        : "Couldn’t load the lesson. Select the language to retry.");
+      (recording
+        ? "Couldn’t confirm delivery. Retry will check for a saved reply first."
+        : method === "POST"
+          ? "No reply received. Your message is ready to retry."
+          : "Couldn’t load the lesson. Select the language to retry.");
     if (recording) {
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.textContent = "Retry voice message";
-      retry.onclick = () => void lesson("POST", text.value.trim(), recording);
-      status.append(" ", retry);
+      const retryButton = document.createElement("button");
+      retryButton.type = "button";
+      retryButton.textContent = "Retry voice message";
+      retryButton.onclick = () => void lesson("POST", text.value.trim(), recording, true);
+      status.append(" ", retryButton);
     }
-  } finally {
-    if (method === "POST") await shelf.refresh();
-    lock(false);
-    if (method === "POST" && !touchInput.matches) text.focus();
   }
 }
 
