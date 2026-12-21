@@ -97,10 +97,14 @@ html[data-language=farsi] h1 { letter-spacing: normal }
 #ideas button { display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); padding: 10px 16px; border-radius: 24px }
 #ideas svg { color: var(--rust); width: 17px }
 #messages { width: min(740px, 100%); margin: 0 auto; font: 19px/1.65 Georgia, serif; overflow-wrap: anywhere }
-article { padding: 14px 20px; margin: 8px 0 }
-article.user { background: var(--panel); border-radius: 18px 18px 3px; margin-left: auto; width: fit-content; max-width: 90% }
-article strong { font: 600 12px system-ui; letter-spacing: .12em; text-transform: uppercase; color: var(--rust) }
-article.user strong { color: var(--muted) }
+article + article { margin-top: 14px }
+article.user {
+  width: fit-content; max-width: 90%; margin-left: auto;
+  padding: 7px 13px; border-radius: 16px 16px 4px 16px; background: var(--panel);
+  font-size: 17px; line-height: 1.45;
+}
+article.user + article.user { margin-top: 6px }
+article.assistant { padding-inline: 12px }
 article p { white-space: pre-wrap; unicode-bidi: plaintext }
 #composer {
   position: absolute; inset: auto 0 var(--bottom-gap); margin-inline: auto;
@@ -171,7 +175,8 @@ html[data-language=klingon] #letters button { min-width:30px }
   #ideas button { font-size: 13px; padding: 7px 11px; gap: 5px }
   .landscape { width: min(60vw, 28vh); margin-bottom: 8px }
   #intro { font-size: 15px; margin: 8px auto 16px }
-  article { padding: 10px 14px }
+  #messages { font-size: 18px; line-height: 1.55 }
+  article.assistant { padding-inline: 4px }
 }
 @media (max-height: 650px) {
   .landscape { display: none }
@@ -469,7 +474,7 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 .sample[data-playing]::before { content:""; width:12px; height:12px; background:currentColor; border-radius:2px }
 .sample[data-playing=loading]::before { background:none; border:2px solid; border-top-color:transparent; border-radius:50%; animation:drift .75s linear infinite }
 #sample-status { text-align:center; color:var(--muted); font-size:13px; margin-top:14px }
-.read-aloud { font: 500 13px system-ui,sans-serif; color:var(--muted); margin:8px 0 0 -7px; padding:7px }
+.read-aloud { display:block; font: 500 13px system-ui,sans-serif; color:var(--muted); margin:2px 0 0 -7px; padding:9px 7px }
 .read-aloud::before { margin-inline-end:6px }
 .read-aloud[data-playing] { color:var(--rust) }
 @media(max-width: 520px) {
