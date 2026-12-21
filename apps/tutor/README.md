@@ -1,0 +1,116 @@
+# Scribe
+
+A private, single-learner chat at [tutor.haffi.dev](https://tutor.haffi.dev). Choose Old Norse,
+Farsi or Latin. The conversation, reading and quiz buttons fill in an editable first message.
+Enter sends a message, Shift+Enter inserts a line break. **New lesson** removes the current
+language's OpenCode session after confirmation.
+
+Scribe follows your device's light or dark setting until you use the moon or sun button
+beside **New lesson**. Your browser remembers the choice when local storage is available.
+
+## How it works
+
+- The Worker checks HTTP Basic authentication before serving HTML, assets or lesson routes.
+  The username is `student`. Everyone with the password shares the same three histories.
+  Close the private browsing window to end a private browsing session.
+- Each language gets its own SQLite Durable Object with an
+  [OpenCode Workerd host](https://opencode.ai/docs/build/sdk/cloudflare/). The first lesson
+  request loads the SDK to keep script startup within the Worker CPU budget.
+- The SDK owns sessions, history and turn execution. The adapter sends the teaching prompt and
+  up to 25 recent conversation messages to [GLM-5.3 on Workers AI](https://developers.cloudflare.com/ai/models/%40cf/zai-org/glm-5.3/).
+  Model use can incur charges, including during local development. The UI shows the latest
+  150 SDK records after filtering out internal events. It displays each reply once complete.
+- Tool use is denied. The app has no binding to agent-runner, its files, credentials or backups.
+  There is no public OpenCode API. No separate provider key or R2 bucket is required.
+
+## Development and deployment
+
+Run `pnpm install --frozen-lockfile` at the repository root. From this directory, authenticate
+with `pnpm wrangler login` if necessary. Deployment needs Workers, Workers AI and Containers
+access. Use Node 22.6+ and an active Docker daemon with BuildKit. Local development uses a
+local database and remote Workers AI.
+
+```sh
+# Create .dev.vars once. Use a different password for production.
+(umask 077 && echo "TUTOR_PASSWORD=$(openssl rand -hex 24)" > .dev.vars)
+pnpm dev
+```
+
+Run `pnpm build` again after editing the browser script or CSS. Run `pnpm check` and
+`pnpm build` at the repository root before deploying. Deploy manually with `pnpm deploy:tutor`
+from the root. Development and deployment run `pnpm voices` using a local Docker build. It
+downloads pinned model revisions, converts them to half-precision ONNX, splits them into
+20 MiB files, and checks both greeting speeds. The model build is cached by Docker.
+Wrangler builds the speech server from the app Dockerfile using those weights. The
+image runs as an unprivileged user with no outbound internet and no storage mounts.
+
+While the local Worker is running on port 8787, run `pnpm test:container` here to verify
+access controls and both speeds for each language. On this Linux host Wrangler can time
+out starting its Docker proxy. To work on the rest of the app, run `pnpm build`, then
+`pnpm wrangler dev --enable-containers=false` and select **Basic**. To check the live
+Worker, set TUTOR_LIVE_PASSWORD securely in the environment and run
+`TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leaves lessons untouched.
+
+The custom domain and account are configured in `wrangler.jsonc`. Use a Workers
+Paid plan with [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/).
+
+Set or rotate the production password from this directory using
+`pnpm wrangler secret put TUTOR_PASSWORD`. Choose a long random ASCII password and save it
+in a password manager. With no password configured, the Worker returns 503. Changing the
+password preserves lesson histories.
+
+## Lesson material
+
+The reading prompts use the opening of [Njáls saga](https://langeslag.uni-goettingen.de/on/intros.html),
+a line from [Saʿdi’s Golestān](https://ganjoor.net/saadi/golestan/gbab1/sh10) and the opening
+of [Caesar’s Gallic War](https://m.thelatinlibrary.com/caesar/gall1.shtml). The Persian greeting
+example follows [Chai and Conversation](https://www.chaiandconversation.com/speak-persian/how-greet-people-different-times-day-say-goodbye-and-introduce-yourself).
+Explanations and corrections are generated and can contain errors.
+
+## Pronunciation
+
+Tap **Listen** on a greeting or a marked phrase in a new reply. In the composer, the speaker
+reads the selected text or the entire draft (up to 300 characters) without sending a chat message.
+Use **Normal** to switch to **Slow**, and tap the playing control again to stop.
+
+Greetings are small precomputed clips. For other phrases, choose an engine below the draft.
+
+- **Cloud** (default) sends the phrase, language and speed to the signed-in Worker's
+  `POST /speak` route. One named Durable Object starts a Cloudflare Container on demand.
+  It runs ONNX Runtime on one CPU with 3 GiB RAM and a 2 GB disk. The voices load on
+  first use and the container stops after two idle minutes. The first request can take
+  longer. The app does not persist phrases or audio from this route.
+- **Device** uses the same neural voices locally in a web worker. The first request
+  downloads about 61–74 MiB before compression including shared runtimes. Large files
+  allow private browser caching for one day.
+- **Basic** uses [eSpeak NG](https://github.com/ianmarmour/espeak-ng.js) locally. It also
+  plays automatically when neural synthesis fails. Neither local mode sends phrases to
+  the speech server.
+
+### Voice models
+
+- Farsi uses [Piper Ganji](https://huggingface.co/rhasspy/piper-voices/tree/main/fa/fa_IR/ganji/medium).
+  Use Persian script for playback.
+- Latin uses [Ken-Z's Latin SpeechT5](https://huggingface.co/Ken-Z/latin_SpeechT5), a VITS
+  checkpoint trained with Vox Classica audio. The tokenizer requires unmarked vowels, so
+  macrons are removed for playback. Vowel length can be wrong.
+- Old Norse uses [Piper Búi](https://huggingface.co/rhasspy/piper-voices/tree/main/is/is_IS/bui/medium)
+  with a limited spelling-to-phoneme mapping based on the
+  [UT Austin pronunciation guide](https://lrc.la.utexas.edu/eieol/norol/10).
+  Its modern Icelandic voice approximates reconstructed sounds. Stress, vowel length
+  and consonants can differ. Compare against [spoken readings from Cambridge](https://www.asnc.cam.ac.uk/spokenword/texts_on.php).
+
+[Voice credits](voices/credits.txt) are available from the language label under the composer.
+
+## Voice practice
+
+Tap the microphone, record up to 30 seconds and replay locally. Only **Add transcript to draft**
+uploads a clip to the authenticated Worker, which uses
+[Whisper Large V3 Turbo on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/).
+Closing the dialog clears the recording. The app does not store audio. The transcript stays in
+the editable draft until you send it to the tutor. Transcription can incur Workers AI charges.
+
+English questions work in every lesson. The other options are Farsi and experimental Latin.
+A small synthetic audio test produced errors in both languages. Transcribing Old Norse as
+Icelandic changed much of the sentence, so use local replay to practise Old Norse. The app
+does not assign pronunciation scores. A correct transcript alone cannot establish pronunciation.

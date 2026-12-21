@@ -1,0 +1,106 @@
+import { haffiDomain } from "@haffi/shared";
+import { languages } from "./languages";
+
+const book = '<path d="M12 7Q8 4 2 5v14q5-1 10 2 5-3 10-2V5q-6-1-10 2v14M5 2q4 0 7 3 3-3 7-3"/>';
+const icon = (path: string) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+
+// A small woodcut above the greeting, with a different silhouette for each language.
+const landscape = `<svg class="landscape" aria-hidden="true" viewBox="0 0 400 164" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4 4 0" stroke-width=".8"/></pattern>
+    <g id="pine" fill="currentColor"><path d="M0 1v-38m0 0-5 14 4-2-7 12 6-2-9 12Q0-7 11-3L2-15l6 2-7-12 4 2Z"/></g>
+    <g id="column" fill="var(--paper)"><path d="M-6 0H6L4 5l1 34h2v3H-7v-3h2l1-34Z"/><path d="M-2 6v32M1 6v32M3 6v32m-7-33h8m-9 34H5"/></g>
+  </defs>
+  <circle cx="212" cy="71" r="57" fill="var(--sun)" stroke="none"/>
+  <path d="M60 71h55m-23-6h51m-15 6h25m93-23h51m-37-5h21m-1 11h36M38 99h25m244-18h45m-32 6h14"/>
+  <path d="M122 38q8-1 11 5 1-7 10-9m-2 14q6-1 9 4 1-5 8-7m-53 5q5 0 7 3 1-4 5-5"/>
+  <path fill="var(--paper)" d="m19 127 56-29 10 3 38-22 21 8 24-14 44 31 33-20 20 8 29-23 47 37 27 6 18 15"/>
+  <path fill="url(#hatch)" d="m24 126 51-28-7 9 17-6 38-22-21 25 14-5-28 26m28-3 52-49-14 23 12-4-20 26m85-5 63-44-14 20 9-4-32 31m65-21 19 11 26 6 13 12-40-13Z"/>
+  <path d="m115 93 8-14 23 20m-13-13 15 10m151-16 15 15-9-4 19 15M42 129h319"/>
+  <g data-scene="norse">
+    <path fill="var(--paper)" d="M191 107V27h3v80m-1-78 29 6-29 4Z"/>
+    <path fill="#b85a38" d="M151 43q20 31 0 59 46-11 85 0 22-30 2-59Z"/>
+    <path fill="var(--paper)" d="M164 43q20 30 1 56l12-1q18-27 0-55Zm26 0q18 27 1 54h13q16-26-1-54Zm26 0q17 27 1 56l12 2q19-28 0-58Z"/>
+    <path d="m149 42 92 1m-87 1-22 72 19-14m88-58 21 64-26-7"/>
+    <path fill="currentColor" d="M118 100q7 20 76 15t70-23q-2-8-7-5l3 3-8 2q-1-10 10-9 13 2 4 20-6 16-28 25h-78q-26-1-42-28Z"/>
+    <path d="M138 116q55 16 114-3" stroke="var(--paper)"/>
+    ${Array.from({ length: 7 }, (_, i) => `<circle cx="${158 + i * 12}" cy="118" r="5" fill="var(--paper)"/><circle cx="${158 + i * 12}" cy="118" r="1"/>`).join("")}
+  </g>
+  <g data-scene="latin">
+    <path fill="currentColor" d="M145 77h110v46H145z"/>
+    ${[150,170,190,210,230,250].map(x => `<use href="#column" x="${x}" y="77"/>`).join("")}
+    <path fill="var(--paper)" d="M134 69 200 37l66 32h-5v8H139v-8Zm0 0h132m-116-4 50-23 50 23Zm-10 54h120v5H140zm4 0v-4h112v4"/>
+    <path d="M140 73h119M179 61l21-12 21 12" stroke-width="3"/>
+  </g>
+  <g data-scene="farsi" fill="var(--paper)">
+    <path d="M155 102q-10-30 13-43 23-12 32-31 9 19 32 31 23 13 13 43Z"/>
+    <path d="M200 19v81m0-71q-10 25-27 38-9 12-4 31m31-69q10 25 27 38 9 12 4 31M200 29q-28 42-13 70m13-70q28 42 13 70"/>
+    <path d="M140 128V97h120v31Zm25 0V85h70v43Zm-39 0 3-62-4-5h15l-4 5 3 62m122 0 3-62-4-5h15l-4 5 3 62M127 61l5-19 6 19m124 0 5-19 6 19"/>
+    <path fill="url(#hatch)" d="M177 128v-12q0-13 23-24 23 11 23 24v12Zm-31 0v-15l7-9 7 9v15m80 0v-15l7-9 7 9v15"/>
+  </g>
+  <g><use href="#pine" x="68" y="129"/><use href="#pine" transform="translate(86 129) scale(1.45)"/><use href="#pine" x="102" y="129"/><use href="#pine" x="304" y="129"/><use href="#pine" transform="translate(320 129) scale(1.4)"/><use href="#pine" x="335" y="129"/></g>
+  <path d="M19 129h364M51 135h85m17 0h101m16 0h65M90 141h78m40 0h86m-160 6h92m-56 6h35m40-6h12"/>
+</svg>`;
+
+export const page = `<!doctype html>
+<html lang="en" data-language="norse">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scribe · ${haffiDomain}</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script type="module" blocking="render" src="/chat.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand flex items-center gap-2">${icon(book)} Scribe</div>
+  <nav aria-label="Lesson language" class="flex">
+    ${Object.entries(languages).map(([key,language]) => `<button data-language="${key}">${language.name}</button>`).join("")}
+  </nav>
+  <div class="actions flex items-center">
+    <button id="theme" aria-label="Switch to dark mode" title="Switch to dark mode">
+      ${icon('<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>')}
+      ${icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>')}
+    </button>
+    <button id="reset" class="flex items-center gap-2">${icon('<path d="M12 5v14M5 12h14"/>')} New lesson</button>
+  </div>
+</header>
+<main class="flex flex-col">
+  <section id="thread" aria-label="Lesson" tabindex="0">
+    <div id="welcome" class="text-center">
+      ${landscape}
+      <h1 id="greeting" dir="auto"></h1>
+      <div id="meaning"></div>
+      <button id="listen" class="listen">Listen</button>
+      <p id="intro"></p>
+      <div id="ideas" class="flex justify-center flex-wrap gap-2">
+        <button>${icon('<path d="M20 12a8 8 0 0 1-11 7l-6 2 2-6a8 8 0 1 1 15-3Z"/>')} Say hello</button>
+        <button>${icon(book)} <span id="reading"></span></button>
+        <button>${icon('<path d="m12 2 2 7 7 3-7 2-2 8-2-8-7-2 7-3Zm8 0v5m-2-3h4"/>')} Quiz me</button>
+      </div>
+    </div>
+    <div id="messages" role="log" aria-live="polite"></div>
+  </section>
+  <section id="composer">
+    <p id="status" role="status"></p>
+    <form>
+      <textarea dir="auto" aria-label="Message your tutor" id="text" rows="2" maxlength="2000" required></textarea>
+      <div class="flex items-center justify-between gap-2">
+        <div id="letters" aria-label="Special characters" class="flex flex-wrap"></div>
+        <button type="button" class="listen" id="preview" title="Hear your text or selection" aria-label="Hear your text or selection"></button>
+        <button type="button" id="mic" aria-label="Voice practice" title="Voice practice">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}</button>
+        <button id="send" aria-label="Send message">${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
+      </div>
+    </form>
+    <footer class="flex items-center justify-center gap-2"><select id="mode" aria-label="Pronunciation engine" title="Cloud sends the phrase to Cloudflare. Device and Basic run locally."><option value="cloud">Cloud</option><option value="device">Device</option><option value="basic">Basic</option></select><a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></footer>
+  </section>
+</main>
+<dialog aria-labelledby="practice">
+  <button id="close" aria-label="Close voice practice">×</button>
+  <h2 id="practice">Voice practice</h2>
+  <p aria-live="polite"></p>
+  <button id="record">Record</button>
+  <audio controls hidden></audio>
+  <label>Transcribe in <select aria-label="Transcription language"></select></label>
+  <button id="insert" disabled>Add transcript to draft</button>
+  <small>Only transcription sends audio to Cloudflare. Closing clears this recording.</small>
+</dialog>
+</body></html>`;

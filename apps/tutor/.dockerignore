@@ -1,0 +1,8 @@
+**
+!src/languages.ts
+!src/synthesis.ts
+!src/neural.ts
+!voices/server.mjs
+!voices/wav.mjs
+!.wrangler/voices/*.onnx
+!.wrangler/voices/*.json

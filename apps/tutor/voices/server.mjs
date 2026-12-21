@@ -1,0 +1,58 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import * as ort from "onnxruntime-node";
+import espeak from "espeak-ng";
+import { isLanguage } from "../src/languages.ts";
+import { loadVoice, phonemes, renderPhrase } from "../src/neural.ts";
+import { speechInput } from "../src/synthesis.ts";
+import { wav } from "./wav.mjs";
+
+const voices = new Map();
+
+async function synthesize({ language, phrase, slow }) {
+  if (
+    !isLanguage(language) ||
+    typeof phrase !== "string" ||
+    phrase.length > 300 ||
+    !/\p{L}/u.test(phrase) ||
+    typeof slow !== "boolean"
+  )
+    throw new Error("Invalid phrase");
+  let voice = voices.get(language);
+  if (!voice) {
+    const model = await readFile(`models/${language}.onnx`);
+    const vocab = JSON.parse(await readFile(`models/${language}.json`, "utf8"));
+    voice = await loadVoice(language, model, vocab, ort, "cpu");
+    voices.set(language, voice);
+  }
+  const samples = await renderPhrase(phrase, slow, async (text, speed) => {
+    const input =
+      language === "latin" ? text : await phonemes(espeak, language, speechInput(language, text));
+    return voice(input, speed);
+  });
+  return wav(samples);
+}
+
+// Bound CPU and peak memory to one synthesis at a time for this single-learner app.
+let busy = false;
+createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/health") return res.writeHead(204).end();
+  if (req.method !== "POST" || req.url !== "/speak") return res.writeHead(404).end();
+  if (busy) return res.writeHead(429).end();
+  busy = true;
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 4096) return res.writeHead(413).end();
+      chunks.push(chunk);
+    }
+    const audio = await synthesize(JSON.parse(Buffer.concat(chunks).toString()));
+    res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": audio.length }).end(audio);
+  } catch {
+    res.writeHead(422).end();
+  } finally {
+    busy = false;
+  }
+}).listen(8080, "0.0.0.0");

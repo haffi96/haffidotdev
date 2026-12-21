@@ -1,0 +1,28 @@
+{
+  "name": "@haffi/tutor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tailwindcss -i src/style.css -o dist/style.css --minify && esbuild src/chat.ts --bundle --minify --outfile=dist/chat.js && node --experimental-strip-types scripts/speech.mjs && esbuild src/voice-worker.ts --bundle --format=esm --minify --outfile=dist/speech/voice-worker.js",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && node --experimental-strip-types --test scripts/speech.test.mjs",
+    "test:container": "node --env-file=.dev.vars --experimental-strip-types --test scripts/container.test.mjs",
+    "deploy": "pnpm build && pnpm voices && wrangler deploy",
+    "dev": "pnpm build && pnpm voices && wrangler dev",
+    "voices": "docker build --output type=local,dest=.wrangler/voices voices && node --experimental-strip-types scripts/voices.mjs"
+  },
+  "dependencies": {
+    "@haffi/shared": "workspace:*",
+    "@opencode/sdk": "2.6.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@tailwindcss/cli": "latest",
+    "esbuild": "0.28.2",
+    "espeak-ng": "1.0.2",
+    "onnxruntime-web": "1.23.2",
+    "tailwindcss": "latest",
+    "typescript": "^5.9.3",
+    "wrangler": "4.176.0"
+  }
+}
