@@ -1,0 +1,95 @@
+import { readFile } from "node:fs/promises";
+
+// The existing container has native CPU inference. The desktop server uses WASM.
+const native = process.env.SCRIBE_ORT === "cpu";
+const ort = native ? await import("onnxruntime-node") : await import("onnxruntime-web/wasm");
+const backend = native ? "cpu" : "wasm";
+import espeak from "espeak-ng";
+import { basicVoices, speechInput, synthesize } from "../src/synthesis.ts";
+import { loadVoice, renderPhrase } from "../src/neural.ts";
+import { wav } from "../voices/wav.mjs";
+
+if (!native) ort.env.wasm.numThreads = 1;
+ort.env.logLevel = "error";
+import { directory, paola, styles } from "./models.mjs";
+export async function pronunciation(language, text) {
+  const { FS } = await espeak({
+    arguments: [
+      "-q",
+      "--ipa",
+      "--phonout",
+      "phones",
+      "-v",
+      basicVoices[language],
+      "--",
+      speechInput(language, text),
+    ],
+  });
+  return new TextDecoder().decode(FS.readFile("phones")).trim().replace(/\s+/g, " ");
+}
+
+let session, vocab;
+async function kokoro(input, voice) {
+  if (!styles.includes(voice)) throw Error("Invalid voice");
+  vocab ??= JSON.parse(await readFile(directory + "tokenizer.json", "utf8")).model.vocab;
+  session ??= await ort.InferenceSession.create(
+    native
+      ? Buffer.concat(
+          await Promise.all(
+            ["aa", "ab", "ac", "ad"].map((part) => readFile(directory + "kokoro-" + part)),
+          ),
+        )
+      : await readFile(directory + "model.onnx"),
+    {
+      executionProviders: [backend],
+      intraOpNumThreads: 1,
+      interOpNumThreads: 1,
+    },
+  );
+  const bytes = await readFile(directory + voice + ".bin");
+  const style = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+  const phones = input.replaceAll("tʃ", "ʧ").replaceAll("dʒ", "ʤ").replaceAll("g", "ɡ");
+  const ids = Array.from(phones, (p) => vocab[p]).filter(Number.isInteger);
+  if (!ids.length || ids.length > 510) throw Error("Invalid phoneme count");
+  const start = ids.length * 256;
+  const result = await session.run({
+    input_ids: new ort.Tensor("int64", BigInt64Array.from([0, ...ids, 0], BigInt), [1, ids.length + 2]),
+    style: new ort.Tensor("float32", style.slice(start, start + 256), [1, 256]),
+    speed: new ort.Tensor("float32", [0.95], [1]),
+  });
+  const data = result.waveform.data;
+  const peak = data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  if (!Number.isFinite(peak) || peak < 0.001) throw Error("No speech");
+  return wav(
+    data.map((x) => (x * 0.88) / peak),
+    24000,
+  );
+}
+
+const loaded = new Map();
+export async function localAudio({ id, language, voice, text, ipa }) {
+  if (id === "basic") return synthesize(espeak, language, text, false);
+  if (id === "kokoro") return kokoro(ipa || (await pronunciation(language, text)), voice);
+  const italian = id === "paola";
+  if (!loaded.has(id)) {
+    const path = italian ? directory + paola : (native ? "models/" : ".wrangler/voices/") + language;
+    const vocabulary = JSON.parse(await readFile(path + ".json", "utf8"));
+    const model = await readFile(italian ? path : path + ".onnx");
+    // Paola uses the same Piper input format as Búi.
+    loaded.set(
+      id,
+      await loadVoice(
+        italian ? "norse" : language,
+        model,
+        vocabulary.phoneme_id_map ?? vocabulary,
+        ort,
+        backend,
+      ),
+    );
+  }
+  const { pcm } = await renderPhrase(italian && ipa ? ipa : text, false, async (part, slow) => {
+    const input = id === "latin" || (italian && ipa) ? part : await pronunciation(language, part);
+    return loaded.get(id)(input, slow);
+  });
+  return wav(pcm);
+}

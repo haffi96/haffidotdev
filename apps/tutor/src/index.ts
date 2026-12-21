@@ -15,11 +15,16 @@ import {
 } from "./languages";
 import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
 import { hasVoiceReply } from "./voice-note";
+import { voiceSettings } from "./voice-settings";
 import { page } from "./page";
 import { speak, Speech } from "./speech-container";
 export { Speech, Call };
 
 export interface Env {
+  VOICE_LAB_PASSWORD?: string;
+  INWORLD_API_KEY?: string;
+  ELEVENLABS_API_KEY?: string;
+  OPENCODE_API_KEY?: string;
   CALLS: DurableObjectNamespace<Call>;
   CALL_LIMIT: RateLimit;
   SPEECH: DurableObjectNamespace<Speech>;
@@ -315,6 +320,8 @@ function limited() {
 
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/settings/voices" || url.pathname.startsWith("/settings/voices/"))
+    return voiceSettings(request, env);
   if (request.method === "GET") {
     if (url.pathname === "/") {
       const headers = new Headers({ "Content-Type": "text/html; charset=utf-8" });
@@ -324,7 +331,9 @@ async function route(request: Request, env: Env): Promise<Response> {
           `${cookieName}=${crypto.randomUUID()}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000`,
         );
       }
-      return new Response(page, { headers });
+      return new Response(env.VOICE_LAB_PASSWORD && env.VOICE_LAB_PASSWORD.length >= 32
+        ? page.replace("<!--voice-settings-->", '<div><a href="/settings/voices">Voice playground ↗</a></div>')
+        : page, { headers });
     }
     if (url.pathname.startsWith("/speech/") || ["/style.css", "/chat.js"].includes(url.pathname))
       return env.ASSETS.fetch(request);

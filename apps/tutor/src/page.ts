@@ -264,6 +264,7 @@ ${historyPanel}
       ${playerPicker}
       <div id="basic-only" hidden><span>Example voice</span>Basic · approximate</div>
       <div><span>Example speed</span><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></div>
+      <!--voice-settings-->
       <a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a>
     </footer>
   </section>

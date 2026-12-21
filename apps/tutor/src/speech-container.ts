@@ -37,7 +37,9 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
   override async fetch(request: Request): Promise<Response> {
     const body = await request.text();
     // Only reachable through the private binding, never the public Worker router.
-    if (new URL(request.url).pathname === "/render") return this.render(body);
+    const path = new URL(request.url).pathname;
+    if (path === "/audition" || path === "/ipa") return this.render(body, path);
+    if (path === "/render") return this.render(body);
     const job = this.pool.run(request.signal, (slot) => {
       if (slot === "primary") return this.render(body);
       return this.env.SPEECH.getByName("tutor-overflow").fetch("https://speech.internal/render", {
@@ -50,15 +52,17 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
     return (await job) ?? new Response(null, { status: 503, headers: { "Retry-After": "2" } });
   }
 
-  private async render(body: string) {
+  private async render(body: string, path = "/speak") {
     await this.start();
-    const reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container/speak", {
+    const reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container" + path, {
       method: "POST",
       body,
       signal: AbortSignal.timeout(35_000),
     });
     if (!reply.ok) return new Response(null, { status: reply.status });
+    if (path === "/ipa") return new Response(reply.body);
     const headers = new Headers({ "Content-Type": "audio/wav" });
+    if (path === "/audition") headers.set("X-USD", "0");
     const starts = reply.headers.get("X-Word-Starts");
     if (starts) headers.set("X-Word-Starts", starts);
     return new Response(reply.body, { headers });

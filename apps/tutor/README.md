@@ -218,3 +218,49 @@ Flux handles English recognition and turn detection, Aura-2 reads English, and t
 container reads marked examples in the lesson language. The playback engine selector below
 the composer applies to manual playback. Call recognition is English only. Recognition can
 mishear non-English words, especially historical forms. Scribe does not grade pronunciation.
+
+## Private voice playground
+
+Open **Voice and playback settings → Voice playground** at `/settings/voices` on a configured
+HTTPS deployment. The link and page are disabled by default. Configure a unique random
+`VOICE_LAB_PASSWORD` Worker secret of at least 32 characters for that deployment,
+plus any provider secrets listed below. Use Wrangler's secret commands directly against
+the intended Worker. Never include keys in a URL, frontend bundle or PR workflow.
+A preview must be trusted before adding credentials, since subsequent deployments
+to that Worker can use them. Rotate the passcode to invalidate all sessions.
+
+The Worker checks the passcode, issues an eight-hour host-only, secure, HTTP-only
+session cookie, and checks the origin and rate limits for audio requests. Sign out
+to clear this browser's session. The playground does not load or update lesson history.
+Hosted voices are off until selected. Scribe voices run in a dedicated on-demand
+instance of the speech container. Its image includes about 374 MiB of additional
+model data. Only generated clips cross the network to the browser.
+
+### Desktop development
+
+Run `pnpm --filter @haffi/tutor playground` with Node 24, then open
+[the local playground](http://127.0.0.1:8791). The desktop server binds to IPv4 loopback only and requires no sign-in. Override the port with
+`PLAYGROUND_PORT`. No credentials are required for local voices.
+
+- eSpeak NG works immediately. For local neural comparisons run
+  `pnpm --filter @haffi/tutor playground:voices` once before starting the server.
+  This downloads about 374 MiB of [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)
+  and [Piper Paola](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/paola/medium)
+  files to the ignored playground directory under `.wrangler`. The normal
+  `pnpm --filter @haffi/tutor voices` build adds the three natural-language voices.
+- Cloudflare Inworld uses the local Wrangler login and [AI Gateway credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/).
+  The connection opens on the first explicit Cloudflare generation.
+- Optional keys go in the tutor app's ignored `.dev.vars` or the shell environment.
+  Restart after changing keys. Use `ELEVENLABS_API_KEY` for [Eleven v4 and Turbo](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
+  with Text to Speech access and optional Voices read permission.
+  Use `INWORLD_API_KEY` for [direct Inworld TTS-2 and Flash](https://docs.inworld.ai/api-reference/ttsAPI/texttospeech/synthesize-speech)
+  with the Base64 credential as provided, without a Basic prefix.
+  Use `OPENCODE_API_KEY` with [Console pay-as-you-go credit](https://opencode.ai/docs/console/models/)
+  for Kokoro, Gemini, Grok, Voxtral and Sonic. Go subscriptions exclude speech.
+- Select models and generate once. Changing the voice or text lets you compare
+  another take. Identical requests reuse audio in this tab until reload. The time
+  includes the full response and any cold start. Price estimates exclude fees,
+  plan limits and retries. Save records a preferred model and voice for the
+  language in this browser only. It has no effect on lessons.
+- The suggested IPA is approximate. An override replaces the whole phrase on
+  supported models. Check Klingon consonants and vowel length by ear.

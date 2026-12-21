@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     "lib": ["ES2023", "ESNext.Disposable"],
     "types": ["@cloudflare/workers-types"]
   },

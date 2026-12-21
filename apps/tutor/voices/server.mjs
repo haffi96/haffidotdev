@@ -5,6 +5,7 @@ import espeak from "espeak-ng";
 import { hasNeuralVoice, isLanguage } from "../src/languages.ts";
 import { loadVoice, phonemes, renderPhrase } from "../src/neural.ts";
 import { speechInput, synthesize as basicVoice } from "../src/synthesis.ts";
+import { localAudio, pronunciation } from "../playground/local.mjs";
 import { wav } from "./wav.mjs";
 
 const voices = new Map();
@@ -39,7 +40,7 @@ async function synthesize({ language, phrase, slow }) {
 let busy = false;
 createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") return res.writeHead(204).end();
-  if (req.method !== "POST" || req.url !== "/speak") return res.writeHead(404).end();
+  if (req.method !== "POST" || !["/speak", "/audition", "/ipa"].includes(req.url)) return res.writeHead(404).end();
   if (busy) return res.writeHead(429).end();
   busy = true;
   try {
@@ -50,7 +51,10 @@ createServer(async (req, res) => {
       if (size > 4096) return res.writeHead(413).end();
       chunks.push(chunk);
     }
-    const { audio, starts } = await synthesize(JSON.parse(Buffer.concat(chunks).toString()));
+    const data = JSON.parse(Buffer.concat(chunks).toString());
+    if (!isLanguage(data.language)) throw Error("Invalid language");
+    if (req.url === "/ipa") return res.end(await pronunciation(data.language, data.text));
+    const { audio, starts } = req.url === "/audition" ? {audio: await localAudio(data)} : await synthesize(data);
     if (starts) res.setHeader("X-Word-Starts", JSON.stringify(starts));
     res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": audio.length }).end(audio);
   } catch {
