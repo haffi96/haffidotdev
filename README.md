@@ -88,7 +88,13 @@ pnpm deploy:tanstack
 
 Pushes to `main` run `.github/workflows/deploy.yml` (next, tanstack, mywebsite) and `.github/workflows/deploy-agent-runner.yml` (agent-runner, when its files change).
 
-Pull requests that touch `apps/mywebsite` or `apps/tutor` get preview deploys on `*.preview.haffi.dev`, removed when the PR closes.
+Pull requests that touch `apps/mywebsite` or `apps/tutor` get preview deploys on `*.preview.haffi.dev`. `.github/workflows/preview-cleanup.yml` deletes a PR's previews (Workers, containers and images) when it closes, and sweeps daily for any whose PR is no longer open. To list or remove stale previews by hand:
+
+```sh
+node .github/scripts/prune-previews.mjs --dry-run   # list previews of PRs that are not open
+node .github/scripts/prune-previews.mjs             # delete them
+node .github/scripts/prune-previews.mjs --pr 13     # delete one PR's previews
+```
 
 Add these GitHub repository secrets:
 

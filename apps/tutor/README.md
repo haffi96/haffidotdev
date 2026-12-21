@@ -87,8 +87,8 @@ Worker, run `TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leave
 
 Pull requests that touch this app get a preview at `tutor-pr-<N>.preview.haffi.dev` from
 `.github/workflows/preview-tutor.yml`. It deploys `env.preview` from `wrangler.jsonc`, which
-has no routes, with its own lessons and speech container. Closing the PR deletes the Worker,
-its container application and its registry images. CI caches the voice models until
+has no routes, with its own lessons and speech container. `.github/workflows/preview-cleanup.yml`
+deletes the Worker, its container application and its registry images when the PR closes. CI caches the voice models until
 `voices/Dockerfile`, `export.py` or `timing.py` changes.
 
 The custom domain and account are configured in `wrangler.jsonc`. Use a Workers

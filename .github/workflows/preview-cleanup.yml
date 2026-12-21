@@ -1,0 +1,67 @@
+name: Preview cleanup
+
+# One cleanup for every app's PR previews. It has no path filter, unlike the preview
+# deploys, because a PR's final diff may no longer touch the app it once previewed.
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    # Daily sweep for anything a close missed: failed or cancelled cleanups, fork PRs,
+    # deploys that finished after the PR closed.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: preview-cleanup-${{ github.event.pull_request.number || 'sweep' }}
+
+jobs:
+  cleanup:
+    name: Delete preview resources
+    # Secrets are not available to PRs from forks; the daily sweep covers them.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Delete preview resources
+        run: node .github/scripts/prune-previews.mjs ${{ github.event.pull_request.number && format('--pr {0}', github.event.pull_request.number) || '' }}
+
+      # only_update leaves PRs alone when an app never posted a preview for them.
+      - name: Update mywebsite preview comment
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: preview-mywebsite
+          only_update: true
+          message: |
+            **mywebsite preview** for this PR has been deleted.
+
+      - name: Update tutor preview comment
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: preview-tutor
+          only_update: true
+          message: |
+            **tutor preview** for this PR has been deleted, along with its speech container and images.
