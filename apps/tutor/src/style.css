@@ -85,8 +85,16 @@ article p { white-space: pre-wrap; unicode-bidi: plaintext }
 }
 #status { text-align: center; font-size: 13px; color: var(--rust); margin-bottom: 5px }
 #status:empty { display:none }
+#reader, form {
+  background: linear-gradient(115deg, #ffffff0e, transparent 55%),
+    color-mix(in srgb, var(--field) 78%, transparent);
+  backdrop-filter: blur(14px) saturate(120%);
+  border-radius: 26px;
+  box-shadow: inset 0 1px #ffffff1a, 0 4px 16px #10221f0a;
+}
 #reader:not([hidden]) {
-  display:flex; align-items:center; gap:4px; margin-bottom:4px; padding-inline-start:10px;
+  display:flex; align-items:center; gap:4px; margin-bottom:4px; padding-inline:16px 4px;
+  outline:1px solid color-mix(in srgb, var(--border) 45%, transparent); outline-offset:-1px;
 }
 #reader-status {
   display:flex; flex:1; align-items:center; gap:7px; color:var(--muted); font-size:13px; line-height:1.25;
@@ -98,9 +106,10 @@ article p { white-space: pre-wrap; unicode-bidi: plaintext }
 }
 #reader button {
   display:grid; place-items:center; width:44px; height:44px; border-radius:50%;
+  padding:4px; background-clip:content-box;
 }
-#pause { background:var(--panel) }
-#pause:hover { background:var(--hover) }
+#pause { background-color:var(--panel) }
+#pause:hover { background-color:var(--hover) }
 #stop { color:var(--rust) }
 #reader[data-state=paused] #pause svg:first-child,
 #reader:not([data-state=paused]) #pause svg:last-child { display:none }
@@ -108,8 +117,8 @@ article p { white-space: pre-wrap; unicode-bidi: plaintext }
   #reader[data-state=loading] #reader-status::before { animation:none }
 }
 form {
-  background: var(--field); border: 1px solid var(--border); border-radius: 26px;
-  box-shadow: 0 3px 14px #4938110a; padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  padding: 5px;
 }
 form:focus-within { border-color: #688279 }
 #typing:not([hidden]) { display:flex; flex-direction:column-reverse }
