@@ -353,10 +353,6 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 #playback > div > span { flex:1; min-width:0 }
 #playback #voice { display:inline-block; font-size:12px; color:var(--muted); padding:10px 0 3px }
 #playback > div > button { min-height:36px; font-size:13px }
-#example-voice {
-  font-size:13px; min-height:36px; max-width:100%; padding:5px 8px;
-  color:var(--ink); background:var(--field); border:1px solid var(--border); border-radius:12px;
-}
 #mode, #speed { padding:5px 10px; min-height:32px; border-color:var(--border); white-space:nowrap }
 #mode svg { width:15px; height:15px }
 #mode[aria-expanded=true] { background:var(--panel) }
@@ -422,13 +418,17 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 .resume-hint:has(+ #entries:empty) { display:none }
 
 /* Scribe reads explanations. The pronunciation controls apply to lesson examples. */
-#speaker {
+.voice-button {
   padding:5px 10px; min-height:32px; white-space:nowrap; border:1px solid var(--border);
   border-radius:18px; font-size:12px; font-weight:600; color:var(--ink)
 }
-#speaker svg { width:15px; height:15px }
-#speaker svg:first-child { color:var(--rust) }
-.speakers { display:grid; gap:4px }
+.voice-button svg { width:15px; height:15px }
+.voice-button svg:first-child { color:var(--rust) }
+.speakers { display:grid; gap:4px; overflow-y:auto; overscroll-behavior:contain; min-height:0 }
+#speaker-picker[open] { display:flex; flex-direction:column; position:fixed }
+#speaker-picker .dismiss { position:absolute; right:20px; top:20px; margin:0 }
+#speaker-title { padding-inline-end:36px }
+.speaker-row b { font-weight:inherit }
 .speaker-row {
   display:flex; align-items:center; gap:12px; border-radius:16px; padding-inline-start:12px;
 }
@@ -451,6 +451,7 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 .read-aloud[data-playing] { color:var(--rust) }
 @media(max-width: 520px) {
   #speaker-picker { padding:18px }
+  #speaker-picker .dismiss { right:12px; top:12px }
   #speaker-picker p { margin-bottom:12px }
 }
 

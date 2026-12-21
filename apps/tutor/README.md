@@ -16,11 +16,16 @@ a new one. The message box expands while you type. Focus it to show special char
 The speaker button appears when there is text to preview.
 
 Use the sliders button to the left of the message box to open playback settings.
-Select **English voice** to preview and choose a voice. This sets
-the English voice for **Read aloud** under a reply and for your next call in any lesson.
-Use **Example playback** to select Cloud, Device (where supported) or Basic. In Cloud
-mode **Example voice** selects a voice for the lesson language, including examples
-during calls. Scribe remembers these choices separately for each language in this browser.
+**English voice** reads explanations and speaks English during calls. The next row
+uses the language name, such as **Old Norse voice**. It controls words and phrases
+in that language, including during calls. Tap play beside a name to preview it.
+Tap the name to select it. Scribe remembers the English choice and each lesson
+language’s voice separately in this browser.
+
+**Playback mode** switches between Cloud, Device (where supported) and Basic.
+The language voice picker is available in Cloud mode. Its samples are generated
+at build time using one practice phrase per language. Replays reuse the recording
+in the current tab and leave the selection unchanged.
 
 **Read aloud** highlights each word as the audio plays. Tap a word to continue from there.
 Pause, resume or stop above the message box while scrolling. If the next clip

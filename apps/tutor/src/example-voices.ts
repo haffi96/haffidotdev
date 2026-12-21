@@ -27,10 +27,26 @@ export function isExampleVoice(language: Language, value: unknown): value is Exa
     : value === "paola" || (typeof value === "string" && Object.hasOwn(kokoroStyles, value));
 }
 
+const scribeNames: Partial<Record<Language, string>> = {
+  norse: "Búi",
+  farsi: "Ganji",
+  latin: "Vox Classica",
+};
+
 export function exampleVoices(language: Language) {
-  return [
-    ...(defaultVoices[language] === "scribe" ? [["scribe", "Scribe Neural"] as const] : []),
-    ["paola", "Piper · Paola"] as const,
-    ...Object.entries(kokoroStyles).map(([id, name]) => [id, "Kokoro 82M · " + name] as const),
-  ];
+  const preferred = defaultVoices[language];
+  const choices: [string, { name: string; hint: string }][] = [];
+  function add(id: string, name: string, hint: string) {
+    if (id === preferred) choices.unshift([id, { name, hint: hint + " · Default" }]);
+    else choices.push([id, { name, hint }]);
+  }
+  const scribe = scribeNames[language];
+  if (scribe) add("scribe", scribe, "Scribe Neural");
+  add("paola", "Paola", "Piper");
+  for (const [id, name] of Object.entries(kokoroStyles)) add(id, name, "Kokoro 82M");
+  return choices;
+}
+
+export function sampleFile(language: Language, id: string) {
+  return "sample-" + language + "-" + id + ".wav";
 }

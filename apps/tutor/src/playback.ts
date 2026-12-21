@@ -1,7 +1,7 @@
 import { stopRecordingPlayback } from "./voice-player";
 import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
 import { wordStarts } from "./word-timing";
-import { defaultVoices, exampleVoices, isExampleVoice } from "./example-voices";
+import { defaultVoices, exampleVoices, isExampleVoice, sampleFile } from "./example-voices";
 import { hasScribeVoice, type Language, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
@@ -49,14 +49,14 @@ function choose(option: HTMLButtonElement) {
   mode.value = option.dataset.engine!;
   document.getElementById("example-picker")!.hidden = mode.value !== "cloud";
   const label = option.querySelector("span")!.firstChild!.textContent!;
-  mode.title = "Example playback · " + option.querySelector("small")!.textContent;
-  mode.setAttribute("aria-label", "Example playback, " + label);
+  mode.title = "Playback mode · " + option.querySelector("small")!.textContent;
+  mode.setAttribute("aria-label", "Playback mode, " + label);
   mode.querySelector("span")!.replaceChildren(option.querySelector("svg")!.cloneNode(true), label);
   options.forEach((row) => row.setAttribute("aria-pressed", String(row === option)));
   closePicker();
 }
 
-const examples = document.querySelector<HTMLSelectElement>("#example-voice")!;
+const examples = document.querySelector<HTMLButtonElement>("#example-voice")!;
 let activeLanguage: Language;
 
 export function selectedExample(language: Language) {
@@ -66,7 +66,10 @@ export function selectedExample(language: Language) {
 
 export function setPlaybackLanguage(language: Language) {
   activeLanguage = language;
-  examples.replaceChildren(...exampleVoices(language).map(([id, label]) => new Option(label, id)));
+  const label = languages[language].name;
+  document.getElementById("voice-label")!.textContent = label + " voice";
+  document.getElementById("speed-label")!.textContent = label + " speed";
+  speed.setAttribute("aria-label", "Slow " + label + " playback");
   examples.value = defaultVoices[language];
   let engine = "cloud";
   try {
@@ -77,6 +80,7 @@ export function setPlaybackLanguage(language: Language) {
       (hasScribeVoice(language) ? localStorage.getItem("scribe-engine") : null) ??
       engine;
   } catch {}
+  displayExample();
   options.forEach((option) => {
     option.hidden = option.dataset.engine === "device" && !hasScribeVoice(language);
   });
@@ -85,13 +89,6 @@ export function setPlaybackLanguage(language: Language) {
       options[0]!,
   );
 }
-
-examples.onchange = () => {
-  stop();
-  try {
-    localStorage.setItem("scribe-example-" + activeLanguage, examples.value);
-  } catch {}
-};
 
 mode.onclick = () => {
   if (!menu.hidden) return closePicker();
@@ -243,22 +240,53 @@ export function selectedSpeaker() {
   return speaker;
 }
 
-function displaySpeaker() {
-  const name = speakers[speaker].name;
-  speakerButton.querySelector("span")!.textContent = name;
-  speakerButton.title = "English voice · " + name;
-  speakerButton.setAttribute("aria-label", "English voice, " + name);
-  speakerPicker.querySelectorAll<HTMLButtonElement>("[data-speaker]").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.speaker === speaker));
-  });
+function displayChoice(button: HTMLButtonElement, label: string, name: string) {
+  button.querySelector("span")!.textContent = name;
+  button.title = label + " · " + name;
+  button.setAttribute("aria-label", label + ", " + name);
 }
-displaySpeaker();
-speakerButton.onclick = () => {
+
+function displayExample() {
+  const choice = exampleVoices(activeLanguage).find(([id]) => id === examples.value)!;
+  displayChoice(examples, languages[activeLanguage].name + " voice", choice[1].name);
+}
+
+displayChoice(speakerButton, "English voice", speakers[speaker].name);
+
+function openVoices(english: boolean) {
   stop();
   closePicker();
+  const language = english ? "English" : languages[activeLanguage].name;
+  document.getElementById("speaker-title")!.textContent = language + " voice";
+  document.getElementById("speaker-hint")!.textContent = english
+    ? "This voice reads English explanations and speaks English during calls."
+    : "This voice reads " + language + " words and phrases in lessons and calls.";
+  const selected = english ? speaker : examples.value;
+  const voices = english ? Object.entries(speakers) : exampleVoices(activeLanguage);
+  const template = document.querySelector<HTMLTemplateElement>("#speaker-row")!;
+  const list = speakerPicker.querySelector(".speakers")!;
+  list.replaceChildren(
+    ...voices.map(([id, { name, hint }]) => {
+      const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+      const sample = row.querySelector<HTMLButtonElement>(".sample")!;
+      sample.dataset.sample = id;
+      sample.title = "Preview " + name;
+      sample.setAttribute("aria-label", sample.title);
+      const option = row.querySelector<HTMLButtonElement>(".option")!;
+      option.dataset.speaker = id;
+      option.setAttribute("aria-pressed", String(id === selected));
+      option.querySelector("b")!.textContent = name;
+      option.querySelector("small")!.textContent = hint;
+      return row;
+    }),
+  );
+  list.scrollTop = 0;
   sampleStatus.textContent = sampleHint;
   speakerPicker.showModal();
-};
+}
+
+speakerButton.onclick = () => openVoices(true);
+examples.onclick = () => openVoices(false);
 speakerPicker.onclose = () => {
   if (current?.button.dataset.sample) stop();
 };
@@ -286,12 +314,23 @@ speakerPicker.onclick = (event) => {
     );
     return;
   }
-  if (isSpeaker(choice)) {
+  if (isExampleVoice(activeLanguage, sample)) {
+    const phrase = languages[activeLanguage].passage.split(" — ")[1]!;
+    void playClips(button, [{ phrase, example: true }], speaker, activeLanguage);
+    return;
+  }
+  if (isExampleVoice(activeLanguage, choice)) {
+    examples.value = choice;
+    try {
+      localStorage.setItem("scribe-example-" + activeLanguage, choice);
+    } catch {}
+    displayExample();
+  } else if (isSpeaker(choice)) {
     speaker = choice;
     try {
       localStorage.setItem("scribe-speaker", speaker);
     } catch {}
-    displaySpeaker();
+    displayChoice(speakerButton, "English voice", speakers[speaker].name);
   }
   speakerPicker.close();
 };
@@ -337,8 +376,10 @@ export function stop() {
   button.removeAttribute("data-playing");
   button.removeAttribute("aria-pressed");
   if (button.classList.contains("read-aloud")) button.textContent = "Read aloud";
-  if (button.dataset.sample) sampleStatus.textContent = sampleHint;
-  else status.textContent = "";
+  if (button.dataset.sample) {
+    sampleStatus.textContent = sampleHint;
+    button.setAttribute("aria-label", button.title);
+  } else status.textContent = "";
 }
 
 speed.onclick = () => {
@@ -386,6 +427,32 @@ async function pronunciation(
     starts: undefined,
     fallback: neural,
   };
+}
+
+// Replays use the exact same recording. Previewing never changes the lesson voice.
+const samples = new Map<string, Recording>();
+async function preview(
+  ctx: AudioContext,
+  id: string,
+  language: Language | undefined,
+  text: string,
+  signal: AbortSignal,
+) {
+  const key = (language ?? "english") + "-" + id;
+  const saved = samples.get(key);
+  if (saved) return saved;
+  let recording: Recording;
+  if (language && isExampleVoice(language, id)) {
+    const response = await fetch("/speech/" + sampleFile(language, id), { signal });
+    if (!response.ok) throw new Error("Preview unavailable");
+    recording = await decode(ctx, response);
+  } else if (isSpeaker(id)) {
+    recording = await narration(ctx, text, id, signal, false);
+  } else {
+    throw new Error("Unknown voice");
+  }
+  samples.set(key, recording);
+  return recording;
 }
 
 type Part = { phrase: string; example: boolean; words?: HTMLElement[] };
@@ -470,6 +537,7 @@ async function playClips(
   seekTarget?.classList.add("seeking");
   const { signal } = active.controller;
   const notice = button.dataset.sample ? sampleStatus : status;
+  if (button.dataset.sample) button.setAttribute("aria-label", "Stop preview");
   button.dataset.playing = "loading";
   button.setAttribute("aria-pressed", "true");
   const reading = button.classList.contains("read-aloud");
@@ -519,8 +587,9 @@ async function playClips(
           if (pending && !signal.aborted) waiting(example);
         });
       }
-      const { clip, fallback, starts } =
-        example && language
+      const { clip, fallback, starts } = button.dataset.sample
+        ? { ...(await preview(ctx, button.dataset.sample, language, phrase, signal)), fallback: false }
+        : example && language
           ? await pronunciation(ctx, language, phrase, signal)
           : {
               ...(await narration(ctx, phrase, voice, signal, (words?.length ?? 0) > 1)),

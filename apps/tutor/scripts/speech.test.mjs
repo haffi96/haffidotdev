@@ -17,7 +17,7 @@ import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
 import { collectionOf, hasScribeVoice, isLanguage, languages } from "../src/languages.ts";
-import { defaultVoices, exampleVoices, isExampleVoice } from "../src/example-voices.ts";
+import { defaultVoices, exampleVoices, isExampleVoice, sampleFile } from "../src/example-voices.ts";
 import { speechInput, synthesize } from "../src/synthesis.ts";
 import { latinTokens, speechSegments, frameStarts, renderPhrase } from "../src/neural.ts";
 
@@ -79,6 +79,25 @@ test("lesson voices are self-hosted and limited to models for the selected langu
     for (const id of ["eleven_v4", "kokoro-82m", "inworld/tts-2", "../file", "toString", null, 4])
       assert.equal(isExampleVoice(language, id), false);
   }
+});
+
+test("the language picker puts the default first and gives each voice a distinct preview", () => {
+  const files = new Set();
+  for (const language of Object.keys(languages)) {
+    const choices = exampleVoices(language);
+    assert.equal(choices[0][0], defaultVoices[language]);
+    assert.equal(choices.length, hasScribeVoice(language) ? 8 : 7);
+    assert.match(choices[0][1].hint, /Default/);
+    assert.equal(new Set(choices.map(([, details]) => details.name)).size, choices.length);
+    for (const [id, { name, hint }] of choices) {
+      assert.ok(name && hint);
+      assert.equal(isSpeaker(id), false);
+      const file = sampleFile(language, id);
+      assert.equal(files.has(file), false);
+      files.add(file);
+    }
+  }
+  assert.equal(files.size, 45);
 });
 
 test("Klingon preserves q/Q, apostrophes and multiletter consonants in eSpeak", () => {

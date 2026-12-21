@@ -1,7 +1,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import "../playground/download.mjs";
-import { exampleAudio } from "../playground/local.mjs";
-import { defaultVoices } from "../src/example-voices.ts";
+import { exampleAudio, localAudio } from "../playground/local.mjs";
+import { defaultVoices, exampleVoices, sampleFile } from "../src/example-voices.ts";
 import { wav } from "../voices/wav.mjs";
 import { copyFile, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -53,6 +53,15 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     if (!slow) normalLength = samples.length;
     console.log(language, input, slow ? "slow" : "normal", samples.length / 22050);
     await writeFile(out + language + "-neural" + (slow ? "-slow" : "") + ".wav", wav(samples));
+  }
+}
+// A shared phrase per language makes comparison fair and avoids a container cold start.
+for (const [language, { passage }] of Object.entries(languages)) {
+  const text = passage.split(" — ")[1];
+  for (const [voice] of exampleVoices(language)) {
+    const id = voice === "scribe" ? language : voice === "paola" ? "paola" : "kokoro";
+    const clip = await localAudio({ id, language, text, voice });
+    await writeFile(out + sampleFile(language, voice), clip);
   }
 }
 // Keep the current voice files available to a running dev server throughout a rebuild.
