@@ -5,6 +5,9 @@ import { type Engine, synthesize } from "./synthesis";
 
 const status = document.getElementById("status")!;
 const speed = document.getElementById("speed")!;
+const reader = document.getElementById("reader")!;
+const readerStatus = document.getElementById("reader-status")!;
+const pause = document.querySelector<HTMLButtonElement>("#pause")!;
 let slow = false;
 let context: AudioContext | undefined;
 let current:
@@ -13,6 +16,8 @@ let current:
       controller: AbortController;
       source?: AudioBufferSourceNode;
       follow: boolean;
+      paused: boolean;
+      message: string;
     }
   | undefined;
 let engine: Promise<{ speak: Engine; wasm: ArrayBuffer }> | undefined;
@@ -113,7 +118,8 @@ async function naturalVoice(ctx: AudioContext, language: Language, phrase: strin
     const abort = () => controller.abort();
     cancel = abort;
     const timer = window.setTimeout(abort, 55000);
-    if (!current?.source) status.textContent = "Preparing cloud voice… Tap again to cancel.";
+    if (reader.hidden && !current?.source)
+      status.textContent = "Preparing cloud voice… Tap again to cancel.";
     try {
       const response = await fetch("/speak", {
         method: "POST",
@@ -130,7 +136,8 @@ async function naturalVoice(ctx: AudioContext, language: Language, phrase: strin
   }
   if (loaded !== language) {
     unload();
-    if (!current?.source) status.textContent = "Loading voice (up to 75 MiB)… Tap again to cancel.";
+    if (reader.hidden && !current?.source)
+      status.textContent = "Loading voice (up to 75 MiB)… Tap again to cancel.";
     worker = new Worker("/speech/voice-worker.js", { type: "module" });
     loaded = language;
   }
@@ -250,10 +257,39 @@ speakerPicker.onclick = (event) => {
   speakerPicker.close();
 };
 
+function updateReader() {
+  if (!current || reader.hidden) return;
+  const { paused, button, message } = current;
+  reader.dataset.state = paused ? "paused" : button.dataset.playing;
+  readerStatus.textContent = paused ? "Paused" : message;
+  pause.title = paused ? "Resume" : "Pause";
+  pause.setAttribute("aria-label", pause.title);
+}
+
+// Suspending the audio clock preserves both the exact playback position and
+// word timing. A clip that finishes loading while paused waits for resume.
+pause.onclick = async () => {
+  if (!current || !context) return;
+  const active = current;
+  active.paused = !active.paused;
+  updateReader();
+  try {
+    if (active.paused) await context.suspend();
+    else await context.resume();
+  } catch {
+    if (current !== active) return;
+    stop();
+    status.textContent = "Playback interrupted. Tap Read aloud to restart.";
+  }
+};
+document.getElementById("stop")!.onclick = stop;
+
 export function stop() {
   if (!current) return;
   const { button, source, controller } = current;
   current = undefined;
+  reader.hidden = true;
+  readerStatus.textContent = "";
   controller.abort();
   cancel?.();
   source?.stop();
@@ -300,7 +336,7 @@ async function pronunciation(
       return { ...(await naturalVoice(ctx, language, phrase, slow)), fallback: false };
     } catch {
       signal.throwIfAborted();
-      status.textContent = "Neural voice unavailable. Loading basic voice…";
+      if (reader.hidden) status.textContent = "Neural voice unavailable. Loading basic voice…";
     }
   }
   return {
@@ -335,6 +371,7 @@ function followWords(
   let index = -1;
   let frame: number;
   function update() {
+    if (source.context.state !== "running") return;
     const elapsed = source.context.currentTime - began;
     let next = index;
     while (next + 1 < starts.length && starts[next + 1]! <= elapsed) next++;
@@ -352,11 +389,17 @@ function followWords(
     }
     if (index + 1 < starts.length) frame = requestAnimationFrame(update);
   }
+  function stateChanged() {
+    cancelAnimationFrame(frame);
+    update();
+  }
   function clear() {
+    source.context.removeEventListener("statechange", stateChanged);
     cancelAnimationFrame(frame);
     words[index]?.classList.remove("speaking");
     signal.removeEventListener("abort", clear);
   }
+  source.context.addEventListener("statechange", stateChanged);
   signal.addEventListener("abort", clear, { once: true });
   source.addEventListener("ended", clear, { once: true, signal });
   update();
@@ -370,6 +413,8 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
     button,
     controller: new AbortController(),
     follow: true,
+    paused: false,
+    message: "",
   };
   current = active;
   const { signal } = active.controller;
@@ -378,6 +423,19 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
   button.setAttribute("aria-pressed", "true");
   const reading = button.classList.contains("read-aloud");
   if (reading) button.textContent = "Stop reading";
+  const showControls = reading || button.classList.contains("example");
+  if (showControls) {
+    status.textContent = "";
+    reader.hidden = false;
+  }
+  function voiceLanguage(example: boolean) {
+    return example && language ? languages[language].name : "English";
+  }
+  function waiting(example: boolean) {
+    button.dataset.playing = "loading";
+    active.message = "Preparing " + voiceLanguage(example) + "…";
+    updateReader();
+  }
   // Let the learner scroll ahead or back without pulling the thread away.
   for (const event of ["wheel", "touchmove", "pointerdown"]) {
     document.getElementById("thread")!.addEventListener(
@@ -392,7 +450,8 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
       },
     );
   }
-  notice.textContent = "Preparing audio…";
+  if (showControls) waiting(parts[0]!.example);
+  else notice.textContent = "Preparing audio…";
   try {
     // Unlock playback on the original tap, before downloading speech data on mobile.
     const ctx = (context ??= new AudioContext());
@@ -401,6 +460,14 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
     let ended = Promise.resolve();
     for (const { phrase, example, words } of parts) {
       if (signal.aborted) return;
+      // Preloading is silent. Show a wait only if the last clip finishes
+      // before the next one is ready, including when switching back to English.
+      let pending = true;
+      if (showControls && active.source) {
+        void ended.then(() => {
+          if (pending && !signal.aborted) waiting(example);
+        });
+      }
       const { clip, fallback, starts } =
         example && language
           ? await pronunciation(ctx, language, phrase, signal)
@@ -408,6 +475,7 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
               ...(await narration(ctx, phrase, voice, signal, (words?.length ?? 0) > 1)),
               fallback: false,
             };
+      pending = false;
       await ended;
       if (signal.aborted) return;
       const source = ctx.createBufferSource();
@@ -420,12 +488,18 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
       source.start();
       if (words?.length) followWords(source, words, signal, starts);
       button.dataset.playing = "playing";
-      const hint = reading ? "Tap a word to read from there." : "Tap again to stop";
-      notice.textContent = fallback
-        ? "Playing basic voice · " + hint
-        : reading
-          ? hint
-          : "Playing · " + hint;
+      if (showControls) {
+        active.message = fallback
+          ? "Playing basic voice"
+          : reading
+            ? "Tap a word to jump"
+            : "Playing " + voiceLanguage(example);
+        updateReader();
+      } else {
+        notice.textContent = fallback
+          ? "Playing basic voice · Tap again to stop"
+          : "Playing · Tap again to stop";
+      }
     }
     await ended;
     if (current === active) stop();

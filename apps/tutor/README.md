@@ -18,6 +18,8 @@ The **Pronunciation accuracy** menu controls marked examples in chat. Scribe rem
 both choices and the desktop sidebar setting in this browser.
 
 **Read aloud** highlights each word as the audio plays. Tap a word to continue from there.
+Pause, resume or stop above the message box while scrolling. If the next clip
+is still loading, the spinner indicates which language is being prepared.
 A Persian passage plays line by line in the Persian voice before English narration
 resumes. Scrolling manually stops the automatic scrolling until the next seek or play.
 With playback off, tapping an example plays just that phrase. Italic pronunciation

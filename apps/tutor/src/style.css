@@ -85,6 +85,28 @@ article p { white-space: pre-wrap; unicode-bidi: plaintext }
 }
 #status { text-align: center; font-size: 13px; color: var(--rust); margin-bottom: 5px }
 #status:empty { display:none }
+#reader:not([hidden]) {
+  display:flex; align-items:center; gap:4px; margin-bottom:4px; padding-inline-start:10px;
+}
+#reader-status {
+  display:flex; flex:1; align-items:center; gap:7px; color:var(--muted); font-size:13px; line-height:1.25;
+}
+#reader[data-state=loading] #reader-status { color:var(--rust) }
+#reader[data-state=loading] #reader-status::before {
+  content:""; flex:none; width:15px; height:15px; border:2px solid currentColor;
+  border-right-color:transparent; border-radius:50%; animation:drift .8s linear infinite;
+}
+#reader button {
+  display:grid; place-items:center; width:44px; height:44px; border-radius:50%;
+}
+#pause { background:var(--panel) }
+#pause:hover { background:var(--hover) }
+#stop { color:var(--rust) }
+#reader[data-state=paused] #pause svg:first-child,
+#reader:not([data-state=paused]) #pause svg:last-child { display:none }
+@media (prefers-reduced-motion:reduce) {
+  #reader[data-state=loading] #reader-status::before { animation:none }
+}
 form {
   background: var(--field); border: 1px solid var(--border); border-radius: 26px;
   box-shadow: 0 3px 14px #4938110a; padding: 5px;

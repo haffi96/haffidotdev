@@ -179,6 +179,14 @@ ${historyPanel}
     <div id="messages" role="log" aria-live="polite"></div>
   </section>
   <section id="composer">
+    <div id="reader" role="group" aria-label="Read aloud controls" hidden>
+      <span id="reader-status" role="status"></span>
+      <button id="pause" type="button" aria-label="Pause" title="Pause">
+        ${icon('<path d="M8 5v14M16 5v14" stroke-width="4"/>')}
+        ${icon('<path d="M6 4l13 8-13 8Z" fill="currentColor"/>')}
+      </button>
+      <button id="stop" type="button" aria-label="Stop" title="Stop">${icon('<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>')}</button>
+    </div>
     <p id="status" role="status"></p>
     <form>
       <div id="typing">
