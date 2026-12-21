@@ -432,7 +432,7 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 }
 article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-radius: 4px }
 @media (hover:hover) {
-  article:has(.read-aloud[data-playing]) [data-part]:not(.speaking):hover {
+  article:has(.read-aloud[data-playing]) [data-part]:not(.speaking, .seeking):hover {
     background: var(--playing); color: var(--rust); text-decoration: underline; text-underline-offset: 3px;
   }
 }
@@ -440,9 +440,19 @@ article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-rad
   white-space: pre-wrap; max-width: 100%; padding: .45em .7em;
   line-height: 1.9; overflow-wrap: anywhere;
 }
+[data-part]:is(.seeking, .speaking) { border-radius: 4px; box-decoration-break: clone }
+[data-part].seeking {
+  background: #90909066; box-shadow: 0 0 0 2px #90909066; color: var(--ink);
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-part].seeking { animation: seek-pulse .65s ease-in-out infinite alternate }
+  @keyframes seek-pulse {
+    from { background-color: #9090908c; box-shadow: 0 0 0 2px #9090908c }
+    to { background-color: #90909038; box-shadow: 0 0 0 2px #90909038 }
+  }
+}
 [data-part].speaking {
-  background: var(--rust); color: var(--on-fill); border-radius: 4px;
-  box-shadow: 0 0 0 2px var(--rust); box-decoration-break: clone;
+  background: var(--rust); color: var(--on-fill); box-shadow: 0 0 0 2px var(--rust);
 }
 .reading-guide.verse {
   display: inline-block; max-width: 100%; padding: .45em .7em; line-height: 1.65;

@@ -15,6 +15,7 @@ let current:
       button: HTMLButtonElement;
       controller: AbortController;
       source?: AudioBufferSourceNode;
+      seekTarget?: HTMLElement;
       follow: boolean;
       paused: boolean;
       message: string;
@@ -286,8 +287,9 @@ document.getElementById("stop")!.onclick = stop;
 
 export function stop() {
   if (!current) return;
-  const { button, source, controller } = current;
+  const { button, source, controller, seekTarget } = current;
   current = undefined;
+  seekTarget?.classList.remove("seeking");
   reader.hidden = true;
   readerStatus.textContent = "";
   controller.abort();
@@ -406,18 +408,26 @@ function followWords(
   update();
 }
 
-async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speaker, language?: Language) {
-  const toggle = current?.button === button;
+async function playClips(
+  button: HTMLButtonElement,
+  parts: Part[],
+  voice: Speaker,
+  language?: Language,
+  seekTarget?: HTMLElement,
+) {
+  const toggle = !seekTarget && current?.button === button;
   stop();
   if (toggle || !parts.length) return;
   const active: NonNullable<typeof current> = {
     button,
+    seekTarget,
     controller: new AbortController(),
     follow: true,
     paused: false,
     message: "",
   };
   current = active;
+  seekTarget?.classList.add("seeking");
   const { signal } = active.controller;
   const notice = button.dataset.sample ? sampleStatus : status;
   button.dataset.playing = "loading";
@@ -487,6 +497,8 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
         source.onended = () => resolve();
       });
       source.start();
+      active.seekTarget?.classList.remove("seeking");
+      active.seekTarget = undefined;
       if (words?.length) followWords(source, words, signal, starts);
       button.dataset.playing = "playing";
       if (showControls) {
@@ -597,9 +609,8 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
       const target = event.target;
       if (!(target instanceof HTMLElement) || !target.dataset.part) return;
       event.stopPropagation();
-      stop();
       const rest = clips(Number(target.dataset.part), Number(target.dataset.offset));
-      void playClips(read, rest, speaker, language);
+      void playClips(read, rest, speaker, language, target);
     },
     true,
   );
