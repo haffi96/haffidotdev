@@ -81,6 +81,12 @@ out starting its Docker proxy. To work on the rest of the app, run `pnpm build`,
 `pnpm wrangler dev --enable-containers=false` and select **Basic**. To check the live
 Worker, run `TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leaves lessons untouched.
 
+Pull requests that touch this app get a preview at `tutor-pr-<N>.preview.haffi.dev` from
+`.github/workflows/preview-tutor.yml`. It deploys `env.preview` from `wrangler.jsonc`, which
+has no routes, with its own lessons and speech container. Closing the PR deletes the Worker,
+its container application and its registry images. CI caches the voice models until
+`voices/Dockerfile`, `export.py` or `timing.py` changes.
+
 The custom domain and account are configured in `wrangler.jsonc`. Use a Workers
 Paid plan with [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/).
 
