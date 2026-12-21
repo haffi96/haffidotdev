@@ -4,7 +4,15 @@ import { hasVoiceReply, noteDuration } from "./voice-note";
 import { record, type Recording } from "./recorder";
 import { forgetRecordings, saveRecording, voicePlayer } from "./voice-player";
 import { closePicker, play, renderReply, stop, selectedSpeaker } from "./playback";
-import { isLanguage, languages, lessonId, type Language, type Message } from "./languages";
+import {
+  collectionOf,
+  hasNeuralVoice,
+  isLanguage,
+  languages,
+  lessonId,
+  type Language,
+  type Message,
+} from "./languages";
 
 const byId = (id: string) => document.getElementById(id)!;
 const text = document.querySelector("textarea")!;
@@ -13,6 +21,7 @@ const thread = byId("thread");
 const messages = byId("messages");
 const status = byId("status");
 const tabs = document.querySelectorAll<HTMLButtonElement>("nav button");
+const collectionButtons = document.querySelectorAll<HTMLButtonElement>("[data-collection]");
 const [saved = "", savedId = ""] = location.hash.slice(1).split("/");
 let language: Language = isLanguage(saved) ? saved : "norse";
 let busy = false;
@@ -76,7 +85,7 @@ document.addEventListener("keydown", (event) => {
     trigger.focus();
   }
 });
-matchMedia("(max-width: 700px)").onchange = closeMenus;
+matchMedia("(max-width: 960px)").onchange = closeMenus;
 
 // Keep a short draft on one line, including after inserting a lesson prompt
 // or restoring a draft. Longer messages scroll once the composer reaches its cap.
@@ -170,7 +179,7 @@ function lock(active: boolean) {
   byId("entries").inert = active;
   document
     .querySelectorAll<HTMLButtonElement>(
-      "nav button, #language-toggle, #reset, main button:not(.voice-message button)",
+      "#languages button, #reset, main button:not(.voice-message button)",
     )
     .forEach((button) => (button.disabled = active));
   text.readOnly = active;
@@ -322,15 +331,23 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
   languageToggle.setAttribute("aria-label", "Switch language, " + subject.name);
   document.documentElement.dataset.language = language;
   tabs.forEach((tab) => tab.setAttribute("aria-pressed", String(tab.dataset.language === language)));
+  const collection = collectionOf(language);
+  for (const button of collectionButtons) {
+    const current = button.dataset.collection === collection;
+    button.setAttribute("aria-pressed", String(current));
+    if (current) button.value = language;
+  }
+  byId("greeting").lang = subject.tag;
   byId("greeting").textContent = subject.greeting;
   byId("meaning").textContent = subject.meaning;
-  byId("voice").textContent =
-    "Voice credits · " +
-    (language === "norse"
-      ? "Old Norse · approximate"
-      : language === "farsi"
-        ? "Persian"
-        : "Classical Latin");
+  const neural = hasNeuralVoice(language);
+  byId("player-picker").hidden = !neural;
+  byId("basic-only").hidden = neural;
+  byId("voice").textContent = "Voice credits · " + subject.voice;
+  byId("conversation-starter").textContent =
+    "conversation" in subject ? subject.conversation : "Say hello";
+  text.autocapitalize = language === "klingon" ? "off" : "sentences";
+  text.spellcheck = collection === "Natural";
   byId("intro").textContent = subject.introduction;
   byId("reading").textContent = subject.reading;
   text.placeholder = "Message Scribe…";
@@ -343,7 +360,10 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
       button.textContent = letter;
       button.onmousedown = (event) => event.preventDefault();
       button.onclick = () => {
-        if (text.value.length < text.maxLength)
+        if (
+          text.value.length - (text.selectionEnd - text.selectionStart) + letter.length <=
+          text.maxLength
+        )
           text.setRangeText(letter, text.selectionStart, text.selectionEnd, "end");
         fitDraft();
         text.focus();
@@ -355,6 +375,11 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
   if (shelf.has(language, session) || session === savedId) void lesson("GET");
 }
 
+for (const button of collectionButtons) {
+  button.onclick = () => {
+    if (isLanguage(button.value) && button.value !== language) select(button.value);
+  };
+}
 for (const tab of tabs) {
   tab.onclick = () => {
     if (languageToggle.getAttribute("aria-expanded") === "true") languageToggle.focus();
@@ -366,7 +391,9 @@ document.querySelectorAll<HTMLButtonElement>("#ideas button").forEach((button, i
   button.onclick = () => {
     const subject = languages[language];
     text.value = [
-      "Teach me to introduce myself in " + subject.name + ". Let's practise together.",
+      "scenario" in subject
+        ? subject.scenario
+        : "Teach me to introduce myself in " + subject.name + ". Let's practise together.",
       subject.passage + "\nGive me one hint and let me try translating this passage.",
       "Quiz me on three beginner words, one at a time. Give me a hint if I get stuck.",
     ][i]!;

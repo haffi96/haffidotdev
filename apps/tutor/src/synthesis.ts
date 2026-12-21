@@ -75,11 +75,52 @@ function norseWord(word: string) {
   return result ? `[[${result}]]` : "";
 }
 
+// eSpeak folds Latin case, losing the q/Q distinction and splitting mixed-case words.
+// Map the conventional spelling to the private-use letters in its piqd rules.
+const klingonAlphabet = "a b ch D e gh H I j l m n ng o p q Q r S t tlh u v w y '".split(" ");
+function klingonLetter(letter: string) {
+  const index = klingonAlphabet.indexOf(letter);
+  return index < 0 ? letter : String.fromCharCode(0xf8d0 + index);
+}
+
+// Approximate Dothraki with the Spanish voice's tapped and trilled r.
+// Stress and digraphs follow https://dothraki.com/dl/dothraki101.pdf
+const dothrakiPhones: Record<string, string> = {
+  a: "a",
+  e: "E",
+  i: "i",
+  o: "o",
+  ch: "tS",
+  j: "dZ",
+  kh: "x",
+  sh: "S",
+  th: "T",
+  zh: "Z",
+  y: "j",
+};
+function dothrakiWord(word: string) {
+  const units = word.match(/ch|kh|sh|th|zh|[a-z]/g) ?? [];
+  const vowels = units.flatMap((unit, i) => (/^[aeio]$/.test(unit) ? [i] : []));
+  const last = vowels.at(-1);
+  let stress = vowels[0];
+  if (last !== units.length - 1) stress = last;
+  else if (last - (vowels.at(-2) ?? last) >= 3) stress = vowels.at(-2);
+  const result = units.map((unit, i) => {
+    if (unit === "r" && !(vowels.includes(i - 1) && vowels.includes(i + 1))) return "R";
+    return (i === stress ? "'" : "") + (dothrakiPhones[unit] ?? unit);
+  });
+  return result.length ? `[[${result.join("")}]]` : "";
+}
+
 export function speechInput(language: Language, text: string) {
   const clean = text
     .normalize("NFC")
     .replace(/[\[\]\x00-\x1f]/g, " ")
     .trim();
+  if (language === "klingon")
+    return clean.replace(/[’‘ʼ]/g, "'").replace(/tlh|ch|gh|ng|[a-zA-Z']/g, klingonLetter);
+  if (language === "dothraki")
+    return clean.toLowerCase().replace(/[a-z]+(?:['’][a-z]+)*/g, dothrakiWord);
   return language === "norse" ? clean.toLowerCase().replace(/\p{L}+/gu, norseWord) : clean;
 }
 
@@ -97,9 +138,16 @@ export async function synthesize(
 ) {
   // Only the mapper above may insert eSpeak's phoneme delimiters.
   const words = speechInput(language, text);
-  if (!/\p{L}/u.test(words) || text.trim().length > 300)
+  if (!/\p{L}/u.test(text) || !words || text.trim().length > 300)
     throw new Error("Choose a word or short phrase of up to 300 characters.");
-  const voice = { norse: "is", latin: "la", farsi: "fa" }[language];
+  const voice = {
+    norse: "is",
+    latin: "la",
+    farsi: "fa",
+    dothraki: "es",
+    quenya: "qya",
+    klingon: "piqd",
+  }[language];
   const instance = await engine({
     wasmBinary,
     arguments: ["-v", voice, "-s", slow ? "105" : "150", "-w", "phrase.wav", "--", words],

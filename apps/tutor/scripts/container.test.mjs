@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { languages } from "../src/languages.ts";
+import { hasNeuralVoice, languages } from "../src/languages.ts";
 
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
 const live = process.env.TUTOR_LIVE === "1";
@@ -62,11 +62,13 @@ for (const [language, { passage }] of Object.entries(languages)) {
       assert.equal(wav.toString("ascii", 0, 4), "RIFF");
       assert.equal(wav.readUInt32LE(24), 22050);
       const starts = JSON.parse(response.headers.get("X-Word-Starts"));
-      assert.equal(starts.length, passage.split(" — ")[1].split(/\s+/).length);
-      assert.equal(starts[0], 0);
-      assert.ok(
-        starts.every((time, i) => (!i || time > starts[i - 1]) && time < (wav.length - 44) / 44100),
-      );
+      if (hasNeuralVoice(language)) {
+        assert.equal(starts.length, passage.split(" — ")[1].split(/\s+/).length);
+        assert.equal(starts[0], 0);
+        assert.ok(
+          starts.every((time, i) => (!i || time > starts[i - 1]) && time < (wav.length - 44) / 44100),
+        );
+      } else assert.equal(starts, null);
       assert.ok(
         new Int16Array(wav.buffer, wav.byteOffset + 44, (wav.length - 44) / 2).some((x) => x > 1000),
       );

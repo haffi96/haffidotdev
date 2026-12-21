@@ -1,4 +1,4 @@
-import { languages, type Language } from "./languages";
+import { collectionOf, languages, type Language } from "./languages";
 import { encodeNote, sampleRate } from "./voice-note";
 
 export type Recording = { id: string; audio: Blob; spoken: string };
@@ -80,8 +80,10 @@ export async function record(language: Language, done: (message?: Recording, err
     canvas.hidden = label !== "Listening";
   }
   showState("Starting…");
-  choice.replaceChildren(new Option("Auto", "auto"), new Option("English", "en"));
-  if (language !== "norse")
+  choice.replaceChildren();
+  if (collectionOf(language) === "Natural") choice.add(new Option("Auto", "auto"));
+  choice.add(new Option("English", "en"));
+  if (language === "latin" || language === "farsi")
     choice.add(new Option(languages[language].name, language === "latin" ? "la" : "fa"));
   choice.disabled = false;
   byId("cancel").onclick = cancel;

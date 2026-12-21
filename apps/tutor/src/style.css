@@ -50,7 +50,19 @@ header {
 button { cursor: pointer; font-size: 14px; font-weight: 500 }
 button:disabled { cursor: wait }
 button:focus-visible { outline: 2px solid var(--rust); outline-offset: 2px }
-#language-toggle, nav svg { display: none }
+#languages, #collections, nav > div { display:flex; align-items:center }
+#languages { gap:16px }
+#collections { gap:2px }
+#collections button { font-size:13px; color:var(--muted); border-radius:10px; padding:7px 10px }
+#collections [aria-pressed=true] { color:var(--rust); background:var(--example); font-weight:600 }
+.collection-title {
+  display:block; font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+  font-weight:650; color:var(--muted); margin-top:18px;
+}
+#language-toggle, nav svg, nav .collection-title { display:none }
+@media (min-width:961px) {
+  nav > div:not(:has([aria-pressed=true])) { display:none }
+}
 nav { background: var(--panel); border-radius: 28px; padding: 4px }
 nav button { border-radius: 23px; padding: 6px 16px }
 button:hover { background: var(--hover) }
@@ -73,7 +85,11 @@ main {
 .landscape { width: min(360px, 74vw, 44vh); margin: 0 auto 1rem }
 [data-scene] { display: none }
 html[data-language=norse] [data-scene=norse], html[data-language=farsi] [data-scene=farsi],
-html[data-language=latin] [data-scene=latin] { display: inline }
+html[data-language=latin] [data-scene=latin], html[data-language=dothraki] [data-scene=dothraki],
+html[data-language=quenya] [data-scene=quenya], html[data-language=klingon] [data-scene=klingon] { display:inline }
+html:is([data-language=dothraki],[data-language=klingon]) .pines,
+html[data-language=klingon] .birds { display:none }
+html[data-language=dothraki] h1 { font-size:min(11vw, 7vh, 76px) }
 h1 { font: normal clamp(52px,8vh,86px)/1.16 Georgia, serif; letter-spacing: -.045em }
 html[data-language=farsi] h1 { letter-spacing: normal }
 #meaning { font: italic 22px/1.6 Georgia, serif; color: var(--rust) }
@@ -149,6 +165,7 @@ textarea::placeholder { color: var(--muted) }
 #letters button {
   flex:1 1 32px; min-width:24px; border-radius:8px; min-height:36px; font:19px Georgia,serif; color:var(--muted);
 }
+html[data-language=klingon] #letters button { min-width:30px }
 #send:hover { background: var(--send-hover) }
 @media (max-width: 660px) {
   #ideas button { font-size: 13px; padding: 7px 11px; gap: 5px }
@@ -292,6 +309,9 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 }
 [data-subject=norse] { --accent:light-dark(#30756f,#80cfc1) }
 [data-subject=farsi] { --accent:var(--rust) }
+[data-subject=dothraki] { --accent:light-dark(#8a5a15,#f1c778) }
+[data-subject=quenya] { --accent:light-dark(#3a703e,#a6d69e) }
+[data-subject=klingon] { --accent:light-dark(#9a3748,#ff9ca1) }
 [data-subject=latin] { --accent:light-dark(#76569a,#cab0e8) }
 .storage-hint { margin-top:auto; padding:17px 4px max(20px,env(safe-area-inset-bottom)); color:var(--muted); font-size:12px; border-top:1px solid var(--line) }
 #history-hint { padding:20px 14px; font-size:14px; line-height:1.6; text-wrap:balance; color:var(--muted); text-align:center }
@@ -326,7 +346,7 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
   width:min(340px,100%); border-radius:18px; font-size:14px; overflow:auto;
   max-height:calc(100dvh - 100% - 12px);
 }
-#playback > div {
+#playback > div:not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
   gap:6px; min-height:48px; border-bottom:1px solid var(--line); padding-block:5px;
 }
@@ -349,12 +369,12 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
   .brand svg { display:none }
   .actions { gap:2px }
 }
-@media (max-width:700px) {
-  header { padding:6px 10px; grid-template-columns:auto 1fr auto; gap:10px }
-  .brand { font-size:24px }
-  #toggle-history { margin:0; height:40px; width:40px }
-  #reset { padding:0; width:38px; height:38px; justify-content:center }
-  #reset span { display:none }
+@media (max-width:960px) {
+  #collections { display:none }
+  nav > div { display:block }
+  nav .collection-title { display:block; margin:9px 12px 3px }
+  nav { max-height:calc(100dvh - 76px); overflow-y:auto }
+  nav button { width:100% }
   #languages { position:relative; justify-self:center }
   #language-toggle {
     display:flex; gap:5px; align-items:center; padding:8px 12px; font-size:14px;
@@ -365,7 +385,7 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
   #language-toggle[aria-expanded=false] + nav { display:none }
   nav {
     position:absolute; z-index:3; top:calc(100% + 8px); left:50%; transform:translateX(-50%);
-    width:166px; padding:5px; flex-direction:column; border-radius:16px; border:1px solid var(--line);
+    width:180px; padding:5px; flex-direction:column; border-radius:16px; border:1px solid var(--line);
     background:var(--field); box-shadow:0 12px 40px #0a221d25;
   }
   nav button {
@@ -373,6 +393,13 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
   }
   nav button[aria-pressed=true] { background:var(--panel); color:var(--ink) }
   nav button[aria-pressed=true] svg { display:block; width:17px; color:var(--rust) }
+}
+@media (max-width:700px) {
+  header { padding:6px 10px; grid-template-columns:auto 1fr auto; gap:10px }
+  .brand { font-size:24px }
+  #toggle-history { margin:0; height:40px; width:40px }
+  #reset { padding:0; width:38px; height:38px; justify-content:center }
+  #reset span { display:none }
   .sheet { padding:20px }
 }
 @media (max-width:380px) {

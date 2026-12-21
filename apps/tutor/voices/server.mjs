@@ -2,9 +2,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import * as ort from "onnxruntime-node";
 import espeak from "espeak-ng";
-import { isLanguage } from "../src/languages.ts";
+import { hasNeuralVoice, isLanguage } from "../src/languages.ts";
 import { loadVoice, phonemes, renderPhrase } from "../src/neural.ts";
-import { speechInput } from "../src/synthesis.ts";
+import { speechInput, synthesize as basicVoice } from "../src/synthesis.ts";
 import { wav } from "./wav.mjs";
 
 const voices = new Map();
@@ -18,6 +18,8 @@ async function synthesize({ language, phrase, slow }) {
     typeof slow !== "boolean"
   )
     throw new Error("Invalid phrase");
+  // Calls use the same eSpeak rules as the browser for Basic-only languages.
+  if (!hasNeuralVoice(language)) return { audio: await basicVoice(espeak, language, phrase, slow) };
   let voice = voices.get(language);
   if (!voice) {
     const model = await readFile(`models/${language}.onnx`);

@@ -3,7 +3,7 @@ import { wav } from "../voices/wav.mjs";
 import { copyFile, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import espeak from "espeak-ng";
-import { languages } from "../src/languages.ts";
+import { hasNeuralVoice, languages } from "../src/languages.ts";
 import { speechInput } from "../src/synthesis.ts";
 import { loadVoice, phonemes } from "../src/neural.ts";
 
@@ -15,6 +15,7 @@ for (const file of ["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs"]
 }
 
 for (const [language, { greeting }] of Object.entries(languages)) {
+  if (!hasNeuralVoice(language)) continue;
   const base = ".wrangler/voices/" + language;
   const model = await readFile(base + ".onnx");
   const vocabulary = JSON.parse(await readFile(base + ".json", "utf8"));

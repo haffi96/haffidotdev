@@ -19,6 +19,13 @@ https://huggingface.co/rhasspy/piper-voices/tree/main/is/is_IS/bui/medium
 https://hdl.handle.net/20.500.12537/104
 An approximation using a modern Icelandic voice and reconstructed sounds.
 
+Fictional languages — approximate eSpeak NG pronunciation
+Quenya uses qya. Klingon uses piqd with spelling conversion.
+Dothraki uses Spanish phonemes with custom spelling and stress rules.
+https://dothraki.com/dl/dothraki101.pdf
+Quenya vocabulary adapted from Paul Strack’s Eldamo lexicon
+https://eldamo.org/ (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/)
+
 Basic voices and phoneme generation — eSpeak NG
 https://github.com/ianmarmour/espeak-ng.js
 https://scribe.haffi.dev/speech/LICENSE.txt
