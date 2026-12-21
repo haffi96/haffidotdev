@@ -1,3 +1,4 @@
+import { stopRecordingPlayback } from "./voice-player";
 import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
 import { wordStarts } from "./word-timing";
 import { type Language, languages } from "./languages";
@@ -286,6 +287,7 @@ pause.onclick = async () => {
 document.getElementById("stop")!.onclick = stop;
 
 export function stop() {
+  stopRecordingPlayback();
   if (!current) return;
   const { button, source, controller, seekTarget } = current;
   current = undefined;

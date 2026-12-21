@@ -1,3 +1,6 @@
+import { encodeNote, validNote, sampleRate } from "../src/voice-note.ts";
+import { processNote, modelInput, userMessage, retryLanguage, audioCues } from "../src/listen.ts";
+
 import assert from "node:assert/strict";
 import { SpeechPool } from "../src/speech-pool.ts";
 import {
@@ -316,4 +319,60 @@ test("Scribe accepts only known voices and splits large narration requests witho
   const chunks = narrationChunks(text);
   assert.ok(chunks.every((phrase) => Array.from(phrase).length <= 1000));
   assert.equal(chunks.join("").replaceAll(" ", ""), text.replaceAll(" ", ""));
+});
+
+test("chat voice notes use bounded mono PCM and reject malformed recordings", () => {
+  const data = encodeNote(new Float32Array([0.5, -1, 0]));
+  assert.equal(validNote(data), true);
+  assert.equal(validNote(data.slice(0, -2)), false);
+  assert.equal(validNote(encodeNote(new Float32Array())), false);
+  assert.equal(encodeNote(new Float32Array(91 * sampleRate)).length, 44 + 90 * sampleRate * 2);
+  data[24] = 0;
+  assert.equal(validNote(data), false);
+});
+
+test("automatic speech detection uses the lesson to resolve ambiguous clips", () => {
+  assert.equal(retryLanguage("farsi", "fr", 0.39, 0.1), "fa");
+  assert.equal(retryLanguage("farsi", "en", 0.41, 0.1), "fa");
+  assert.equal(retryLanguage("farsi", "en", 0.96), undefined);
+  assert.equal(retryLanguage("farsi", "fa", 0.96), undefined);
+  assert.equal(retryLanguage("latin", "it", 0.4), "la");
+  assert.equal(retryLanguage("norse", "is", 0.5), undefined);
+  assert.equal(audioCues({ rushed: { noul: 0.5 } }), audioCues());
+});
+
+test("audio goes to both models and the tutor gets a spoken turn separate from the caption", async () => {
+  const wav = encodeNote(new Float32Array(sampleRate));
+  const makeRequest = (spoken) => {
+    const body = new FormData();
+    body.set("caption", "How was my greeting?");
+    body.set("audio", new Blob([wav], { type: "audio/wav" }), "note.wav");
+    body.set("spoken", spoken);
+    return new Request("https://example.test", { method: "POST", body });
+  };
+  const calls = [];
+  const ai = { async run(model, input) {
+    if (model === "@cf/cloudflare/clef-omni") {
+      assert.equal(input.audio[0], "data:audio/wav;base64," + Buffer.from(wav).toString("base64"));
+      return { answers: { rushed: { noul: 0.95 } } };
+    }
+    calls.push(input.language);
+    return input.language === "fa" ? { text: "سلام" } : {
+      text: "Salam.", transcription_info: { language: "fr", language_probability: 0.38 }
+    };
+  } };
+  const turn = await processNote(ai, makeRequest("auto"), "farsi", "Farsi");
+  assert.deepEqual(calls, [undefined, "fa"]);
+  const message = userMessage(turn);
+  assert.equal(message.voice.transcript, "سلام");
+  assert.equal(message.voice.seconds, 1);
+  assert.equal(message.text, "How was my greeting?");
+  assert.match(modelInput(turn), /Voice message.*rushed/);
+  assert.match(modelInput(turn), /سلام/);
+  assert(!modelInput(turn).includes(message.voice.id));
+  assert.equal(modelInput("ordinary text"), "ordinary text");
+  calls.length = 0;
+  await processNote(ai, makeRequest("en"), "farsi", "Farsi");
+  assert.deepEqual(calls, ["en"]);
+  assert.equal(await processNote(ai, makeRequest("la"), "farsi", "Farsi"), undefined);
 });

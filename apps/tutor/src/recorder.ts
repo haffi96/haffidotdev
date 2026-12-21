@@ -1,4 +1,7 @@
 import { languages, type Language } from "./languages";
+import { encodeNote, sampleRate } from "./voice-note";
+
+export type Recording = { audio: Blob; spoken: string };
 
 const byId = (id: string) => document.getElementById(id)!;
 const choice = document.querySelector<HTMLSelectElement>("#spoken")!;
@@ -49,8 +52,7 @@ function waveform(audio: AudioContext, stream: MediaStream) {
 
 export async function record(
   language: Language,
-  draft: string,
-  done: (message?: string, error?: string) => void,
+  done: (message?: Recording, error?: string) => void,
 ) {
   const attempt = new AbortController();
   const { signal } = attempt;
@@ -76,7 +78,7 @@ export async function record(
   byId("duration").textContent = "";
   canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
   state.textContent = "Starting…";
-  choice.replaceChildren(new Option("English", "en"));
+  choice.replaceChildren(new Option("Auto", "auto"), new Option("English", "en"));
   if (language !== "norse")
     choice.add(new Option(languages[language].name, language === "latin" ? "la" : "fa"));
   choice.disabled = false;
@@ -86,9 +88,9 @@ export async function record(
     if (sending || signal.aborted) return;
     sending = true;
     send.disabled = choice.disabled = true;
-    state.textContent = "Transcribing…";
+    state.textContent = "Preparing…";
     stop();
-    if (clip) void transcribe(clip);
+    if (clip) void prepare(clip);
   };
   function stop() {
     clearTimeout(timeout);
@@ -97,7 +99,7 @@ export async function record(
     stream?.getTracks().forEach((track) => track.stop());
     if (audio && audio.state !== "closed") void audio.close();
   }
-  function finish(message?: string, error?: string) {
+  function finish(message?: Recording, error?: string) {
     if (signal.aborted) return;
     attempt.abort();
     stop();
@@ -106,23 +108,19 @@ export async function record(
     send.onclick = byId("cancel").onclick = null;
     done(message, error);
   }
-  async function transcribe(body: Blob) {
+  async function prepare(body: Blob) {
     try {
-      const response = await fetch("/transcribe/" + choice.value, { method: "POST", body, signal });
-      if (response.status === 429)
-        return finish(undefined, "Voice limit reached. Try again in a minute.");
-      const result = (await response.text()).trim();
-      if (!response.ok || !result) throw new Error();
-      const message = [draft.trim(), result].filter(Boolean).join(" ");
-      if (message.length > 2000) return finish(undefined, "Message too long. Try a shorter recording.");
-      finish(message);
+      const decoder = new OfflineAudioContext(1, 1, sampleRate);
+      const decoded = await decoder.decodeAudioData(await body.arrayBuffer());
+      const wav = encodeNote(decoded.getChannelData(0));
+      finish({ audio: new Blob([wav], { type: "audio/wav" }), spoken: choice.value });
     } catch {
-      finish(undefined, "No transcript received. Try again or type your reply.");
+      finish(undefined, "Couldn’t read the recording. Try recording again.");
     }
   }
   try {
     audio = new AudioContext();
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (signal.aborted) return stop();
     stopWave = waveform(audio, stream);
     recorder = new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
@@ -134,7 +132,7 @@ export async function record(
       clip = new Blob(chunks, { type: recorder!.mimeType });
       if (!clip.size || clip.size > 2000000)
         return finish(undefined, "Recording unavailable. Try a shorter message.");
-      if (sending) void transcribe(clip);
+      if (sending) void prepare(clip);
       else state.textContent = "Ready";
     };
     recorder.start();

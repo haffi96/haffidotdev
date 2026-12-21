@@ -462,3 +462,24 @@ article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-rad
   content: "Pronunciation guide"; display: block; font: 500 12px system-ui, sans-serif;
   margin-bottom: .35em;
 }
+
+/* Recorded voice messages */
+.voice-message { font: 13px/1.5 system-ui, sans-serif; color: var(--muted); margin-block: 4px }
+.voice-row { display: flex; align-items: center; gap: 10px; width: min(232px, 100%); min-height: 40px }
+.voice-row button {
+  display: grid; place-items: center; width: 40px; height: 40px; flex: none;
+  color: var(--on-fill); background: var(--ink); border-radius: 50%;
+}
+.voice-row button:hover { background: var(--send-hover) }
+.voice-row svg { width: 20px; height: 20px }
+.voice-row .playing path:first-child, .voice-row button:not(.playing) path:last-child { display: none }
+.voice-row time { font-variant-numeric: tabular-nums }
+.voice-track { position: relative; width: 136px; height: 40px; min-width: 64px }
+.voice-track div { display: flex; height: 100%; gap: 2px; align-items: center }
+.voice-track i { flex: 1; border-radius: 3px; background: var(--muted) }
+.voice-track .played { background: var(--rust) }
+.voice-track input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+.voice-track:focus-within { outline: 2px solid var(--rust); outline-offset: 2px; border-radius: 5px }
+.voice-message summary { cursor: pointer; padding-block: 4px }
+.voice-message p { color: var(--ink); font-size: 16px; margin-top: 4px }
+#status button { text-decoration: underline }

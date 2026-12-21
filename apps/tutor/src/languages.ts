@@ -37,7 +37,8 @@ export const languages = {
 };
 
 export type Language = keyof typeof languages;
-export type Message = { role: "user" | "assistant"; text: string };
+export type VoiceNote = { id: string; transcript: string; seconds: number };
+export type Message = { role: "user" | "assistant"; text: string; voice?: VoiceNote };
 
 export function isLanguage(value: string): value is Language {
   return Object.hasOwn(languages, value);

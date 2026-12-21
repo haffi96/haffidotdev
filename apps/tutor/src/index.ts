@@ -12,6 +12,7 @@ import {
   type Language,
   type Message,
 } from "./languages";
+import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
 import { page } from "./page";
 import { speak, Speech } from "./speech-container";
 export { Speech, Call };
@@ -32,6 +33,8 @@ const baseURL = "https://workers-ai.invalid/v1";
 type Entry = Omit<LessonSummary, "language"> & { sessionID: string };
 
 function lessonTitle(text: string) {
+  const note = voiceTurn(text);
+  if (note) text = note.text || note.voice.transcript;
   return Array.from(text.trim().replace(/\s+/g, " ")).slice(0, 100).join("") || "Language lesson";
 }
 
@@ -58,7 +61,7 @@ Keep punctuation, English translations, and transliterations outside these marke
 For example, if teaching Latin, write «Salvē» means hello. Do not repeat that example for other languages.
 When the student attempts an answer, acknowledge what works and explain one useful correction.
 Ask one small follow-up question or give a short exercise. Allow the student to try before revealing the answer.
-Only explain pronunciation when asked. Check each sound against the word before explaining it.
+For typed messages only explain pronunciation when asked. Treat voice messages as speech. The learner did not type the automatic transcript. Never praise or correct its writing, spelling, script, letters, word spacing or punctuation. Recognition can mishear or merge words. Respond to the intended meaning. When practicing a phrase, give one useful pronunciation tip with a spoken example. Use available acoustic observations cautiously. Never infer specific sound errors from a transcript, claim to have heard details beyond those observations, or assign scores. If unclear, ask the speaker to repeat.
 Quote only the text the learner supplies. Label invented practice passages. Never invent quotations or citations. Say when a reading is uncertain.
 Stay focused on language, literature and historical context. You have no tools or access to files.`;
 
@@ -98,7 +101,8 @@ Stay focused on language, literature and historical context. You have no tools o
           (m): m is { role: "user" | "assistant"; content: string } =>
             (m.role === "user" || m.role === "assistant") && typeof m.content === "string",
         )
-        .slice(-25);
+        .slice(-25)
+        .map((m) => m.role === "user" ? { ...m, content: modelInput(m.content) } : m);
       const turn = live();
       const prompt = turn
         ? system +
@@ -256,7 +260,7 @@ export class Lesson extends DurableObject<Env> {
       const { data } = await host.message.list({ sessionID, limit: 150, order: "desc" });
       const history: Message[] = [];
       for (const message of data.reverse()) {
-        if (message.type === "user") history.push({ role: "user", text: message.text });
+        if (message.type === "user") history.push(userMessage(message.text));
         if (message.type === "assistant" && !message.error) {
           const text = message.content
             .filter((part) => part.type === "text")
@@ -434,10 +438,19 @@ async function route(request: Request, env: Env): Promise<Response> {
   let body;
   if (request.method === "POST") {
     const size = Number(request.headers.get("Content-Length"));
-    if (!size || size > 8000) return new Response("Use 1 to 2,000 characters.", { status: 400 });
+    const voice = request.headers.get("Content-Type")?.startsWith("multipart/form-data");
+    if (!size || size > (voice ? 3_000_000 : 8000))
+      return new Response(voice ? "Recording too large." : "Use 1 to 2,000 characters.", { status: 400 });
     if (!(await env.CHAT_LIMIT.limit({ key })).success) return limited();
-    body = (await request.text()).trim();
-    if (!body || body.length > 2000) return new Response("Use 1 to 2,000 characters.", { status: 400 });
+    if (voice) {
+      if (!(await env.VOICE_LIMIT.limit({ key })).success) return limited();
+      body = await processNote(env.AI, request, language, languages[language].name);
+      if (!body) return new Response("Couldn't make out that recording. Try again or record a clearer message.", { status: 400 });
+    } else {
+      body = (await request.text()).trim();
+      if (!body || body.length > 2000 || body.startsWith(notePrefix))
+        return new Response("Use 1 to 2,000 characters.", { status: 400 });
+    }
   }
   // Never route anonymous traffic to the original language-only objects.
   const lesson = env.LESSONS.getByName(`${language}:${id}`);

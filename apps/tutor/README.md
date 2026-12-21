@@ -157,11 +157,24 @@ Cloud and Device use the same neural models. The options do not represent measur
 
 ## Voice practice
 
-**Microphone** starts a recording in the composer. It stays on the device while you speak.
-Choose English, Farsi (Farsi lessons) or experimental Latin (Latin lessons). Press **Send**
-to transcribe the clip using [Whisper Large V3 Turbo on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/)
-and send the result with your draft. Cancel or press Escape to discard the recording.
-At 90 seconds recording stops and waits for you to send or cancel.
+**Microphone** records a voice message in the composer. Choose **Auto** (default) or
+override it with English, Farsi in Persian lessons, or experimental Latin in Latin lessons.
+Cancel or press Escape to discard. At 90 seconds recording stops and waits for Send or Cancel.
+Any typed draft goes with the clip as a caption.
+
+**Send** uploads the recording to Cloudflare. [Whisper](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/)
+transcribes it. Auto can retry unclear language matches with the lesson language.
+[Clef Omni](https://developers.cloudflare.com/changelog/post/2026-10-09-clef-omni-workers-ai/)
+listens for broad cues like rushed speech, unclear endings and pauses. The tutor receives
+the transcript, caption and any high-confidence observations. Recognition is fallible,
+particularly on short clips and historical languages. Feedback is practice guidance,
+not a phoneme-by-phoneme assessment.
+
+Use the play button to pause or replay a message and tap its waveform to seek.
+Expand **Transcript** to see what Scribe understood. The lesson stores the transcript
+and observations. Scribe keeps the replay copy in this browser after a successful reply.
+Deleting the lesson here removes its local recordings. Clearing site data or browser
+storage eviction can also remove recordings. Earlier text-only transcripts have no audio.
 
 **Call Scribe** appears in the empty composer. Allow microphone access to speak hands-free.
 Calls stream microphone audio to Cloudflare until muted or disconnected. You can talk over a

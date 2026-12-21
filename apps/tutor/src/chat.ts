@@ -1,6 +1,8 @@
 import { lessonHistory } from "./history";
 import { startCall } from "./call";
-import { record } from "./recorder";
+import { noteDuration } from "./voice-note";
+import { record, type Recording } from "./recorder";
+import { forgetRecordings, saveRecording, voicePlayer } from "./voice-player";
 import { closePicker, play, renderReply, stop, selectedSpeaker } from "./playback";
 import { isLanguage, languages, lessonId, type Language, type Message } from "./languages";
 
@@ -18,6 +20,7 @@ let session = "";
 const drafts = new Map<string, string>();
 const active = new Map<Language, string>();
 const shelf = lessonHistory(select, (item) => {
+  void forgetRecordings(item.id);
   drafts.delete(item.id);
   if (active.get(item.language) === item.id) active.delete(item.language);
   if (language === item.language && session === item.id) {
@@ -132,20 +135,23 @@ theme.onclick = () => {
   }
 };
 
-function bubble({ role, text }: Message) {
+function bubble({ role, text, voice }: Message, pending?: Blob) {
   const item = document.createElement("article");
   item.className = role;
   const label = document.createElement("strong");
   label.textContent = role === "user" ? "You" : "Scribe";
   const body = document.createElement("p");
   body.dir = "auto";
-  item.append(label, body);
+  item.append(label);
+  if (voice) item.append(voicePlayer(session, voice, stop, pending));
+  if (text) item.append(body);
   if (role === "assistant") item.append(renderReply(body, language, text));
   else body.textContent = text;
   messages.append(item);
 }
 
 function show(history: Message[]) {
+  stop();
   byId("welcome").hidden = history.length > 0;
   messages.replaceChildren();
   for (const message of history) bubble(message);
@@ -156,20 +162,28 @@ function lock(active: boolean) {
   busy = active;
   byId("entries").inert = active;
   document
-    .querySelectorAll<HTMLButtonElement>("nav button, #language-toggle, #reset, main button")
+    .querySelectorAll<HTMLButtonElement>("nav button, #language-toggle, #reset, main button:not(.voice-message button)")
     .forEach((button) => (button.disabled = active));
   text.readOnly = active;
 }
 
-async function lesson(method: "GET" | "POST", body?: string) {
+async function lesson(method: "GET" | "POST", body?: string, recording?: Recording) {
   if (busy) return;
   stop();
   closeMenus();
   lock(true);
-  status.textContent = method === "POST" ? "Scribe is writing…" : "";
-  if (body) {
+  status.textContent = recording ? "Scribe is listening…" : method === "POST" ? "Scribe is writing…" : "";
+  let payload: string | FormData | undefined = body;
+  if (recording || body) {
     byId("welcome").hidden = true;
-    bubble({ role: "user", text: body });
+    if (recording) {
+      payload = new FormData();
+      payload.set("caption", body ?? "");
+      payload.set("spoken", recording.spoken);
+      payload.set("audio", recording.audio, "voice.wav");
+      const voice = { id: "", transcript: "", seconds: noteDuration(recording.audio.size) };
+      bubble({ role: "user", text: body ?? "", voice }, recording.audio);
+    } else bubble({ role: "user", text: body! });
     thread.scrollTop = thread.scrollHeight;
     text.value = "";
     fitDraft();
@@ -177,17 +191,25 @@ async function lesson(method: "GET" | "POST", body?: string) {
   }
   let failure;
   try {
-    const response = await fetch("/lesson/" + language + "?session=" + session, { method, body });
+    const response = await fetch("/lesson/" + language + "?session=" + session, { method, body: payload });
     if (response.status === 429) failure = "Message limit reached. Try again in a minute.";
     if (response.status === 400) failure = await response.text();
     if (!response.ok) throw new Error();
-    show(await response.json());
-    status.textContent = "";
+    const history: Message[] = await response.json();
+    let saved = true;
+    if (recording) {
+      const voice = history.slice().reverse().find((m) => m.role === "user")?.voice;
+      if (!voice) throw new Error();
+      saved = await saveRecording(session, voice.id, recording.audio);
+    }
+    show(history);
+    status.textContent = saved ? "" : "Recording available until you close or reload this tab.";
   } catch {
-    if (body) {
+    stop();
+    if (body || recording) {
       messages.lastElementChild?.remove();
       byId("welcome").hidden = messages.childElementCount > 0;
-      text.value = body;
+      text.value = body ?? "";
       fitDraft();
     }
     status.textContent =
@@ -195,6 +217,13 @@ async function lesson(method: "GET" | "POST", body?: string) {
       (method === "POST"
         ? "No reply received. Your message is ready to retry."
         : "Couldn’t load the lesson. Select the language to retry.");
+    if (recording) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Retry voice message";
+      retry.onclick = () => void lesson("POST", text.value.trim(), recording);
+      status.append(" ", retry);
+    }
   } finally {
     if (method === "POST") await shelf.refresh();
     lock(false);
@@ -294,10 +323,10 @@ function voiceMode(active: boolean) {
 byId("mic").onclick = () => {
   if (busy) return;
   voiceMode(true);
-  void record(language, text.value, (message, error) => {
+  void record(language, (message, error) => {
     voiceMode(false);
     fitDraft();
-    if (message) void lesson("POST", message);
+    if (message) void lesson("POST", text.value.trim(), message);
     else {
       status.textContent = error ?? "";
       byId("mic").focus();
