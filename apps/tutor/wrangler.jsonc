@@ -34,5 +34,37 @@
     { "tag": "v1", "new_sqlite_classes": ["Lesson"] },
     { "tag": "v2", "new_sqlite_classes": ["Speech"] },
     { "tag": "v3", "new_sqlite_classes": ["Call"] }
-  ]
+  ],
+  "env": {
+    // PR previews: CI deploys haffi-tutor-pr-<N> to tutor-pr-<N>.preview.haffi.dev.
+    // Routes must stay empty so a preview can never claim scribe.haffi.dev.
+    // Bindings and containers are not inherited, so they are repeated here.
+    "preview": {
+      "routes": [],
+      "workers_dev": false,
+      "ai": { "binding": "AI" },
+      "ratelimits": [
+        { "name": "CHAT_LIMIT", "namespace_id": "72601", "simple": { "limit": 12, "period": 60 } },
+        { "name": "CALL_LIMIT", "namespace_id": "72603", "simple": { "limit": 5, "period": 60 } },
+        { "name": "VOICE_LIMIT", "namespace_id": "72602", "simple": { "limit": 30, "period": 60 } }
+      ],
+      "containers": [
+        {
+          // CI replaces this with haffi-tutor-pr-<N>-speech. Without a per-PR name every
+          // preview would share one container application and the second deploy would fail.
+          "name": "haffi-tutor-pr-speech",
+          "class_name": "Speech",
+          "scheduling_policy": "durable_object",
+          "images": { "voice": { "dockerfile": "./Dockerfile" } }
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "CALLS", "class_name": "Call" },
+          { "name": "LESSONS", "class_name": "Lesson" },
+          { "name": "SPEECH", "class_name": "Speech" }
+        ]
+      }
+    }
+  }
 }

@@ -88,6 +88,8 @@ pnpm deploy:tanstack
 
 Pushes to `main` run `.github/workflows/deploy.yml` (next, tanstack, mywebsite) and `.github/workflows/deploy-agent-runner.yml` (agent-runner, when its files change).
 
+Pull requests that touch `apps/mywebsite` or `apps/tutor` get preview deploys on `*.preview.haffi.dev`, removed when the PR closes.
+
 Add these GitHub repository secrets:
 
 - `CLOUDFLARE_ACCOUNT_ID`

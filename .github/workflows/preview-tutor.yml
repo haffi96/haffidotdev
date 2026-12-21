@@ -1,0 +1,149 @@
+name: Preview tutor
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - apps/tutor/**
+      - libraries/shared/**
+      - pnpm-lock.yaml
+      - .github/workflows/preview-tutor.yml
+
+concurrency:
+  group: preview-tutor-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  PREVIEW_NAME: haffi-tutor-pr-${{ github.event.pull_request.number }}
+  PREVIEW_DOMAIN: tutor-pr-${{ github.event.pull_request.number }}.preview.haffi.dev
+  # Wrangler names images <worker>-<class>-<image key>; the container name is set below.
+  CONTAINER_NAME: haffi-tutor-pr-${{ github.event.pull_request.number }}-speech
+  IMAGE_NAME: haffi-tutor-pr-${{ github.event.pull_request.number }}-speech-voice
+
+jobs:
+  deploy:
+    name: Deploy tutor preview
+    # Secrets are not available to PRs from forks.
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The voice models come from a PyTorch export. Reuse them until their recipe changes.
+      - name: Restore voice models
+        id: voices
+        uses: actions/cache@v4
+        with:
+          path: apps/tutor/.wrangler/voices
+          key: tutor-voices-${{ hashFiles('apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
+
+      - name: Build voice models
+        if: steps.voices.outputs.cache-hit != 'true'
+        working-directory: apps/tutor
+        run: docker build --output type=local,dest=.wrangler/voices voices
+
+      - name: Build
+        working-directory: apps/tutor
+        run: |
+          pnpm build
+          node --experimental-strip-types scripts/voices.mjs
+
+      # env.preview has no routes, so scribe.haffi.dev is never touched.
+      - name: Deploy preview Worker
+        working-directory: apps/tutor
+        run: |
+          sed -i "s/\"haffi-tutor-pr-speech\"/\"$CONTAINER_NAME\"/" wrangler.jsonc
+          grep -q "\"$CONTAINER_NAME\"" wrangler.jsonc
+          pnpm wrangler deploy \
+            --env preview \
+            --name "$PREVIEW_NAME" \
+            --domain "$PREVIEW_DOMAIN" \
+            --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}"
+
+      - name: Comment preview URL
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: preview-tutor
+          message: |
+            **tutor preview:** https://${{ env.PREVIEW_DOMAIN }}
+
+            Deployed `${{ github.event.pull_request.head.sha }}`. The speech container may take a minute to start on first use.
+
+  cleanup:
+    name: Delete tutor preview
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Deleting the Worker also removes its custom domain and Durable Objects (lessons, calls).
+      - name: Delete preview Worker
+        working-directory: apps/tutor
+        run: |
+          if pnpm wrangler deployments list --name "$PREVIEW_NAME" > /dev/null 2>&1; then
+            pnpm wrangler delete --name "$PREVIEW_NAME" --force
+          else
+            echo "$PREVIEW_NAME is already gone"
+          fi
+
+      # In CI, wrangler delete leaves container applications running and billing, so remove them here.
+      - name: Delete speech container and images
+        working-directory: apps/tutor
+        run: |
+          for id in $(pnpm -s wrangler containers list --per-page 1000 --json | jq -r --arg name "$CONTAINER_NAME" '.[] | select(.name == $name) | .id'); do
+            pnpm wrangler containers delete "$id"
+          done
+          for tag in $(pnpm -s wrangler containers images list --json | jq -r --arg name "$IMAGE_NAME" '.[] | select(.name == $name) | .tags[]'); do
+            pnpm wrangler containers images delete "$IMAGE_NAME:$tag"
+          done
+
+      - name: Verify nothing is left
+        working-directory: apps/tutor
+        run: |
+          left=$(pnpm -s wrangler containers list --per-page 1000 --json | jq -r --arg name "$CONTAINER_NAME" '.[] | select(.name == $name) | .name')
+          left+=$(pnpm -s wrangler containers images list --json | jq -r --arg name "$IMAGE_NAME" '.[] | select(.name == $name) | .name')
+          if pnpm wrangler deployments list --name "$PREVIEW_NAME" > /dev/null 2>&1; then left+=" $PREVIEW_NAME"; fi
+          if [ -n "$left" ]; then echo "::error::Preview resources remain: $left"; exit 1; fi
+
+      - name: Update PR comment
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: preview-tutor
+          message: |
+            **tutor preview** for this PR has been deleted, along with its speech container and images.
