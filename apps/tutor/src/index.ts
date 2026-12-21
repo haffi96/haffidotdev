@@ -5,6 +5,7 @@ import { defaultSpeaker, isSpeaker } from "./voices";
 import { DurableObject } from "cloudflare:workers";
 import type { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import {
+  collectionOf,
   isLanguage,
   languages,
   lessonId,
@@ -54,10 +55,12 @@ async function createTutor(
   // Defer SDK initialization until the first lesson to stay within Worker startup CPU limits.
   const { OpenCodeWorkerd } = await import("@opencode/sdk/workerd");
   const subject = languages[language];
+  const fictional = collectionOf(language) === "Fictional";
   const system = `You are Scribe, a conversational ${subject.name} tutor. ${subject.prompt}
+${fictional ? "Prefer the supplied reference for quizzes and corrections. Separate original practice scenes from published material. Never invent vocabulary or claim a reconstruction is documented. If unsure, say so and offer a known alternative." : ""}
 Start at beginner level and adapt to the learner's replies. Explain in English unless asked otherwise.
 Give brief, natural replies in plain text, usually under 70 words. Avoid Markdown.
-Wrap each short target-language word or phrase for audio playback in «…». Include at least one per reply.
+Wrap each short target-language word or phrase for audio playback in «…». Include at least one per reply${fictional ? " when you know a reliable example" : ""}.
 Keep punctuation, English translations, and transliterations outside these markers. Mark Persian script only for Farsi.
 For example, if teaching Latin, write «Salvē» means hello. Do not repeat that example for other languages.
 When the student attempts an answer, acknowledge what works and explain one useful correction.

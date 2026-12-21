@@ -16,8 +16,8 @@ import { wordStarts, alignWords } from "../src/word-timing.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
-import { languages } from "../src/languages.ts";
-import { synthesize } from "../src/synthesis.ts";
+import { collectionOf, hasNeuralVoice, isLanguage, languages } from "../src/languages.ts";
+import { speechInput, synthesize } from "../src/synthesis.ts";
 import { latinTokens, speechSegments, frameStarts, renderPhrase } from "../src/neural.ts";
 
 test("Latin macrons preserve the vowel and ligatures expand", () => {
@@ -48,6 +48,37 @@ for (const [language, { greeting, passage }] of Object.entries(languages)) {
     assert.ok(slow.length > regular.length);
   });
 }
+
+test("fictional lessons have distinct keys and use only Basic playback", () => {
+  for (const language of ["dothraki", "quenya", "klingon"]) {
+    assert.ok(isLanguage(language));
+    assert.equal(collectionOf(language), "Fictional");
+    assert.equal(hasNeuralVoice(language), false);
+    assert.ok(languages[language].scenario);
+  }
+  for (const language of ["latin", "farsi", "norse"]) {
+    assert.equal(collectionOf(language), "Natural");
+    assert.equal(hasNeuralVoice(language), true);
+  }
+  assert.equal(isLanguage("elvish"), false);
+  assert.equal(isLanguage("toString"), false);
+});
+
+test("Klingon preserves q/Q, apostrophes and multiletter consonants in eSpeak", () => {
+  const input = (text) => speechInput("klingon", text);
+  assert.equal(input("qQ"), "\uf8df\uf8e0");
+  assert.equal(input("tlhIngan"), "\uf8e4\uf8d7\uf8dc\uf8d0\uf8db");
+  assert.equal(input("yI’el"), input("yI'el"));
+  assert.notEqual(input("yI'el"), input("yIel"));
+});
+
+test("Dothraki stress counts digraphs as single consonants", () => {
+  const input = (text) => speechInput("dothraki", text);
+  assert.equal(input("arakh"), "[[ar'ax]]");
+  assert.equal(input("Dothraki"), "[[d'oTRaki]]");
+  assert.equal(input("zhavvorsa"), "[[Zavv'oRsa]]");
+  assert.equal(input("M’ath"), input("M'ath"));
+});
 
 test("Old Norse keeps the double l and long é in the phoneme input", async () => {
   const capture = async ({ arguments: args }) => {

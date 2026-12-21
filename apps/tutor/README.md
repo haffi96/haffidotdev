@@ -1,7 +1,11 @@
 # Scribe
 
-A conversational language tutor at [scribe.haffi.dev](https://scribe.haffi.dev). Choose Old Norse,
-Farsi or Latin. The conversation, reading and quiz buttons fill in an editable first message.
+A conversational language tutor at [scribe.haffi.dev](https://scribe.haffi.dev). Choose **Natural**
+for Old Norse, Farsi or Latin and **Fictional** for Dothraki, Elvish (Quenya) or Klingon.
+Switching collections on desktop returns to the last language you used in each one.
+Farsi starts with modern Iranian Persian and switches to Classical Persian for historical texts.
+
+The conversation, reading and quiz buttons fill in an editable first message.
 Enter sends a message, Shift+Enter inserts a line break. **New lesson** opens a language chooser.
 A new lesson appears in history when you send a message or speak to Scribe on a call.
 Use the sidebar button beside Scribe to show or hide history. Search by first message or
@@ -96,7 +100,20 @@ The reading prompts use the opening of [Njáls saga](https://langeslag.uni-goett
 a line from [Saʿdi’s Golestān](https://ganjoor.net/saadi/golestan/gbab1/sh10) and the opening
 of [Caesar’s Gallic War](https://m.thelatinlibrary.com/caesar/gall1.shtml). The Persian greeting
 example follows [Chai and Conversation](https://www.chaiandconversation.com/speak-persian/how-greet-people-different-times-day-say-goodbye-and-introduce-yourself).
-Explanations and corrections are generated and can contain errors.
+Fictional lessons use short beginner references in the tutor prompt. New scenes are practice
+exercises. Explanations and corrections are generated and can contain errors.
+
+- Dothraki greetings and farewells follow [David J. Peterson’s examples](https://dothraki.com/2011/10/hajas-zhey-khal/).
+  Vocabulary and stress rules follow [Dothraki 101](https://dothraki.com/dl/dothraki101.pdf).
+- Elvish teaches Quenya, keeping Tolkien’s documented forms separate from Neo-Quenya.
+  The greeting and practice vocabulary draw on Paul Strack’s [Eldamo lexicon](https://eldamo.org/)
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and
+  [introductory grammar](https://eldamo.org/intro-quenya/eldamo-intro-quenya-01.html).
+- Klingon follows the Klingon Language Institute’s [phrases](https://www.kli.org/about-klingon/klingon-phrases/)
+  and [spelling and grammar notes](https://www.kli.org/duolingo/express-an-action/).
+  Capitalization and apostrophes matter.
+
+Review rights before publishing, especially the [Tolkien Estate’s guidance on invented languages](https://www.tolkienestate.com/frequently-asked-questions-and-links/).
 
 ## Scribe voice
 
@@ -127,7 +144,13 @@ Tap **Listen** on a greeting or a marked phrase in a new reply. In the composer,
 reads the selected text or the entire draft (up to 300 characters) without sending a chat message.
 Use **Normal** to switch to **Slow**, and tap the playing control again to stop.
 
-Greetings are small precomputed clips. For other phrases, choose an engine below the draft.
+Greetings are small precomputed clips. Fictional lessons use approximate **Basic** voices
+locally for examples and in the speech container during calls. Quenya uses eSpeak NG’s
+`qya` voice. Klingon maps romanized letters to the `piqd` voice’s private-use characters
+to preserve case. Dothraki maps spelling and stress to phonemes for the Spanish voice.
+Use English for microphone input in these lessons.
+
+For natural languages, choose an engine below the draft.
 Cloud and Device use the same neural models. The options do not represent measured accuracy scores.
 
 - **Cloud** (default) sends the phrase, language and speed to the Worker's
@@ -163,8 +186,9 @@ Cloud and Device use the same neural models. The options do not represent measur
 
 ## Voice practice
 
-**Microphone** records a voice message in the composer. Choose **Auto** (default) or
-override it with English, Farsi in Persian lessons, or experimental Latin in Latin lessons.
+**Microphone** records a voice message in the composer. Natural languages default to **Auto**.
+You can choose English, Farsi in Persian lessons, or experimental Latin in Latin lessons.
+Fictional lessons use English transcription only.
 Cancel or press Escape to discard. At 90 seconds recording stops and waits for Send or Cancel.
 Any typed draft goes with the clip as a caption.
 

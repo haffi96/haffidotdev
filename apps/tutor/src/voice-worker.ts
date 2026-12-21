@@ -1,5 +1,5 @@
 import * as ort from "onnxruntime-web/wasm";
-import type { Language } from "./languages";
+import type { NeuralLanguage } from "./languages";
 import { loadVoice, phonemes, renderPhrase } from "./neural";
 import { speechInput, type Engine } from "./synthesis";
 
@@ -13,7 +13,7 @@ async function file(name: string) {
   return response;
 }
 
-async function prepare(language: Language) {
+async function prepare(language: NeuralLanguage) {
   const { parts, vocabulary } = await (await file(language + ".json")).json();
   const buffers = await Promise.all(parts.map(async (part: string) => (await file(part)).arrayBuffer()));
   const model = new Uint8Array(buffers.reduce((n, chunk) => n + chunk.byteLength, 0));
@@ -39,7 +39,7 @@ async function prepare(language: Language) {
 let ready: ReturnType<typeof prepare> | undefined;
 worker.onmessage = async ({
   data,
-}: MessageEvent<{ language: Language; phrase: string; slow: boolean }>) => {
+}: MessageEvent<{ language: NeuralLanguage; phrase: string; slow: boolean }>) => {
   try {
     ready ??= prepare(data.language);
     const voice = await ready;

@@ -1,7 +1,7 @@
 import { stopRecordingPlayback } from "./voice-player";
 import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
 import { wordStarts } from "./word-timing";
-import { type Language, languages } from "./languages";
+import { hasNeuralVoice, type Language, type NeuralLanguage, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
 const status = document.getElementById("status")!;
@@ -109,7 +109,7 @@ async function decode(ctx: AudioContext, response: Response): Promise<Recording>
   return { clip };
 }
 
-async function naturalVoice(ctx: AudioContext, language: Language, phrase: string, slow: boolean) {
+async function naturalVoice(ctx: AudioContext, language: NeuralLanguage, phrase: string, slow: boolean) {
   if (phrase === languages[language].greeting) {
     const response = await fetch(`/speech/${language}-neural${slow ? "-slow" : ""}.wav`);
     if (!response.ok) throw new Error("Missing neural greeting");
@@ -335,7 +335,8 @@ async function pronunciation(
   phrase: string,
   signal: AbortSignal,
 ) {
-  if (mode.value !== "basic") {
+  const neural = hasNeuralVoice(language) && mode.value !== "basic";
+  if (neural) {
     try {
       return { ...(await naturalVoice(ctx, language, phrase, slow)), fallback: false };
     } catch {
@@ -346,7 +347,7 @@ async function pronunciation(
   return {
     clip: await ctx.decodeAudioData(await audio(language, phrase, slow)),
     starts: undefined,
-    fallback: mode.value !== "basic",
+    fallback: neural,
   };
 }
 
@@ -579,7 +580,7 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
       const button = document.createElement("button");
       button.type = "button";
       button.className = "example listen";
-      button.lang = { norse: "non", farsi: "fa", latin: "la" }[language];
+      button.lang = languages[language].tag;
       button.dir = "auto";
       button.setAttribute("aria-label", "Hear " + part.phrase);
       if (part.phrase.includes("\n")) button.classList.add("passage");
