@@ -1,3 +1,11 @@
+// Flux detects turn boundaries from 16 kHz mono PCM16, even when the
+// browser stops sending mic frames. Allow two extra 100 ms capture frames.
+export const endOfTurnMs = 1800;
+export function callSilence(reason: "mute" | "keepalive") {
+  const ms = reason === "mute" ? endOfTurnMs + 200 : 80;
+  return new ArrayBuffer(ms * 16 * Int16Array.BYTES_PER_ELEMENT);
+}
+
 export type CallCaption = { phrase: string; example: boolean; reading?: string; fallback?: boolean };
 
 // Voice Agents synthesizes sentences concurrently but drains binary frames in

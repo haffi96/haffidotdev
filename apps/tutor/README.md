@@ -218,8 +218,10 @@ Deleting the lesson here removes its local recordings. Clearing site data or bro
 storage eviction can also remove recordings. Earlier text-only transcripts have no audio.
 
 **Call Scribe** appears in the empty composer. Allow microphone access to speak hands-free.
-Calls stream microphone audio to Cloudflare until muted or disconnected. You can talk over a
-reply to interrupt, mute the microphone or end the call. Calls end after five minutes.
+Calls stream microphone audio to Cloudflare until muted or disconnected. Tap **Mute**
+as soon as you finish speaking. Scribe answers what you already said and keeps playing
+while muted. Tap **Unmute** to speak again or talk over a reply to interrupt it.
+Calls end after five minutes.
 Each turn focuses on a single short example. Captions follow the current audio clip.
 Use **CC** to hide them. When Scribe finishes, the example stays on screen and
 **Replay** plays the same audio again locally. Select **Slow** in chat before calling

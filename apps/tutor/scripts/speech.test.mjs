@@ -14,7 +14,7 @@ import {
   narrationChunks,
 } from "../src/voices.ts";
 import { wordStarts, alignWords } from "../src/word-timing.ts";
-import { packClip, pauseMs, unpackClip } from "../src/call-clip.ts";
+import { callSilence, endOfTurnMs, packClip, pauseMs, unpackClip } from "../src/call-clip.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
@@ -130,6 +130,15 @@ test("rejects empty and oversized phrases before invoking the engine", async () 
   for (const phrase of ["", "...", "a".repeat(301)]) {
     await assert.rejects(synthesize(assert.fail, "latin", phrase, false), /short phrase/);
   }
+});
+
+test("muting supplies a full Flux turn boundary without any microphone samples", () => {
+  const silence = new Int16Array(callSilence("mute"));
+  assert.ok(silence.length / 16 > endOfTurnMs);
+  assert.ok(silence.every((sample) => sample === 0));
+  const keepalive = new Int16Array(callSilence("keepalive"));
+  assert.equal(keepalive.length / 16, 80);
+  assert.ok(keepalive.every((sample) => sample === 0));
 });
 
 test("call captions travel with their own audio and preserve silent readings", () => {

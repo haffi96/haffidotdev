@@ -4,7 +4,7 @@ import type { Env } from "./index";
 import { defaultVoices, isExampleVoice } from "./example-voices";
 import { isLanguage, languages } from "./languages";
 import { spokenText } from "./call-audio";
-import { packClip, type CallCaption } from "./call-clip";
+import { endOfTurnMs, packClip, type CallCaption } from "./call-clip";
 import { defaultSpeaker, isSpeaker, callPhrases, type Speaker } from "./voices";
 
 export function englishVoice(ai: Ai, speaker: Speaker) {
@@ -33,7 +33,7 @@ export class Call extends VoiceAgent<Env> {
   override createTranscriber() {
     return new WorkersAIFluxSTT(this.env.AI, {
       eotThreshold: 0.78,
-      eotTimeoutMs: 1800,
+      eotTimeoutMs: endOfTurnMs,
       keyterms: [languages[this.language].name],
     });
   }

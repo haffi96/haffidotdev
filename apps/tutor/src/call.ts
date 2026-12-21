@@ -1,6 +1,6 @@
 import { exampleVoices, type ExampleVoice } from "./example-voices";
 import { callPlayer, CallTransport } from "./call-player";
-import type { CallCaption } from "./call-clip";
+import { callSilence, type CallCaption } from "./call-clip";
 import { VoiceClient } from "agents/voice/client";
 import { speakers, type Speaker } from "./voices";
 import { languages, type Language } from "./languages";
@@ -45,7 +45,7 @@ export function startCall(
   const started = Date.now();
   const clock = window.setInterval(() => {
     // Flux drops idle sockets. Send only synthetic silence while muted.
-    if (client.isMuted && transport.connected) transport.sendBinary(new ArrayBuffer(2560));
+    if (client.isMuted && transport.connected) transport.sendBinary(callSilence("keepalive"));
     const left = Math.max(0, 300 - Math.floor((Date.now() - started) / 1000));
     byId("remaining").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
     if (!left) finish("Five minutes are up. Start another call to continue.");
@@ -152,7 +152,12 @@ export function startCall(
       client.sendJSON({ type: "interrupt" });
     }
   });
-  client.addEventListener("mutechange", update);
+  client.addEventListener("mutechange", (muted) => {
+    // End the pending utterance without waiting for idle keepalives or
+    // interrupting an answer that is already playing.
+    if (muted && transport.connected) transport.sendBinary(callSilence("mute"));
+    update();
+  });
   client.addEventListener("transcriptchange", (messages) => {
     const last = messages.at(-1);
     if (last?.role === "user") {
