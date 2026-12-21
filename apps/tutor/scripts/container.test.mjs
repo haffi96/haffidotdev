@@ -4,7 +4,7 @@ import { hasScribeVoice, languages } from "../src/languages.ts";
 
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
 const live = process.env.TUTOR_LIVE === "1";
-const origin = live ? "https://scribe.haffi.dev" : "http://localhost:8787";
+const origin = live ? "https://lingua.haffi.dev" : "http://localhost:8787";
 const headers = {
   Origin: origin,
   "Content-Type": "application/json",
@@ -18,13 +18,13 @@ function request(input, overrides) {
   });
 }
 
-test("Scribe opens without sign-in and assigns separate anonymous cookies", async () => {
+test("Lingua opens without sign-in and assigns separate anonymous cookies", async () => {
   async function open() {
     const response = await fetch(origin);
     assert.equal(response.status, 200);
     assert.equal(response.headers.has("WWW-Authenticate"), false);
     const cookie = response.headers.get("Set-Cookie");
-    assert.match(cookie, /^__Host-scribe=[a-f0-9-]+;/);
+    assert.match(cookie, /^__Host-lingua=[a-f0-9-]+;/);
     assert.match(cookie, /Secure; HttpOnly; SameSite=Lax/);
     await response.body.cancel();
     return cookie.split(";")[0];
@@ -36,6 +36,19 @@ test("Scribe opens without sign-in and assigns separate anonymous cookies", asyn
   await reload.body.cancel();
   const missing = await fetch(origin + "/lesson/latin", { method: "POST", headers, body: "Hello" });
   assert.equal(missing.status, 400);
+});
+
+test("Lingua serves the Quill icons and wordmark", async () => {
+  const page = await (await fetch(origin)).text();
+  assert.match(page, /<title>Lingua · /);
+  assert.match(page, /class="brand">Lingua</);
+  for (const asset of ["icon.svg", "lingua.svg", "apple-touch-icon.png"]) {
+    const response = await fetch(origin + "/" + asset);
+    assert.equal(response.status, 200);
+    const expected = asset.endsWith("png") ? "image/png" : "image/svg+xml";
+    assert.ok(response.headers.get("Content-Type")?.startsWith(expected));
+    await response.body.cancel();
+  }
 });
 
 test("speech requests require same origin and a bounded phrase", async () => {

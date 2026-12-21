@@ -11,8 +11,8 @@ function signIn(retry = false) {
   return new Response(
     `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Voice settings · Scribe</title><link rel="stylesheet" href="${root}/style.css"></head>
-<body><header><div><a href="/">Scribe</a><span>Private settings</span></div></header>
+<link rel="icon" href="/icon.svg"><title>Voice settings · Lingua</title><link rel="stylesheet" href="${root}/style.css"></head>
+<body><header><div><a href="/">Lingua</a><span>Private settings</span></div></header>
 <main class="sign-in"><h1>Voice playground</h1>
 <p>Enter the owner passcode to compare voices and generate audio.</p>
 <form action="${root}/login" method="post">

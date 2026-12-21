@@ -150,7 +150,7 @@ function bubble({ role, text, voice }: Message, pending?: Blob) {
   item.className = role;
   const label = document.createElement("span");
   label.className = "sr-only";
-  label.textContent = role === "user" ? "You" : "Scribe";
+  label.textContent = role === "user" ? "You" : "Lingua";
   const body = document.createElement("p");
   body.dir = "auto";
   item.append(label);
@@ -220,9 +220,9 @@ async function requestLesson(
   retry: boolean,
 ) {
   status.textContent = recording
-    ? "Scribe is listening…"
+    ? "Lingua is listening…"
     : method === "POST"
-      ? "Scribe is writing…"
+      ? "Lingua is writing…"
       : "";
   let payload: string | FormData | undefined = body;
   if (recording || body) {
@@ -249,7 +249,7 @@ async function requestLesson(
     if (!history) {
       const response = await fetch(url, { method, body: payload });
       if (response.status === 429) failure = "Message limit reached. Try again in a minute.";
-      if (response.status === 409) failure = "Scribe is still working on a reply. Try again shortly.";
+      if (response.status === 409) failure = "Lingua is still working on a reply. Try again shortly.";
       if (response.status === 400) failure = await response.text();
       if (!response.ok) throw new Error();
       const result: Message[] = await response.json();
@@ -349,7 +349,7 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
   text.spellcheck = collection === "Natural";
   byId("intro").textContent = subject.introduction;
   byId("reading").textContent = subject.reading;
-  text.placeholder = "Message Scribe…";
+  text.placeholder = "Message Lingua…";
   text.value = drafts.get(session) ?? "";
   fitDraft();
   byId("letters").replaceChildren(

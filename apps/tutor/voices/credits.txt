@@ -1,7 +1,7 @@
-Scribe pronunciation
+Lingua pronunciation
 
 Cloud sends the phrase, language and speed to a private Cloudflare container.
-Device runs Scribe Neural in your browser. Basic runs eSpeak NG locally.
+Device runs Lingua Neural in your browser. Basic runs eSpeak NG locally.
 The default greeting clips use the same models as the interactive examples.
 
 Piper — Paola (Italian)
@@ -35,7 +35,7 @@ https://eldamo.org/ (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/)
 
 Basic voices and phoneme generation — eSpeak NG
 https://github.com/ianmarmour/espeak-ng.js
-https://scribe.haffi.dev/speech/LICENSE.txt
+https://lingua.haffi.dev/speech/LICENSE.txt
 
 ONNX Runtime Web — Microsoft
 https://github.com/microsoft/onnxruntime

@@ -174,9 +174,9 @@ export function startCall(
   });
   client.addEventListener("error", (error) => {
     if (!error || signal.aborted) return;
-    if (error.includes("Microphone")) finish("Allow microphone access to call Scribe.");
+    if (error.includes("Microphone")) finish("Allow microphone access to call Lingua.");
     else if (!ready || error.includes("connection"))
-      finish("Couldn’t connect to Scribe. Try again in a minute.");
+      finish("Couldn’t connect to Lingua. Try again in a minute.");
     else show({ phrase: "Couldn’t hear a reply. Try again.", example: false });
   });
   client.connect();

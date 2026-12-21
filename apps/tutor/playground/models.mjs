@@ -5,7 +5,7 @@ export const styles = Object.keys(kokoroStyles);
 const files = ["model.onnx", "tokenizer.json", ...styles.map((v) => v + ".bin")];
 export function localModels(existsSync = () => true) {
   return [
-    { id: "basic", name: "eSpeak NG", voices: ["Scribe Basic"] },
+    { id: "basic", name: "eSpeak NG", voices: ["Lingua Basic"] },
     {
       id: "kokoro",
       name: "Kokoro 82M",
@@ -20,7 +20,7 @@ export function localModels(existsSync = () => true) {
     },
     ...["norse", "farsi", "latin"].map((language, i) => ({
       id: language,
-      name: "Scribe Neural",
+      name: "Lingua Neural",
       language,
       voices: [["Búi", "Ganji", "Vox Classica"][i]],
       installed: [".onnx", ".json"].every((ext) => existsSync(".wrangler/voices/" + language + ext)),

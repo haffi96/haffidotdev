@@ -114,7 +114,7 @@ export function collectionOf(language: Language) {
   return Object.hasOwn(fictional, language) ? "Fictional" : "Natural";
 }
 
-// Language-specific Scribe Neural models also available for Device playback.
+// Language-specific Lingua Neural models also available for Device playback.
 const scribeVoices = ["norse", "farsi", "latin"] as const satisfies readonly Language[];
 export type ScribeLanguage = (typeof scribeVoices)[number];
 export function hasScribeVoice(language: Language): language is ScribeLanguage {

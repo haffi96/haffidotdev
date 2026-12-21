@@ -94,7 +94,7 @@ test("only allowed voices and models reach the container, with no browser creden
         cookie,
         body: JSON.stringify({
           language: "dothraki",
-          voice: "Scribe Basic",
+          voice: "Lingua Basic",
           text: "Hajas!",
           id,
         }),

@@ -43,7 +43,7 @@ export function exampleVoices(language: Language) {
   add("paola", "Paola", "Piper");
   for (const [id, name] of Object.entries(kokoroStyles)) add(id, name, "Kokoro 82M");
   const scribe = scribeNames[language];
-  if (scribe) add("scribe", scribe, "Scribe Neural");
+  if (scribe) add("scribe", scribe, "Lingua Neural");
   return choices;
 }
 

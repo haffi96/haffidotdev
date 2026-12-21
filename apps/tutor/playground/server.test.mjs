@@ -8,7 +8,7 @@ const keys = {
   OPENCODE_API_KEY: "example-private-opencode",
   ELEVENLABS_API_KEY: "example-private-eleven",
 };
-const sample = { id: "basic", language: "klingon", voice: "Scribe Basic", text: "nuqneH" };
+const sample = { id: "basic", language: "klingon", voice: "Lingua Basic", text: "nuqneH" };
 
 test("playground serves local audio and rejects other origins and unsupported models", async (t) => {
   const server = await playground({});

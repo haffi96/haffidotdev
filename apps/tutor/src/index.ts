@@ -62,7 +62,7 @@ async function createTutor(
   const { OpenCodeWorkerd } = await import("@opencode/sdk/workerd");
   const subject = languages[language];
   const fictional = collectionOf(language) === "Fictional";
-  const system = `You are Scribe, a conversational ${subject.name} tutor. ${subject.prompt}
+  const system = `You are Lingua, a conversational ${subject.name} tutor. ${subject.prompt}
 ${fictional ? "Prefer the supplied reference for quizzes and corrections. Separate original practice scenes from published material. Never invent vocabulary or claim a reconstruction is documented. If unsure, say so and offer a known alternative." : ""}
 Start at beginner level and adapt to the learner's replies. Explain in English unless asked otherwise.
 Quote only the text the learner supplies. Label invented practice passages. Never invent quotations or citations. Say when a reading is uncertain.
@@ -303,7 +303,7 @@ export class Lesson extends DurableObject<Env> {
   }
 }
 
-const cookieName = "__Host-scribe";
+const cookieName = "__Host-lingua";
 function browserId(request: Request) {
   const id = request.headers
     .get("Cookie")
@@ -335,7 +335,10 @@ async function route(request: Request, env: Env): Promise<Response> {
         ? page.replace("<!--voice-settings-->", '<div><a href="/settings/voices">Voice playground ↗</a></div>')
         : page, { headers });
     }
-    if (url.pathname.startsWith("/speech/") || ["/style.css", "/chat.js"].includes(url.pathname))
+    if (
+      url.pathname.startsWith("/speech/") ||
+      ["/style.css", "/chat.js", "/icon.svg", "/lingua.svg", "/apple-touch-icon.png"].includes(url.pathname)
+    )
       return env.ASSETS.fetch(request);
   }
   if (request.method !== "GET" && request.headers.get("Origin") !== url.origin)
@@ -462,7 +465,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   const id = browserId(request);
   if (!id) {
     if (request.method === "GET") return Response.json([]);
-    return new Response("Enable cookies and reload Scribe.", { status: 400 });
+    return new Response("Enable cookies and reload Lingua.", { status: 400 });
   }
   let body;
   if (request.method === "POST") {
@@ -503,7 +506,7 @@ export default {
     );
     result.headers.set(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self' wss://scribe.haffi.dev; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self' wss://lingua.haffi.dev; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
     );
     result.headers.set("X-Content-Type-Options", "nosniff");
     return result;

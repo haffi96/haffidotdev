@@ -71,7 +71,7 @@ function createRow(model: Model) {
   const pick = row.querySelector("button")!;
   const info = row.querySelector(".clip small")!;
   const hint = row.querySelector("span")!;
-  const provider = base && model.provider === "Local" ? "Scribe" : model.provider;
+  const provider = base && model.provider === "Local" ? "Lingua" : model.provider;
   const label = model.name + " · " + provider;
   row.querySelector("b")!.textContent = model.name;
   row.querySelector("small")!.textContent = provider;

@@ -311,7 +311,7 @@ speakerPicker.onclick = (event) => {
   if (isSpeaker(sample)) {
     void playClips(
       button,
-      [{ phrase: "Hello, I'm Scribe. Let's learn a few words together.", example: false }],
+      [{ phrase: "Hello, I'm Lingua. Let's learn a few words together.", example: false }],
       sample,
     );
     return;
@@ -667,7 +667,7 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
   read.type = "button";
   read.className = "listen read-aloud";
   read.textContent = "Read aloud";
-  read.title = "Read the reply with Scribe’s cloud voice";
+  read.title = "Read the reply with Lingua’s cloud voice";
   read.onclick = () => void playClips(read, clips(), speaker, language);
 
   function guide(text: string) {

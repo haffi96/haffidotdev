@@ -84,7 +84,7 @@ const closeIcon = icon('<path d="m6 6 12 12M6 18 18 6"/>');
 const tick = icon('<path d="m4 12 5 5L20 6"/>');
 const choices = [
   ["cloud", "Cloud", "Choose a voice for the language you’re learning. Cloudflare generates the audio.", '<path d="M6 19a5 5 0 1 1 .7-10A6.5 6.5 0 0 1 19 10a4.5 4.5 0 0 1-1 9Z"/>'],
-  ["device", "Device", "Scribe Neural on your device. Downloads up to 75 MB.", '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>'],
+  ["device", "Device", "Lingua Neural on your device. Downloads up to 75 MB.", '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>'],
   ["basic", "Basic", "Fast local speech with simpler pronunciation rules.", '<path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>'],
 ] as const;
 
@@ -175,14 +175,17 @@ export const page = `<!doctype html>
 <html lang="en" data-language="norse">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Scribe · ${haffiDomain}</title>
-<link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script type="module" blocking="render" src="/chat.js"></script>
+<title>Lingua · ${haffiDomain}</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" blocking="render" src="/chat.js"></script>
 </head>
 <body>
 <header>
   <div class="flex items-center gap-2">
     <button id="toggle-history" aria-label="Show history" title="Show history" aria-expanded="false" aria-controls="history">${icon('<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/>')}</button>
-    <div class="brand flex items-center gap-2">${icon(book)} Scribe</div>
+    <span class="brand">Lingua</span>
   </div>
   <div id="languages">
     <div id="collections" role="group" aria-label="Language collection">
@@ -243,7 +246,7 @@ ${historyPanel}
           <textarea dir="auto" aria-label="Message your tutor" id="text" rows="1" maxlength="2000" required></textarea>
           <button type="button" class="listen" id="preview" title="Hear your text or selection" aria-label="Hear your text or selection"></button>
           <button type="button" id="mic" aria-label="Record a message" title="Record a message">${icon('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>')}</button>
-          <button type="button" id="call" class="flex items-center gap-2" aria-label="Call Scribe" title="Start a live voice lesson">${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}<span>Call<span> Scribe</span></span></button>
+          <button type="button" id="call" class="flex items-center gap-2" aria-label="Call Lingua" title="Start a live voice lesson">${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}<span>Call<span> Lingua</span></span></button>
           <button id="send" aria-label="Send message">${icon('<path d="M12 20V4M5 11l7-7 7 7"/>')}</button>
         </div>
         <div id="letters" role="group" aria-label="Special characters"></div>
@@ -270,9 +273,9 @@ ${historyPanel}
 </main>
 </div>
 ${dialogs}
-<section id="conversation" hidden aria-label="Call Scribe">
+<section id="conversation" hidden aria-label="Call Lingua">
   <div class="call-title">
-    <span>Scribe <i>·</i> <span id="subject"></span></span>
+    <span>Lingua <i>·</i> <span id="subject"></span></span>
     <time id="remaining" aria-label="Time remaining">5:00</time>
     <button id="call-cc" aria-label="Captions" title="Toggle captions" aria-pressed="true" aria-controls="captions">${icon('<rect x="1" y="4" width="22" height="16" rx="4"/><path d="M10 10a2.5 2.5 0 1 0 0 4m9-4a2.5 2.5 0 1 0 0 4"/>')}</button>
   </div>

@@ -85,6 +85,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   });
   const app = await playground({ ...process.env, ...parseEnv(local) });
   app.listen(Number(process.env.PLAYGROUND_PORT ?? 8791), "127.0.0.1", () => {
-    console.log("Scribe voice playground • http://127.0.0.1:" + app.address().port);
+    console.log("Lingua voice playground • http://127.0.0.1:" + app.address().port);
   });
 }

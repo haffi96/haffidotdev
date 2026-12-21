@@ -6,7 +6,7 @@
   "scripts": {
     "playground": "node --experimental-strip-types playground/server.mjs",
     "playground:voices": "node playground/download.mjs",
-    "build": "tailwindcss -i src/style.css -o dist/style.css --minify && esbuild src/chat.ts --bundle --minify --outfile=dist/chat.js && esbuild playground/client.ts --bundle --minify --outfile=dist/voice-lab/client.js && node playground/build.mjs && node --experimental-strip-types scripts/speech.mjs && esbuild src/voice-worker.ts --bundle --format=esm --minify --outfile=dist/speech/voice-worker.js",
+    "build": "node scripts/assets.mjs && tailwindcss -i src/style.css -o dist/style.css --minify && esbuild src/chat.ts --bundle --minify --outfile=dist/chat.js && esbuild playground/client.ts --bundle --minify --outfile=dist/voice-lab/client.js && node playground/build.mjs && node --experimental-strip-types scripts/speech.mjs && esbuild src/voice-worker.ts --bundle --format=esm --minify --outfile=dist/speech/voice-worker.js",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && node --experimental-strip-types --test scripts/speech.test.mjs playground/*.test.mjs",
     "test:container": "node --experimental-strip-types --test scripts/container.test.mjs",
     "deploy": "pnpm build && pnpm voices && wrangler deploy",

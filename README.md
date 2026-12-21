@@ -8,7 +8,7 @@ Monorepo for AI-built apps deployed to Cloudflare Workers under `haffi.dev`.
 apps/
   mywebsite/     Personal website at haffi.dev
   agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
-  tutor/         Language tutor at scribe.haffi.dev
+  tutor/         Language tutor at lingua.haffi.dev
   job-agent/     Job application agent at jobs.haffi.dev
   next/          Next.js starter at next.haffi.dev
   tanstack/      TanStack Start starter at tanstack.haffi.dev

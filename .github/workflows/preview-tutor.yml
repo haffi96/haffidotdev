@@ -66,7 +66,7 @@ jobs:
           pnpm build
           node --experimental-strip-types scripts/voices.mjs
 
-      # env.preview has no routes, so scribe.haffi.dev is never touched.
+      # env.preview has no routes, so lingua.haffi.dev is never touched.
       - name: Deploy preview Worker
         working-directory: apps/tutor
         run: |

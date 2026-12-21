@@ -1,14 +1,14 @@
-# Scribe
+# Lingua
 
-A conversational language tutor at [scribe.haffi.dev](https://scribe.haffi.dev). Choose **Natural**
+A conversational language tutor at [lingua.haffi.dev](https://lingua.haffi.dev). Choose **Natural**
 for Old Norse, Farsi or Latin and **Fictional** for Dothraki, Elvish (Quenya) or Klingon.
 Switching collections on desktop returns to the last language you used in each one.
 Farsi starts with modern Iranian Persian and switches to Classical Persian for historical texts.
 
 The conversation, reading and quiz buttons fill in an editable first message.
 Enter sends a message, Shift+Enter inserts a line break. **New lesson** opens a language chooser.
-A new lesson appears in history when you send a message or speak to Scribe on a call.
-Use the sidebar button beside Scribe to show or hide history. Search by first message or
+A new lesson appears in history when you send a message or speak to Lingua on a call.
+Use the sidebar button beside Lingua to show or hide history. Search by first message or
 filter by language. Select a lesson to resume it or use its trash button to delete it.
 
 On small screens, tap the current language in the header to switch lessons or **+** to start
@@ -19,7 +19,7 @@ Use the sliders button to the left of the message box to open playback settings.
 **English voice** reads explanations and speaks English during calls. The next row
 uses the language name, such as **Old Norse voice**. It controls words and phrases
 in that language, including during calls. Tap play beside a name to preview it.
-Tap the name to select it. Scribe remembers the English choice and each lesson
+Tap the name to select it. Lingua remembers the English choice and each lesson
 language’s voice separately in this browser.
 
 **Playback mode** switches between Cloud, Device (where supported) and Basic.
@@ -37,12 +37,14 @@ guides are silent. For example, in `«سلام» [salām] means “hello”`, on
 greeting and the English explanation are spoken. New replies mark guides with
 square brackets. Older lessons use the same display when a guide can be identified.
 
-Scribe follows your device's light or dark setting until you use the moon or sun button
+Lingua follows your device's light or dark setting until you use the moon or sun button
 beside **New lesson**. Your browser remembers the choice when local storage is available.
+
+The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google.com/specimen/Great+Vibes).
 
 ## How it works
 
-- Scribe opens without sign-in. A random, secure, HTTP-only cookie identifies a browser
+- Lingua opens without sign-in. A random, secure, HTTP-only cookie identifies a browser
   profile for one year. People who use the same browser profile share its lessons.
   Clearing the cookie loses access to the history. Delete unwanted lessons from
   the sidebar before clearing cookies. The old shared sessions are retained separately
@@ -80,7 +82,7 @@ isolation, reopening and deletion. This uses two Workers AI prompts with a fresh
 Run `pnpm build` again after editing the browser script or CSS. Run `pnpm check` and
 `pnpm build` at the repository root before deploying. Deploy manually with `pnpm deploy:tutor`
 from the root. Development and deployment run `pnpm voices` using a local Docker build. It
-exports the three Scribe Neural models to half-precision ONNX and splits the Device
+exports the three Lingua Neural models to half-precision ONNX and splits the Device
 versions into 20 MiB files. It also fetches pinned Kokoro and Paola weights for the
 default greeting clips at both speeds. Those weights stay outside the public assets.
 Wrangler builds the speech server from the app Dockerfile using those weights. The
@@ -95,7 +97,7 @@ Worker, run `TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leave
 Pull requests that touch this app get a preview at `tutor-pr-<N>.preview.haffi.dev` from
 `.github/workflows/preview-tutor.yml`. It deploys `env.preview` from `wrangler.jsonc`, which
 has no routes, with its own lessons and speech container. `.github/workflows/cloudflare-cleanup.yml`
-deletes the Worker, its container application and its registry images when the PR closes. CI caches the Scribe Neural models until
+deletes the Worker, its container application and its registry images when the PR closes. CI caches the Lingua Neural models until
 `voices/Dockerfile`, `export.py` or `timing.py` changes.
 
 The custom domain and account are configured in `wrangler.jsonc`. Use a Workers
@@ -140,7 +142,7 @@ these clips with examples played by the selected pronunciation engine. Tap again
   and matches recognized word times to the original text. This adds transcription
   usage and up to two seconds of waiting per clip. Previews and calls skip this step.
   Recognition timestamps are approximate. Missed words between matches use interpolation.
-- Scribe Neural derives word boundaries from model frame counts where available.
+- Lingua Neural derives word boundaries from model frame counts where available.
 - If timing is missing or does not match the displayed words, the browser estimates
   timing from word length and pauses. Kokoro, Paola and Basic use that fallback.
 
@@ -164,7 +166,7 @@ still incur Cloudflare charges.
   queue fills or a wait expires, the Worker returns 503 and manual playback can use
   Basic. The separate per-IP limits still return 429. The app does not persist phrases
   or audio from this route.
-- **Device** runs Scribe Neural for Farsi, Latin or Old Norse in a web worker. The first request
+- **Device** runs Lingua Neural for Farsi, Latin or Old Norse in a web worker. The first request
   downloads about 61–74 MiB before compression including shared runtimes. Large files
   allow private browser caching for one day.
 - **Basic** uses [eSpeak NG](https://github.com/ianmarmour/espeak-ng.js) locally. It also
@@ -174,13 +176,13 @@ still incur Cloudflare charges.
 ### Voice models
 
 **Piper · Paola** is the default Cloud voice for every lesson language in chat
-and calls. The six **Kokoro 82M** voices follow Paola in the picker. Scribe remembers
+and calls. The six **Kokoro 82M** voices follow Paola in the picker. Lingua remembers
 your choice for each language in this browser. Both models use approximate eSpeak NG
 phonemes. Quenya uses `qya`, Klingon preserves letter case using `piqd`, and Dothraki
 uses a custom spelling and stress transformation with Spanish phonemes. Use English
 for microphone input in fictional lessons.
 
-The three natural languages also offer **Scribe Neural** in the picker and in Device mode.
+The three natural languages also offer **Lingua Neural** in the picker and in Device mode.
 
 - Farsi uses [Piper Ganji](https://huggingface.co/rhasspy/piper-voices/tree/main/fa/fa_IR/ganji/medium).
   Use Persian script for playback.
@@ -212,32 +214,32 @@ particularly on short clips and historical languages. Feedback is practice guida
 not a phoneme-by-phoneme assessment.
 
 Use the play button to pause or replay a message and tap its waveform to seek.
-Expand **Transcript** to see what Scribe understood. The lesson stores the transcript
-and observations. Scribe keeps the replay copy in this browser after a successful reply.
+Expand **Transcript** to see what Lingua understood. The lesson stores the transcript
+and observations. Lingua keeps the replay copy in this browser after a successful reply.
 Deleting the lesson here removes its local recordings. Clearing site data or browser
 storage eviction can also remove recordings. Earlier text-only transcripts have no audio.
 
-**Call Scribe** appears in the empty composer. Allow microphone access to speak hands-free.
+**Call Lingua** appears in the empty composer. Allow microphone access to speak hands-free.
 Calls stream microphone audio to Cloudflare until muted or disconnected. Tap **Mute**
-as soon as you finish speaking. Scribe answers what you already said and keeps playing
+as soon as you finish speaking. Lingua answers what you already said and keeps playing
 while muted. Tap **Unmute** to speak again or talk over a reply to interrupt it.
 Calls end after five minutes.
 Say a word or phrase for a translation, try saying it back, or change the subject.
 You can also ask for an exercise. Captions follow the current audio clip.
-Use **CC** to hide them. When Scribe finishes, the example stays on screen and
+Use **CC** to hide them. When Lingua finishes, the example stays on screen and
 **Replay** plays the same audio again locally. Select **Slow** in chat before calling
-to slow down the lesson voice. Scribe leaves a pause on either side of examples.
+to slow down the lesson voice. Lingua leaves a pause on either side of examples.
 
-Each call uses the current lesson and the same GLM-5.3 tutor as chat. Scribe stores completed turns in OpenCode and does not
+Each call uses the current lesson and the same GLM-5.3 tutor as chat. Lingua stores completed turns in OpenCode and does not
 save the audio or maintain a separate call history.
 
 [Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
 connects the browser to a dedicated Durable Object over a same-origin WebSocket. Deepgram
-Flux detects turns and interruptions. Scribe keeps up to 25 seconds of microphone audio
+Flux detects turns and interruptions. Lingua keeps up to 25 seconds of microphone audio
 in memory per turn for a multilingual Whisper transcription. Short phrases in Farsi
 and Latin lessons also get a language-specific pass. If recognition takes more than
-2.5 seconds, fails, or exceeds the audio buffer, Scribe can use Flux’s English transcript.
-Short phrases, historical forms and fictional languages can be misheard. Scribe does
+2.5 seconds, fails, or exceeds the audio buffer, Lingua can use Flux’s English transcript.
+Short phrases, historical forms and fictional languages can be misheard. Lingua does
 not grade pronunciation.
 
 Aura-2 reads English, and the speech container reads marked examples in the lesson
@@ -257,7 +259,7 @@ to that Worker can use them. Rotate the passcode to invalidate all sessions.
 The Worker checks the passcode, issues an eight-hour host-only, secure, HTTP-only
 session cookie, and checks the origin and rate limits for audio requests. Sign out
 to clear this browser's session. The playground does not load or update lesson history.
-Hosted voices are off until selected. Scribe voices run in a dedicated on-demand
+Hosted voices are off until selected. Lingua voices run in a dedicated on-demand
 instance of the speech container. Its image includes about 374 MiB of additional
 model data. Only generated clips cross the network to the browser.
 

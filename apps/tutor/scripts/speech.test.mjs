@@ -484,7 +484,7 @@ test("speech slots survive cancellation, wait timeouts and inference errors", as
   assert.equal(await pool.run(signal, async (slot) => slot), "primary");
 });
 
-test("Scribe accepts only known voices and splits large narration requests without truncation", () => {
+test("Lingua accepts only known voices and splits large narration requests without truncation", () => {
   for (const name of Object.keys(speakers)) assert.ok(isSpeaker(name));
   for (const bad of [null, "", "toString", "constructor", "unknown", 1])
     assert.equal(isSpeaker(bad), false);
