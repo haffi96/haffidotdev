@@ -18,7 +18,7 @@ env:
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   PREVIEW_NAME: haffi-tutor-pr-${{ github.event.pull_request.number }}
   PREVIEW_DOMAIN: tutor-pr-${{ github.event.pull_request.number }}.preview.haffi.dev
-  # .github/workflows/preview-cleanup.yml deletes the Worker, container and image when the PR closes.
+  # .github/workflows/cloudflare-cleanup.yml deletes the Worker, container and image when the PR closes.
   CONTAINER_NAME: haffi-tutor-pr-${{ github.event.pull_request.number }}-speech
 
 jobs:

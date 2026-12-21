@@ -1,21 +1,22 @@
-name: Preview cleanup
+name: Cloudflare cleanup
 
-# One cleanup for every app's PR previews. It has no path filter, unlike the preview
-# deploys, because a PR's final diff may no longer touch the app it once previewed.
+# Removes PR previews when a PR closes, and daily sweeps stale previews and old production
+# container images. The PR trigger has no path filter, unlike the preview deploys, because a
+# PR's final diff may no longer touch the app it once previewed.
 on:
   pull_request:
     types: [closed]
   schedule:
-    # Daily sweep for anything a close missed: failed or cancelled cleanups, fork PRs,
-    # deploys that finished after the PR closed.
+    # Daily: previews a close missed (failed or cancelled cleanups, fork PRs, deploys that
+    # finished after the PR closed) and production images no rollback can use.
     - cron: "17 4 * * *"
   workflow_dispatch:
 
 concurrency:
-  group: preview-cleanup-${{ github.event.pull_request.number || 'sweep' }}
+  group: cloudflare-cleanup-${{ github.event.pull_request.number || 'sweep' }}
 
 jobs:
-  cleanup:
+  previews:
     name: Delete preview resources
     # Secrets are not available to PRs from forks; the daily sweep covers them.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -65,3 +66,33 @@ jobs:
           only_update: true
           message: |
             **tutor preview** for this PR has been deleted, along with its speech container and images.
+
+  images:
+    name: Prune production images
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Keeps every image the live deployment or a rollback can use. See the script header.
+      - name: Delete unused image tags
+        run: node .github/scripts/prune-images.mjs
