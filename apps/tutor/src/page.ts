@@ -1,4 +1,5 @@
 import { haffiDomain } from "@haffi/shared";
+import { speakers } from "./voices";
 import { languages } from "./languages";
 
 const book = '<path d="M12 7Q8 4 2 5v14q5-1 10 2 5-3 10-2V5q-6-1-10 2v14M5 2q4 0 7 3 3-3 7-3"/>';
@@ -45,9 +46,9 @@ const landscape = `<svg class="landscape" aria-hidden="true" viewBox="0 0 400 16
 const closeIcon = icon('<path d="m6 6 12 12M6 18 18 6"/>');
 const tick = icon('<path d="m4 12 5 5L20 6"/>');
 const choices = [
-  ["cloud", "Cloud", "Cloudflare reads your phrase aloud.", '<path d="M6 19a5 5 0 1 1 .7-10A6.5 6.5 0 0 1 19 10a4.5 4.5 0 0 1-1 9Z"/>'],
-  ["device", "Device", "Local neural voice. Up to 75 MB to download.", '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>'],
-  ["basic", "Basic", "Fast local voice with a simpler sound.", '<path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>'],
+  ["cloud", "Cloud", "Neural pronunciation on Cloudflare. Sends the phrase for playback.", '<path d="M6 19a5 5 0 1 1 .7-10A6.5 6.5 0 0 1 19 10a4.5 4.5 0 0 1-1 9Z"/>'],
+  ["device", "Device", "Same model as Cloud, on your device. Downloads up to 75 MB.", '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>'],
+  ["basic", "Basic", "Fast local speech with simpler pronunciation rules.", '<path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>'],
 ] as const;
 
 const subjects = [
@@ -86,6 +87,20 @@ const historyPanel = `
 </template>`;
 
 const dialogs = `
+<dialog class="sheet" id="speaker-picker" aria-labelledby="speaker-title" aria-describedby="speaker-hint">
+  <button class="dismiss" aria-label="Close">${closeIcon}</button>
+  <h2 id="speaker-title">Scribe voice</h2>
+  <p id="speaker-hint">Choose the English voice for Read aloud and calls. Language examples keep their own pronunciation.</p>
+  <div class="speakers">
+    ${Object.entries(speakers).map(([key, {name,hint}])=>`<div class="speaker-row">
+      <button class="sample" data-sample="${key}" aria-label="Preview ${name}" title="Preview ${name}">${icon('<path d="M7 5v14l11-7Z" fill="currentColor"/>')}</button>
+      <button class="option" data-speaker="${key}" aria-pressed="false">
+        <span>${name}<small>${hint}</small></span>${tick}
+      </button>
+    </div>`).join("")}
+  </div>
+  <div id="sample-status" role="status">Tap play to preview a voice.</div>
+</dialog>
 <dialog class="sheet" id="new-lesson" aria-labelledby="new-title" aria-describedby="new-hint">
   <button class="dismiss" aria-label="Close">${closeIcon}</button>
   <h2 id="new-title">New lesson</h2>
@@ -108,8 +123,8 @@ const playerPicker = `
   <button id="mode" aria-expanded="false" aria-controls="engines" class="flex items-center gap-1">
     <span class="flex items-center gap-1"></span>${icon('<path d="m6 10 6 6 6-6"/>')}
   </button>
-  <div id="engines" role="group" aria-label="Pronunciation engine" hidden>
-    <h3>Pronunciation voice</h3>
+  <div id="engines" role="group" aria-label="Pronunciation accuracy" hidden>
+    <h3>Pronunciation accuracy</h3>
     ${choices.map(([key,label,hint,path])=>`<button class="option" data-engine="${key}" aria-pressed="false">
       ${icon(path)}<span>${label}<small>${hint}</small></span>${tick}
     </button>`).join("")}
@@ -181,7 +196,12 @@ ${historyPanel}
         </div>
       </div>
     </form>
-    <footer class="flex items-center justify-center gap-2">${playerPicker}<a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></footer>
+    <footer class="flex items-center justify-center gap-2">
+      <button id="speaker" class="flex items-center gap-1" aria-haspopup="dialog" aria-controls="speaker-picker">
+        ${icon('<path stroke-width="2.4" d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>')}
+        <span></span>${icon('<path d="m6 10 6 6 6-6"/>')}
+      </button>
+      ${playerPicker}<a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></footer>
   </section>
 </main>
 </div>

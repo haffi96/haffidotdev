@@ -84,3 +84,19 @@ test("a burst of simultaneous speech requests returns distinct playable clips", 
   );
   assert.equal(new Set(clips).size, clips.length);
 });
+
+test("narration requires a browser cookie, matching origin, known speaker and bounded text", async () => {
+  const page = await fetch(origin);
+  const cookie = page.headers.get("set-cookie").split(";")[0];
+  await page.body.cancel();
+  const narrate = (input, overrides) =>
+    fetch(origin + "/narrate", {
+      method: "POST",
+      headers: { ...headers, Cookie: cookie, ...overrides },
+      body: JSON.stringify({ speaker: "luna", text: "Hello", ...input }),
+    });
+  assert.equal((await narrate({}, { Origin: "https://example.org" })).status, 403);
+  assert.equal((await narrate({}, { Cookie: "" })).status, 400);
+  assert.equal((await narrate({ speaker: "unknown" })).status, 400);
+  assert.equal((await narrate({ text: "x".repeat(1001) })).status, 400);
+});

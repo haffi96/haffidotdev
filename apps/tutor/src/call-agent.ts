@@ -2,7 +2,12 @@ import { Agent, type Connection, type ConnectionContext } from "agents";
 import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
 import type { Env } from "./index";
 import { isLanguage, languages } from "./languages";
-import { portions, spokenText } from "./call-audio";
+import { spokenText } from "./call-audio";
+import { defaultSpeaker, isSpeaker, portions, type Speaker } from "./voices";
+
+export function englishVoice(ai: Ai, speaker: Speaker) {
+  return new WorkersAITTS(ai, { model: "@cf/deepgram/aura-2-en", speaker });
+}
 
 const VoiceAgent = withVoice(Agent);
 export class Call extends VoiceAgent<Env> {
@@ -11,7 +16,13 @@ export class Call extends VoiceAgent<Env> {
     string,
     { key: string; lesson: string; session: string; timer?: ReturnType<typeof setTimeout> }
   >();
-  private english = new WorkersAITTS(this.env.AI, { model: "@cf/deepgram/aura-2-en", speaker: "luna" });
+  // Each voice has its own agent name. Concurrent tabs can use different
+  // speakers while reading and writing the same OpenCode lesson.
+  private get english() {
+    const speaker = this.name.split("-").at(-1);
+    return englishVoice(this.env.AI, isSpeaker(speaker) ? speaker : defaultSpeaker);
+  }
+
   override createTranscriber() {
     return new WorkersAIFluxSTT(this.env.AI, {
       eotThreshold: 0.78,

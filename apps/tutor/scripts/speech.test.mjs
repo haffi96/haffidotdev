@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { SpeechPool } from "../src/speech-pool.ts";
-import { portions, spokenText } from "../src/call-audio.ts";
+import { portions, isSpeaker, speakers, narrationChunks } from "../src/voices.ts";
+import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
 import { languages } from "../src/languages.ts";
@@ -139,4 +140,14 @@ test("speech slots survive cancellation, wait timeouts and inference errors", as
     /unavailable/,
   );
   assert.equal(await pool.run(signal, async (slot) => slot), "primary");
+});
+
+test("Scribe accepts only known voices and splits large narration requests without truncation", () => {
+  for (const name of Object.keys(speakers)) assert.ok(isSpeaker(name));
+  for (const bad of [null, "", "toString", "constructor", "unknown", 1])
+    assert.equal(isSpeaker(bad), false);
+  const text = "Teach me something new. ".repeat(120) + "𐍆".repeat(1200);
+  const chunks = narrationChunks(text);
+  assert.ok(chunks.every((phrase) => Array.from(phrase).length <= 1000));
+  assert.equal(chunks.join("").replaceAll(" ", ""), text.replaceAll(" ", ""));
 });

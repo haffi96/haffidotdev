@@ -320,3 +320,40 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 }
 .resume-hint { margin: 0 6px 8px; color:var(--muted); font-size:12px }
 .resume-hint:has(+ #entries:empty) { display:none }
+
+/* Scribe reads explanations. The pronunciation controls apply to lesson examples. */
+#speaker {
+  padding:5px 10px; min-height:32px; white-space:nowrap; border:1px solid var(--border);
+  border-radius:18px; font-size:12px; font-weight:600; color:var(--ink)
+}
+#speaker svg { width:15px; height:15px }
+#speaker svg:first-child { color:var(--rust) }
+.speakers { display:grid; gap:4px }
+.speaker-row {
+  display:flex; align-items:center; gap:12px; border-radius:16px; padding-inline-start:12px;
+}
+.speaker-row:has([aria-pressed=true][data-speaker]) { background:var(--panel) }
+.speaker-row .option { padding:10px 14px 10px 0; flex:1; border-radius:10px }
+.speaker-row .option:hover { color:var(--rust); background:transparent }
+.speaker-row .option[aria-pressed=false] svg { visibility:hidden }
+.sample {
+  border-radius:50%; width:38px; height:38px; display:grid; place-items:center;
+  background:var(--example); color:var(--rust); flex:none;
+}
+.sample:hover, .sample[data-playing] { background:var(--rust); color:var(--on-fill) }
+.sample svg { width:17px; height:17px }
+.sample[data-playing] svg { display:none }
+.sample[data-playing]::before { content:""; width:12px; height:12px; background:currentColor; border-radius:2px }
+.sample[data-playing=loading]::before { background:none; border:2px solid; border-top-color:transparent; border-radius:50%; animation:drift .75s linear infinite }
+#sample-status { text-align:center; color:var(--muted); font-size:13px; margin-top:14px }
+.read-aloud { font: 500 13px system-ui,sans-serif; color:var(--muted); margin:8px 0 0 -7px; padding:7px }
+.read-aloud::before { margin-inline-end:6px }
+.read-aloud[data-playing] { color:var(--rust) }
+@media(max-width: 520px) {
+  footer { flex-wrap:wrap; row-gap:5px }
+  #voice { width:100%; text-align:center; order:1 }
+  #engines { left:50%; transform:translateX(-50%) }
+  #speaker { font-size:11px; padding-inline:7px }
+  #speaker-picker { padding:18px }
+  #speaker-picker p { margin-bottom:12px }
+}

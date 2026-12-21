@@ -7,8 +7,10 @@ A new lesson appears in history when you send a message or speak to Scribe on a 
 Use the sidebar button beside Scribe to show or hide history. Search by first message or
 filter by language. Select a lesson to resume it or use its trash button to delete it.
 
-The pronunciation menu below the composer explains **Cloud**, **Device** and **Basic**.
-Scribe remembers your playback choice and desktop sidebar setting in this browser.
+Open **Luna** below the composer to preview and select a **Scribe voice**. This sets
+the English voice for **Read aloud** under a reply and for your next call in any lesson.
+The **Pronunciation accuracy** menu controls marked examples in chat. Scribe remembers
+both choices and the desktop sidebar setting in this browser.
 
 Scribe follows your device's light or dark setting until you use the moon or sun button
 beside **New lesson**. Your browser remembers the choice when local storage is available.
@@ -21,7 +23,7 @@ beside **New lesson**. Your browser remembers the choice when local storage is a
   the sidebar before clearing cookies. The old shared sessions are retained separately
   and cannot be reached through the public routes.
 - Each IP address can make up to five call connections, 12 combined chat and call turns,
-  and 30 combined speech requests, call sentences and transcriptions per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+  and 30 combined speech requests, voice previews, narration clips, call sentences and transcriptions per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
   are approximate and local to a Cloudflare location. Total spend can still vary with traffic.
   Device and Basic playback run locally.
 - Each browser and language pair gets its own SQLite Durable Object with an
@@ -75,6 +77,17 @@ of [Caesar’s Gallic War](https://m.thelatinlibrary.com/caesar/gall1.shtml). Th
 example follows [Chai and Conversation](https://www.chaiandconversation.com/speak-persian/how-greet-people-different-times-day-say-goodbye-and-introduce-yourself).
 Explanations and corrections are generated and can contain errors.
 
+## Scribe voice
+
+The six [Deepgram Aura-2 voices](https://developers.deepgram.com/docs/tts-models) run on Workers AI.
+Luna is the default. The preview buttons play the same sample in each voice without changing
+the selection. Select a name to use the voice. A call keeps the choice it started with.
+
+**Read aloud** sends English portions of a reply to Cloudflare through `POST /narrate`,
+including when the example engine is set to Device or Basic. The endpoint checks the browser
+cookie, origin, voice allowlist and a 1,000-character limit per clip. The browser alternates
+these clips with examples played by the selected pronunciation engine. Tap again to stop.
+
 ## Pronunciation
 
 Tap **Listen** on a greeting or a marked phrase in a new reply. In the composer, the speaker
@@ -82,6 +95,7 @@ reads the selected text or the entire draft (up to 300 characters) without sendi
 Use **Normal** to switch to **Slow**, and tap the playing control again to stop.
 
 Greetings are small precomputed clips. For other phrases, choose an engine below the draft.
+Cloud and Device use the same neural models. The options do not represent measured accuracy scores.
 
 - **Cloud** (default) sends the phrase, language and speed to the Worker's
   `POST /speak` route. Playback and calls share a pool of two Cloudflare Containers.

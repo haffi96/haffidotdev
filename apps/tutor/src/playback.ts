@@ -1,3 +1,4 @@
+import { portions, speakers, isSpeaker, defaultSpeaker, narrationChunks, type Speaker } from "./voices";
 import { type Language, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
@@ -5,7 +6,8 @@ const status = document.getElementById("status")!;
 const speed = document.getElementById("speed")!;
 let slow = false;
 let context: AudioContext | undefined;
-let current: { button: HTMLButtonElement; source?: AudioBufferSourceNode } | undefined;
+let current:
+  { button: HTMLButtonElement; controller: AbortController; source?: AudioBufferSourceNode } | undefined;
 let engine: Promise<{ speak: Engine; wasm: ArrayBuffer }> | undefined;
 
 const mode = document.querySelector<HTMLButtonElement>("#mode")!;
@@ -31,8 +33,8 @@ function choose(option: HTMLButtonElement) {
   unload();
   mode.value = option.dataset.engine!;
   const label = option.querySelector("span")!.firstChild!.textContent!;
-  mode.title = "Pronunciation voice · " + option.querySelector("small")!.textContent;
-  mode.setAttribute("aria-label", "Pronunciation voice, " + label);
+  mode.title = "Pronunciation accuracy · " + option.querySelector("small")!.textContent;
+  mode.setAttribute("aria-label", "Pronunciation accuracy, " + label);
   mode.querySelector("span")!.replaceChildren(option.querySelector("svg")!.cloneNode(true), label);
   options.forEach((row) => row.setAttribute("aria-pressed", String(row === option)));
   closePicker();
@@ -156,14 +158,85 @@ async function audio(language: Language, phrase: string, slow: boolean) {
   return bytes.slice().buffer;
 }
 
+const speakerPicker = document.querySelector<HTMLDialogElement>("#speaker-picker")!;
+const speakerButton = document.querySelector<HTMLButtonElement>("#speaker")!;
+const sampleStatus = document.getElementById("sample-status")!;
+const sampleHint = sampleStatus.textContent;
+let speaker: Speaker = defaultSpeaker;
+try {
+  const saved = localStorage.getItem("scribe-speaker");
+  if (isSpeaker(saved)) speaker = saved;
+} catch {}
+
+export function selectedSpeaker() {
+  return speaker;
+}
+
+function displaySpeaker() {
+  const name = speakers[speaker].name;
+  speakerButton.querySelector("span")!.textContent = name;
+  speakerButton.title = "Scribe voice · " + name;
+  speakerButton.setAttribute("aria-label", "Scribe voice, " + name);
+  speakerPicker.querySelectorAll<HTMLButtonElement>("[data-speaker]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.speaker === speaker));
+  });
+}
+displaySpeaker();
+speakerButton.onclick = () => {
+  stop();
+  closePicker();
+  sampleStatus.textContent = sampleHint;
+  speakerPicker.showModal();
+};
+speakerPicker.onclose = () => {
+  if (current?.button.dataset.sample) stop();
+};
+speakerPicker.onclick = (event) => {
+  const button = (event.target as Element).closest("button");
+  if (!button) {
+    if (event.target === speakerPicker) {
+      const box = speakerPicker.getBoundingClientRect();
+      if (
+        event.clientX < box.left ||
+        event.clientX > box.right ||
+        event.clientY < box.top ||
+        event.clientY > box.bottom
+      )
+        speakerPicker.close();
+    }
+    return;
+  }
+  const { sample, speaker: choice } = button.dataset;
+  if (isSpeaker(sample)) {
+    void playClips(
+      button,
+      [{ phrase: "Hello, I'm Scribe. Let's learn a few words together.", example: false }],
+      sample,
+    );
+    return;
+  }
+  if (isSpeaker(choice)) {
+    speaker = choice;
+    try {
+      localStorage.setItem("scribe-speaker", speaker);
+    } catch {}
+    displaySpeaker();
+  }
+  speakerPicker.close();
+};
+
 export function stop() {
   if (!current) return;
-  current.button.removeAttribute("data-playing");
-  current.button.removeAttribute("aria-pressed");
-  cancel?.();
-  current.source?.stop();
+  const { button, source, controller } = current;
   current = undefined;
-  status.textContent = "";
+  controller.abort();
+  cancel?.();
+  source?.stop();
+  button.removeAttribute("data-playing");
+  button.removeAttribute("aria-pressed");
+  if (button.classList.contains("read-aloud")) button.textContent = "Read aloud";
+  if (button.dataset.sample) sampleStatus.textContent = sampleHint;
+  else status.textContent = "";
 }
 
 speed.onclick = () => {
@@ -173,59 +246,117 @@ speed.onclick = () => {
   speed.textContent = slow ? "Slow" : "Normal";
 };
 
-export async function play(button: HTMLButtonElement, language: Language, phrase: string) {
+async function narration(ctx: AudioContext, text: string, speaker: Speaker, signal: AbortSignal) {
+  const response = await fetch("/narrate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, speaker }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+  });
+  if (response.status === 429) throw new Error("limit");
+  if (!response.ok) throw new Error("Narration unavailable");
+  return ctx.decodeAudioData(await response.arrayBuffer());
+}
+
+async function pronunciation(
+  ctx: AudioContext,
+  language: Language,
+  phrase: string,
+  signal: AbortSignal,
+) {
+  if (mode.value !== "basic") {
+    try {
+      return { clip: await naturalVoice(ctx, language, phrase, slow), fallback: false };
+    } catch {
+      signal.throwIfAborted();
+      status.textContent = "Neural voice unavailable. Loading basic voice…";
+    }
+  }
+  return {
+    clip: await ctx.decodeAudioData(await audio(language, phrase, slow)),
+    fallback: mode.value !== "basic",
+  };
+}
+
+type Part = { phrase: string; example: boolean };
+
+async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speaker, language?: Language) {
   const toggle = current?.button === button;
   stop();
-  if (toggle) return;
-  if (!/\p{L}/u.test(phrase) || phrase.length > 300) {
-    status.textContent = "Type or select a phrase of up to 300 characters to hear it.";
-    return;
-  }
-
-  const active: NonNullable<typeof current> = { button };
+  if (toggle || !parts.length) return;
+  const active: NonNullable<typeof current> = { button, controller: new AbortController() };
   current = active;
+  const { signal } = active.controller;
+  const notice = button.dataset.sample ? sampleStatus : status;
   button.dataset.playing = "loading";
   button.setAttribute("aria-pressed", "true");
-  status.textContent = "Preparing pronunciation…";
+  if (button.classList.contains("read-aloud")) button.textContent = "Stop reading";
+  notice.textContent = "Preparing audio…";
   try {
     // Unlock playback on the original tap, before downloading speech data on mobile.
-    context ??= new AudioContext();
-    await context.resume();
-    if (active !== current) return;
-    let clip: AudioBuffer | undefined;
-    const neural = mode.value !== "basic";
-    if (neural) {
-      try {
-        clip = await naturalVoice(context, language, phrase, slow);
-      } catch {
-        if (active !== current) return;
-        status.textContent = "Neural voice unavailable. Loading basic voice…";
-      }
+    const ctx = (context ??= new AudioContext());
+    await ctx.resume();
+    // Prepare one clip ahead. Only one device synthesis runs at a time.
+    let ended = Promise.resolve();
+    for (const { phrase, example } of parts) {
+      if (signal.aborted) return;
+      const { clip, fallback } =
+        example && language
+          ? await pronunciation(ctx, language, phrase, signal)
+          : { clip: await narration(ctx, phrase, voice, signal), fallback: false };
+      await ended;
+      if (signal.aborted) return;
+      const source = ctx.createBufferSource();
+      active.source = source;
+      source.buffer = clip;
+      source.connect(ctx.destination);
+      ended = new Promise<void>((resolve) => {
+        source.onended = () => resolve();
+      });
+      source.start();
+      button.dataset.playing = "playing";
+      notice.textContent = fallback
+        ? "Playing basic voice · Tap again to stop"
+        : "Playing · Tap again to stop";
     }
-    const fallback = neural && !clip;
-    clip ??= await context.decodeAudioData(await audio(language, phrase, slow));
-    if (active !== current) return;
-    const source = context.createBufferSource();
-    active.source = source;
-    source.buffer = clip;
-    source.connect(context.destination);
-    source.onended = () => {
-      if (current === active) stop();
-    };
-    source.start();
-    button.dataset.playing = "playing";
-    status.textContent = fallback
-      ? "Playing basic voice · Tap again to stop"
-      : "Playing · Tap again to stop";
-  } catch {
+    await ended;
+    if (current === active) stop();
+  } catch (error) {
     if (current !== active) return;
     stop();
-    status.textContent = "Audio unavailable. Check your connection or try a shorter phrase.";
+    notice.textContent =
+      error instanceof Error && error.message === "limit"
+        ? "Voice limit reached. Try again in a minute."
+        : "Audio unavailable. Please try again.";
   }
 }
 
+export function play(button: HTMLButtonElement, language: Language, phrase: string) {
+  if (!/\p{L}/u.test(phrase) || phrase.length > 300) {
+    stop();
+    status.textContent = "Type or select a phrase of up to 300 characters to hear it.";
+    return;
+  }
+  return playClips(button, [{ phrase, example: true }], speaker, language);
+}
+
+export function narrationButton(language: Language, message: string) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "listen read-aloud";
+  button.textContent = "Read aloud";
+  button.title = "Read the reply with Scribe’s cloud voice";
+  button.onclick = () => {
+    const parts = portions(message).flatMap((part) =>
+      part.example ? [part] : narrationChunks(part.phrase).map((phrase) => ({ phrase, example: false })),
+    );
+    void playClips(button, parts, speaker, language);
+  };
+  return button;
+}
+
 export function renderExamples(body: HTMLElement, language: Language, message: string) {
-  // Only explicitly marked target phrases are read aloud. Keep the rest as plain text.
+  // Only marked examples get inline pronunciation buttons.
   for (const [index, part] of message.split(/«([^«»\n]{1,300})»/g).entries()) {
     if (index % 2 === 0) {
       body.append(part);

@@ -1,10 +1,3 @@
-export function portions(text: string) {
-  return text
-    .split(/«([^«»]{1,300})»/u)
-    .map((value, index) => ({ phrase: value.trim(), example: index % 2 === 1 }))
-    .filter(({ phrase }) => /\p{L}|\p{N}/u.test(phrase));
-}
-
 // Workers AI sometimes sets the assistant role only on the first SSE event.
 // Forward content alone, never reasoning or tool deltas, to the speech pipeline.
 export async function* spokenText(stream: ReadableStream<Uint8Array>, signal: AbortSignal) {

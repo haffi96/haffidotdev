@@ -1,4 +1,5 @@
 import { VoiceClient, WebSocketVoiceTransport } from "agents/voice/client";
+import { speakers, type Speaker } from "./voices";
 import { languages, type Language } from "./languages";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -7,8 +8,13 @@ const mute = byId("mute");
 const hangup = byId("hangup");
 const state = byId("call-state");
 
-export function startCall(language: Language, session: string, done: (notice: string) => void) {
-  const options = { agent: "call", name: language, query: { session } };
+export function startCall(
+  language: Language,
+  session: string,
+  speaker: Speaker,
+  done: (notice: string) => void,
+) {
+  const options = { agent: "call", name: language, query: { session, speaker } };
   const transport = new WebSocketVoiceTransport(options);
   const client = new VoiceClient({ ...options, transport, maxTranscriptMessages: 4 });
   const lifetime = new AbortController();
@@ -55,7 +61,7 @@ export function startCall(language: Language, session: string, done: (notice: st
     byId("captions").scrollTop = byId("captions").scrollHeight;
   }
   document.querySelector("main")!.hidden = document.querySelector("header")!.hidden = true;
-  byId("subject").textContent = languages[language].name;
+  byId("subject").textContent = languages[language].name + " · " + speakers[speaker].name;
   byId("orb").style.removeProperty("--level");
   byId("remaining").textContent = "5:00";
   panel.hidden = false;

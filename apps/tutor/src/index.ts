@@ -1,5 +1,6 @@
 import { getAgentByName } from "agents";
-import { Call } from "./call-agent";
+import { Call, englishVoice } from "./call-agent";
+import { defaultSpeaker, isSpeaker } from "./voices";
 import { DurableObject } from "cloudflare:workers";
 import type { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import {
@@ -341,9 +342,11 @@ async function route(request: Request, env: Env): Promise<Response> {
       request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
     )
       return new Response("Call refused.", { status: 403 });
+    const speaker = url.searchParams.get("speaker") ?? defaultSpeaker;
+    if (!isSpeaker(speaker)) return new Response("Unknown voice.", { status: 400 });
     if (!(await env.CALL_LIMIT.limit({ key })).success) return limited();
     const lesson = env.LESSONS.idFromName(`${call}:${id}`);
-    const agent = await getAgentByName(env.CALLS, `${call}-${lesson}`);
+    const agent = await getAgentByName(env.CALLS, `${call}-${lesson}-${speaker}`);
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
     headers.set("X-Scribe-Session", session ?? "");
@@ -351,8 +354,32 @@ async function route(request: Request, env: Env): Promise<Response> {
     headers.set("X-Scribe-Lesson", `${call}:${id}`);
     return agent.fetch(url.origin + url.pathname, { headers });
   }
-  if (request.method === "POST" && (spoken || url.pathname === "/speak")) {
+  if (
+    request.method === "POST" &&
+    (spoken || url.pathname === "/speak" || url.pathname === "/narrate")
+  ) {
     if (!(await env.VOICE_LIMIT.limit({ key })).success) return limited();
+  }
+  if (url.pathname === "/narrate" && request.method === "POST") {
+    const size = Number(request.headers.get("Content-Length"));
+    if (
+      !browserId(request) ||
+      !size ||
+      size > 5000 ||
+      !request.headers.get("Content-Type")?.startsWith("application/json")
+    )
+      return new Response(null, { status: 400 });
+    const data = await request.json<{ speaker?: unknown; text?: unknown }>().catch(() => null);
+    if (
+      !isSpeaker(data?.speaker) ||
+      typeof data?.text !== "string" ||
+      !data.text.trim() ||
+      Array.from(data.text).length > 1000
+    )
+      return new Response(null, { status: 400 });
+    const audio = await englishVoice(env.AI, data.speaker).synthesize(data.text, request.signal);
+    if (!audio?.byteLength) return new Response(null, { status: 502 });
+    return new Response(audio, { headers: { "Content-Type": "audio/mpeg" } });
   }
   if (url.pathname === "/speak") return speak(request, env.SPEECH);
   if (spoken && request.method === "POST") {

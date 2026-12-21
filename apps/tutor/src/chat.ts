@@ -1,7 +1,7 @@
 import { lessonHistory } from "./history";
 import { startCall } from "./call";
 import { record } from "./recorder";
-import { closePicker, play, renderExamples, stop } from "./playback";
+import { closePicker, play, renderExamples, stop, narrationButton, selectedSpeaker } from "./playback";
 import { isLanguage, languages, lessonId, type Language, type Message } from "./languages";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -64,6 +64,7 @@ function bubble({ role, text }: Message) {
   else body.textContent = text;
   body.dir = "auto";
   item.append(label, body);
+  if (role === "assistant") item.append(narrationButton(language, text));
   messages.append(item);
 }
 
@@ -216,7 +217,7 @@ byId("mic").onclick = () => {
 byId("call").onclick = () => {
   if (busy) return;
   voiceMode(true);
-  startCall(language, session, async (notice) => {
+  startCall(language, session, selectedSpeaker(), async (notice) => {
     await shelf.refresh();
     voiceMode(false);
     await lesson("GET");
