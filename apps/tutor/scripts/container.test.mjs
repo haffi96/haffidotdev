@@ -4,7 +4,7 @@ import { languages } from "../src/languages.ts";
 
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
 const live = process.env.TUTOR_LIVE === "1";
-const origin = live ? "https://tutor.haffi.dev" : "http://localhost:8787";
+const origin = live ? "https://scribe.haffi.dev" : "http://localhost:8787";
 const password = live ? process.env.TUTOR_LIVE_PASSWORD : process.env.TUTOR_PASSWORD;
 assert.ok(password, "Set the tutor password for the selected environment");
 const headers = {

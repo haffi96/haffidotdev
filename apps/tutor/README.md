@@ -1,6 +1,6 @@
 # Scribe
 
-A private, single-learner chat at [tutor.haffi.dev](https://tutor.haffi.dev). Choose Old Norse,
+A private, single-learner chat at [scribe.haffi.dev](https://scribe.haffi.dev). Choose Old Norse,
 Farsi or Latin. The conversation, reading and quiz buttons fill in an editable first message.
 Enter sends a message, Shift+Enter inserts a line break. **New lesson** removes the current
 language's OpenCode session after confirmation.

@@ -21,7 +21,7 @@ An approximation using a modern Icelandic voice and reconstructed sounds.
 
 Basic voices and phoneme generation — eSpeak NG
 https://github.com/ianmarmour/espeak-ng.js
-https://tutor.haffi.dev/speech/LICENSE.txt
+https://scribe.haffi.dev/speech/LICENSE.txt
 
 ONNX Runtime Web — Microsoft
 https://github.com/microsoft/onnxruntime
