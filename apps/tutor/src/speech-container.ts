@@ -58,7 +58,10 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
       signal: AbortSignal.timeout(35_000),
     });
     if (!reply.ok) return new Response(null, { status: reply.status });
-    return new Response(reply.body, { headers: { "Content-Type": "audio/wav" } });
+    const headers = new Headers({ "Content-Type": "audio/wav" });
+    const starts = reply.headers.get("X-Word-Starts");
+    if (starts) headers.set("X-Word-Starts", starts);
+    return new Response(reply.body, { headers });
   }
 }
 

@@ -12,8 +12,7 @@ the English voice for **Read aloud** under a reply and for your next call in any
 The **Pronunciation accuracy** menu controls marked examples in chat. Scribe remembers
 both choices and the desktop sidebar setting in this browser.
 
-**Read aloud** highlights each word as the audio plays. Timing is estimated locally
-from word length and pauses in each clip. Tap a word to continue from there.
+**Read aloud** highlights each word as the audio plays. Tap a word to continue from there.
 A Persian passage plays line by line in the Persian voice before English narration
 resumes. Scrolling manually stops the automatic scrolling until the next seek or play.
 With playback off, tapping an example plays just that phrase. Italic pronunciation
@@ -96,6 +95,18 @@ the selection. Select a name to use the voice. A call keeps the choice it starte
 including when the example engine is set to Device or Basic. The endpoint checks the browser
 cookie, origin, voice allowlist and a 1,000-character limit per clip. The browser alternates
 these clips with examples played by the selected pronunciation engine. Tap again to stop.
+
+### Highlight timing
+
+- For multiword English narration, the Worker sends the synthesized MP3 to
+  [Nova-3 on Workers AI](https://developers.cloudflare.com/workers-ai/models/nova-3/)
+  and matches recognized word times to the original text. This adds transcription
+  usage and up to two seconds of waiting per clip. Previews and calls skip this step.
+  Recognition timestamps are approximate. Missed words between matches use interpolation.
+- Cloud and Device derive word boundaries from the frame counts produced by the same
+  neural model that generates the recording. The models and voices are unchanged.
+- If timing is missing or does not match the displayed words, the browser estimates
+  timing from word length and pauses. Basic always uses that fallback.
 
 ## Pronunciation
 

@@ -97,22 +97,49 @@ export async function loadVoice(
     let peak = 0;
     for (const sample of data) peak = Math.max(peak, Math.abs(sample));
     if (!Number.isFinite(peak) || peak < 0.001) throw new Error("Invalid audio");
-    return Float32Array.from(data, (sample) => (sample * 0.88) / peak);
+    const samples = Float32Array.from(data, (sample) => (sample * 0.88) / peak);
+    const space = vocabulary[" "];
+    const durations = result.frames?.data as Float32Array | undefined;
+    const starts =
+      durations && frameStarts(ids, Array.isArray(space) ? space[0] : space, durations, samples.length);
+    return { samples, starts };
   };
+}
+
+// VITS expands each input token into this many decoder frames. A word begins
+// after the preceding space and its interleaved blank. Keep sample offsets
+// until all segments have been joined to avoid rounding drift.
+export function frameStarts(
+  ids: number[],
+  space: number | undefined,
+  frames: Float32Array,
+  length: number,
+) {
+  if (frames.length !== ids.length || space === undefined) return;
+  const starts = [0];
+  let total = 0;
+  for (let i = 0; i < frames.length; i++) {
+    if (i >= 2 && ids[i - 2] === space) starts.push(total);
+    total += frames[i]!;
+  }
+  if (!total || length % total !== 0) return;
+  return starts.map((frame) => frame * (length / total));
 }
 
 export async function renderPhrase(
   phrase: string,
   slow: boolean,
-  voice: (text: string, slow: boolean) => Promise<Float32Array>,
+  voice: (text: string, slow: boolean) => Promise<{ samples: Float32Array; starts?: number[] }>,
 ) {
   const clips = [];
   for (const text of speechSegments(phrase)) clips.push(await voice(text, slow));
-  const pcm = new Float32Array(clips.reduce((length, clip) => length + clip.length, 0));
+  const pcm = new Float32Array(clips.reduce((length, clip) => length + clip.samples.length, 0));
   let offset = 0;
+  const starts: number[] = [];
   for (const clip of clips) {
-    pcm.set(clip, offset);
-    offset += clip.length;
+    pcm.set(clip.samples, offset);
+    if (clip.starts) starts.push(...clip.starts.map((sample) => (sample + offset) / 22050));
+    offset += clip.samples.length;
   }
-  return pcm;
+  return { pcm, starts: clips.every((clip) => clip.starts) ? starts : undefined };
 }

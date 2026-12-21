@@ -1,4 +1,5 @@
 import { getAgentByName } from "agents";
+import { alignWords } from "./word-timing";
 import { Call, englishVoice } from "./call-agent";
 import { defaultSpeaker, isSpeaker } from "./voices";
 import { DurableObject } from "cloudflare:workers";
@@ -110,6 +111,7 @@ If a request is unclear, offer a relevant lesson and let the learner correct you
         : system +
           `
 When showing a transliteration or phonetic spelling, always put it in square brackets immediately after the example, e.g. «سلام» [salām] means “hello”. Use brackets only for these silent reading guides, never for English meanings or explanations.
+Put every line of a romanized passage in a single pair of square brackets. Never write unmarked phonetics, false starts or self-corrections. Give only the final version.
 Do not combine a reading with its meaning in parentheses or after a dash. Wrap a whole passage in «…», preserving line breaks. Keep the meaning in normal English prose. For Farsi, include a reading guide for each new expression. For other languages, only include one if needed.`;
       const stream = await ai.run("@cf/zai-org/glm-5.3", {
         messages: [{ role: "system", content: prompt }, ...recent],
@@ -372,7 +374,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       !request.headers.get("Content-Type")?.startsWith("application/json")
     )
       return new Response(null, { status: 400 });
-    const data = await request.json<{ speaker?: unknown; text?: unknown }>().catch(() => null);
+    const data = await request.json<{ speaker?: unknown; text?: unknown; timing?: boolean }>().catch(() => null);
     if (
       !isSpeaker(data?.speaker) ||
       typeof data?.text !== "string" ||
@@ -382,7 +384,27 @@ async function route(request: Request, env: Env): Promise<Response> {
       return new Response(null, { status: 400 });
     const audio = await englishVoice(env.AI, data.speaker).synthesize(data.text, request.signal);
     if (!audio?.byteLength) return new Response(null, { status: 502 });
-    return new Response(audio, { headers: { "Content-Type": "audio/mpeg" } });
+    const headers = new Headers({ "Content-Type": "audio/mpeg" });
+    // Align the finished audio separately so timing never changes the voice.
+    if (data.timing === true && !request.signal.aborted) {
+      try {
+        const result = await Promise.race([
+          env.AI.run("@cf/deepgram/nova-3", {
+            audio: { body: new Response(audio).body!, contentType: "audio/mpeg" },
+            language: "en",
+          }),
+          scheduler.wait(2000).then(() => undefined),
+        ]);
+        const words = result?.results?.channels?.[0]?.alternatives?.[0]?.words;
+        if (words) {
+          const starts = alignWords(data.text, words);
+          if (starts) headers.set("X-Word-Starts", JSON.stringify(starts));
+        }
+      } catch {
+        // A timing failure must never interrupt a valid recording.
+      }
+    }
+    return new Response(audio, { headers });
   }
   if (url.pathname === "/speak") return speak(request, env.SPEECH);
   if (spoken && request.method === "POST") {

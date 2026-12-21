@@ -34,9 +34,10 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     language === "latin" ? greeting : await phonemes(espeak, language, speechInput(language, greeting));
   let normalLength = 0;
   for (const slow of [false, true]) {
-    let samples = await voice(input, slow);
+    let { samples } = await voice(input, slow);
     // VITS samples durations, so verify the actual clips before publishing them.
-    for (let i = 0; samples.length <= normalLength && i < 3; i++) samples = await voice(input, slow);
+    for (let i = 0; samples.length <= normalLength && i < 3; i++)
+      samples = (await voice(input, slow)).samples;
     if (samples.length <= normalLength) throw new Error("Invalid greeting duration for " + language);
     if (!slow) normalLength = samples.length;
     console.log(language, input, slow ? "slow" : "normal", samples.length / 22050);

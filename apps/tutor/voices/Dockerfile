@@ -5,5 +5,7 @@ RUN pip install --no-cache-dir transformers==4.56.1 onnxruntime==1.32.0 onnx==1.
 WORKDIR /models
 COPY export.py .
 RUN python export.py
+COPY timing.py .
+RUN python timing.py
 FROM scratch
 COPY --from=export /models/output/ /

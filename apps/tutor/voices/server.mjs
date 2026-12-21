@@ -25,12 +25,12 @@ async function synthesize({ language, phrase, slow }) {
     voice = await loadVoice(language, model, vocab, ort, "cpu");
     voices.set(language, voice);
   }
-  const samples = await renderPhrase(phrase, slow, async (text, speed) => {
+  const { pcm, starts } = await renderPhrase(phrase, slow, async (text, speed) => {
     const input =
       language === "latin" ? text : await phonemes(espeak, language, speechInput(language, text));
     return voice(input, speed);
   });
-  return wav(samples);
+  return { audio: wav(pcm), starts };
 }
 
 // Bound CPU and peak memory to one synthesis at a time for this single-learner app.
@@ -48,7 +48,8 @@ createServer(async (req, res) => {
       if (size > 4096) return res.writeHead(413).end();
       chunks.push(chunk);
     }
-    const audio = await synthesize(JSON.parse(Buffer.concat(chunks).toString()));
+    const { audio, starts } = await synthesize(JSON.parse(Buffer.concat(chunks).toString()));
+    if (starts) res.setHeader("X-Word-Starts", JSON.stringify(starts));
     res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": audio.length }).end(audio);
   } catch {
     res.writeHead(422).end();

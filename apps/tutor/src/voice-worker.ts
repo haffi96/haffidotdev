@@ -43,8 +43,8 @@ worker.onmessage = async ({
   try {
     ready ??= prepare(data.language);
     const voice = await ready;
-    const pcm = await renderPhrase(data.phrase, data.slow, voice);
-    worker.postMessage(pcm, [pcm.buffer]);
+    const result = await renderPhrase(data.phrase, data.slow, voice);
+    worker.postMessage(result, [result.pcm.buffer]);
   } catch {
     worker.postMessage(null);
   }

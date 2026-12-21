@@ -24,12 +24,12 @@ export function narrationChunks(text: string) {
   );
 }
 
-export type ReplyPart = { phrase: string; example: boolean; reading?: string };
+export type ReplyPart = { phrase: string; example: boolean; reading?: string; silent?: boolean };
 
 // Older replies sometimes put the romanization in parentheses or on its own
 // line. Be conservative with unlabelled text: it can be a translation instead.
 function readingAfter(text: string) {
-  const marked = text.match(/^\s*\[([^\[\]\n]{1,300})\]/u);
+  const marked = text.match(/^\s*\[([^\[\]]{1,1200})\]/u);
   if (marked) return marked;
   const labelled = text.match(
     /^\s*\(?(?:transliteration|romanization|pronunciation)\s*:\s*([^()\n]{1,300}?)(?:\)|(?=\n|$|\s+[—–=]))/iu,
@@ -38,7 +38,7 @@ function readingAfter(text: string) {
   const old =
     text.match(/^\s*\(([^()\n]{1,300})\)/u) ??
     text.match(/^[ \t]*\n[ \t]*([^\n]{1,300}?)(?=\n|$|\s+[—–])/u);
-  if (!old || /\bmeans\b|["“”]/iu.test(old[1]!)) return;
+  if (!old || /(?:\.{3}|…)\s*\p{L}/u.test(old[1]!) || /\bmeans\b|["“”]/iu.test(old[1]!)) return;
   if (
     /[āīūēōâîûšžčḵẖḥṣṭẓʿʾəˈ]/iu.test(old[1]!) ||
     /\b(?:[A-Z]{2,}-[a-z]+|[a-z]+-[A-Z]{2,})\b/u.test(old[1]!) ||
@@ -101,6 +101,51 @@ function persianGloss(phrase: string, text: string) {
   if (dash) return { reading, after: " — " + text.slice(dash[0].length) };
 }
 
+// Historic Farsi replies can include a whole romanized stanza with no
+// adjacent Persian text. Require several cues before silencing an unmarked
+// line, so English comments mentioning a Persian name remain audible.
+function isRomanizedLine(text: string) {
+  if (
+    /\b(?:the|means|meaning|this|that|your|you|sounds|pronounced|English|Persian|is|in|for|of|with|like|it)\b/iu.test(
+      text,
+    )
+  )
+    return false;
+  const marks = text.match(/[āīūâîûšžčḥṣṭẓʿʾ‘]/giu)?.length ?? 0;
+  return (
+    marks >= 2 || (marks > 0 && /-(?:e|ye|and|hā|ast)\b|\b(?:az|yek|va|ke|chu|cho|dar)\b/iu.test(text))
+  );
+}
+
+function splitGuides(part: ReplyPart): ReplyPart[] {
+  if (part.example && /\p{Script=Arabic}/u.test(part.phrase)) return [part];
+  const result: ReplyPart[] = [];
+  function add(phrase: string, silent: boolean) {
+    if (!phrase) return;
+    const last = result.at(-1);
+    if (last && !!last.silent === silent) last.phrase += phrase;
+    else result.push(silent ? { phrase, example: false, silent } : { phrase, example: false });
+  }
+  for (const section of part.phrase.split(/(\[[^\[\]]{1,1200}\])/u)) {
+    if (section.startsWith("[") && section.endsWith("]")) {
+      add(section.slice(1, -1), true);
+      continue;
+    }
+    for (const line of section.split(/(\n|(?<=…|\.\.\.)\s+|\s+[—–]\s+)/u)) {
+      add(line, isRomanizedLine(line));
+    }
+  }
+  if (!result.some((piece) => piece.silent)) return [part];
+  // Keep consecutive verse lines together in a single reading guide.
+  for (let i = result.length - 2; i > 0; i--) {
+    if (result[i]!.phrase === "\n" && result[i - 1]!.silent && result[i + 1]!.silent) {
+      result[i - 1]!.phrase += "\n" + result[i + 1]!.phrase;
+      result.splice(i, 2);
+    }
+  }
+  return result;
+}
+
 export function replyParts(text: string, language?: string) {
   const parts: ReplyPart[] = [];
   // Keep a quoted stanza together, including its line breaks. In Farsi lessons,
@@ -131,7 +176,7 @@ export function replyParts(text: string, language?: string) {
     parts.push(example);
     if (after) parts.push({ phrase: after, example: false });
   }
-  return parts;
+  return language === "farsi" ? parts.flatMap(splitGuides) : parts;
 }
 
 // Give each line its own pause and keep the pronunciation requests within
@@ -145,7 +190,8 @@ function exampleChunks(text: string) {
 // Preserve source offsets for matching each clip to the words in the DOM.
 // Seeking, repeated words and long passages all use the same ranges.
 export function speechRanges(parts: ReplyPart[], index = 0, offset = 0) {
-  return parts.slice(index).flatMap(({ phrase, example }, i) => {
+  return parts.slice(index).flatMap(({ phrase, example, silent }, i) => {
+    if (silent) return [];
     let cursor = i === 0 ? offset : 0;
     const text = phrase.slice(cursor).trim();
     return (example ? exampleChunks(text) : narrationChunks(text))

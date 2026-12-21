@@ -1,4 +1,4 @@
-// These voices return audio without word boundaries. Estimate the starts from
+// Fallback for audio without usable word boundaries. Estimate the starts from
 // the voiced frames of each decoded clip so silence doesn't advance the text.
 export function wordStarts(samples: Float32Array, sampleRate: number, words: string[]) {
   if (words.length < 2) return words.map(() => 0);
@@ -44,4 +44,47 @@ export function wordStarts(samples: Float32Array, sampleRate: number, words: str
     last = Math.max(last, frame);
     return (last * step) / sampleRate;
   });
+}
+
+// Match the recognizer's output to the original text. A missing word (often
+// a name) can be interpolated, but an insertion mustn't shift every
+// subsequent word. Keep only reliable anchors and interpolate skipped words.
+export function alignWords(text: string, heard: { word?: string; start?: number; end?: number }[]) {
+  const normalize = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const words = Array.from(new Intl.Segmenter("en", { granularity: "word" }).segment(text))
+    .filter((item) => item.isWordLike)
+    .map((item) => normalize(item.segment));
+  if (!words.length || !heard.length || heard.length > 1000) return;
+  if (heard.some((item) => !Number.isFinite(item.start))) return;
+  const transcript = heard.map((item) => normalize(item.word ?? ""));
+  const rows = Array.from({ length: words.length + 1 }, () => new Uint16Array(heard.length + 1));
+  for (let i = 1; i <= words.length; i++) {
+    for (let j = 1; j <= heard.length; j++) {
+      rows[i]![j] =
+        words[i - 1] === transcript[j - 1]
+          ? rows[i - 1]![j - 1]! + 1
+          : Math.max(rows[i - 1]![j]!, rows[i]![j - 1]!);
+    }
+  }
+  if (rows[words.length]![heard.length]! < words.length / 2) return;
+  const starts = new Array<number>(words.length);
+  let i = words.length,
+    j = heard.length;
+  while (i && j) {
+    if (words[i - 1] === transcript[j - 1]) {
+      starts[--i] = heard[--j]!.start!;
+    } else if (rows[i - 1]![j]! > rows[i]![j - 1]!) i--;
+    else j--;
+  }
+  const end = heard.at(-1)?.end;
+  if (!end) return;
+  starts[0] ??= 0;
+  for (let left = 0; left < starts.length; ) {
+    let right = left + 1;
+    while (right < starts.length && starts[right] === undefined) right++;
+    const step = ((starts[right] ?? end) - starts[left]!) / (right - left);
+    for (let k = left + 1; k < right; k++) starts[k] = starts[left]! + step * (k - left);
+    left = right;
+  }
+  return starts;
 }

@@ -377,3 +377,11 @@ article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-rad
   background: var(--rust); color: var(--on-fill); border-radius: 4px;
   box-shadow: 0 0 0 2px var(--rust); box-decoration-break: clone;
 }
+.reading-guide.verse {
+  display: inline-block; max-width: 100%; padding: .45em .7em; line-height: 1.65;
+  white-space: pre-wrap; text-wrap: pretty;
+}
+.reading-guide.verse::before {
+  content: "Pronunciation guide"; display: block; font: 500 12px system-ui, sans-serif;
+  margin-bottom: .35em;
+}

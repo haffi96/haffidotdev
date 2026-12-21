@@ -86,11 +86,26 @@ function outside(event: Event) {
 document.addEventListener("pointerdown", outside);
 document.addEventListener("focusin", outside);
 
+type Recording = { clip: AudioBuffer; starts?: number[] };
+
+async function decode(ctx: AudioContext, response: Response): Promise<Recording> {
+  const clip = await ctx.decodeAudioData(await response.arrayBuffer());
+  const timing = response.headers.get("X-Word-Starts");
+  if (timing) {
+    try {
+      return { clip, starts: JSON.parse(timing) };
+    } catch {
+      // Older servers can omit the optional timing data.
+    }
+  }
+  return { clip };
+}
+
 async function naturalVoice(ctx: AudioContext, language: Language, phrase: string, slow: boolean) {
   if (phrase === languages[language].greeting) {
     const response = await fetch(`/speech/${language}-neural${slow ? "-slow" : ""}.wav`);
     if (!response.ok) throw new Error("Missing neural greeting");
-    return ctx.decodeAudioData(await response.arrayBuffer());
+    return decode(ctx, response);
   }
   if (mode.value === "cloud") {
     const controller = new AbortController();
@@ -106,7 +121,7 @@ async function naturalVoice(ctx: AudioContext, language: Language, phrase: strin
         signal: controller.signal,
       });
       if (!response.ok) throw new Error("Cloud voice unavailable");
-      return await ctx.decodeAudioData(await response.arrayBuffer());
+      return await decode(ctx, response);
     } finally {
       clearTimeout(timer);
       if (cancel === abort) cancel = undefined;
@@ -119,28 +134,30 @@ async function naturalVoice(ctx: AudioContext, language: Language, phrase: strin
     loaded = language;
   }
   const instance = worker!;
-  const samples = await new Promise<Float32Array<ArrayBuffer>>((resolve, reject) => {
-    const timer = window.setTimeout(fail, 60000);
-    function fail() {
-      clearTimeout(timer);
-      cancel = undefined;
-      unload();
-      reject(new Error("Voice unavailable"));
-    }
-    cancel = fail;
-    instance.onerror = fail;
-    instance.onmessage = ({ data }) => {
-      if (!data) return fail();
-      clearTimeout(timer);
-      cancel = undefined;
-      resolve(data);
-    };
-    instance.postMessage({ language, phrase, slow });
-  });
+  const { pcm, starts } = await new Promise<{ pcm: Float32Array<ArrayBuffer>; starts?: number[] }>(
+    (resolve, reject) => {
+      const timer = window.setTimeout(fail, 60000);
+      function fail() {
+        clearTimeout(timer);
+        cancel = undefined;
+        unload();
+        reject(new Error("Voice unavailable"));
+      }
+      cancel = fail;
+      instance.onerror = fail;
+      instance.onmessage = ({ data }) => {
+        if (!data) return fail();
+        clearTimeout(timer);
+        cancel = undefined;
+        resolve(data instanceof Float32Array ? { pcm: data } : data);
+      };
+      instance.postMessage({ language, phrase, slow });
+    },
+  );
   // The Latin author's demo uses 22.05 kHz, the same rate as both Piper voices.
-  const clip = ctx.createBuffer(1, samples.length, 22050);
-  clip.copyToChannel(samples, 0);
-  return clip;
+  const clip = ctx.createBuffer(1, pcm.length, 22050);
+  clip.copyToChannel(pcm, 0);
+  return { clip, starts };
 }
 
 async function loadEngine() {
@@ -253,16 +270,22 @@ speed.onclick = () => {
   speed.textContent = slow ? "Slow" : "Normal";
 };
 
-async function narration(ctx: AudioContext, text: string, speaker: Speaker, signal: AbortSignal) {
+async function narration(
+  ctx: AudioContext,
+  text: string,
+  speaker: Speaker,
+  signal: AbortSignal,
+  timing: boolean,
+) {
   const response = await fetch("/narrate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, speaker }),
+    body: JSON.stringify({ text, speaker, timing }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
   });
   if (response.status === 429) throw new Error("limit");
   if (!response.ok) throw new Error("Narration unavailable");
-  return ctx.decodeAudioData(await response.arrayBuffer());
+  return decode(ctx, response);
 }
 
 async function pronunciation(
@@ -273,7 +296,7 @@ async function pronunciation(
 ) {
   if (mode.value !== "basic") {
     try {
-      return { clip: await naturalVoice(ctx, language, phrase, slow), fallback: false };
+      return { ...(await naturalVoice(ctx, language, phrase, slow)), fallback: false };
     } catch {
       signal.throwIfAborted();
       status.textContent = "Neural voice unavailable. Loading basic voice…";
@@ -281,20 +304,33 @@ async function pronunciation(
   }
   return {
     clip: await ctx.decodeAudioData(await audio(language, phrase, slow)),
+    starts: undefined,
     fallback: mode.value !== "basic",
   };
 }
 
 type Part = { phrase: string; example: boolean; words?: HTMLElement[] };
 
-function followWords(source: AudioBufferSourceNode, words: HTMLElement[], signal: AbortSignal) {
+function followWords(
+  source: AudioBufferSourceNode,
+  words: HTMLElement[],
+  signal: AbortSignal,
+  timing?: number[],
+) {
   const began = source.context.currentTime;
   const clip = source.buffer!;
-  const starts = wordStarts(
-    clip.getChannelData(0),
-    clip.sampleRate,
-    words.map((word) => word.textContent!),
-  );
+  const starts =
+    Array.isArray(timing) &&
+    timing.length === words.length &&
+    timing.every(
+      (t, i) => Number.isFinite(t) && t >= 0 && t < clip.duration && (!i || t > timing[i - 1]!),
+    )
+      ? timing
+      : wordStarts(
+          clip.getChannelData(0),
+          clip.sampleRate,
+          words.map((word) => word.textContent!),
+        );
   let index = -1;
   let frame: number;
   function update() {
@@ -364,11 +400,11 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
     let ended = Promise.resolve();
     for (const { phrase, example, words } of parts) {
       if (signal.aborted) return;
-      const { clip, fallback } =
+      const { clip, fallback, starts } =
         example && language
           ? await pronunciation(ctx, language, phrase, signal)
           : {
-              clip: await narration(ctx, phrase, voice, signal),
+              ...(await narration(ctx, phrase, voice, signal, (words?.length ?? 0) > 1)),
               fallback: false,
             };
       await ended;
@@ -381,7 +417,7 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
         source.onended = () => resolve();
       });
       source.start();
-      if (words?.length) followWords(source, words, signal);
+      if (words?.length) followWords(source, words, signal, starts);
       button.dataset.playing = "playing";
       const hint = reading ? "Tap a word to read from there." : "Tap again to stop";
       notice.textContent = fallback
@@ -435,7 +471,19 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
   read.title = "Read the reply with Scribe’s cloud voice";
   read.onclick = () => void playClips(read, clips(), speaker, language);
 
+  function guide(text: string) {
+    const span = document.createElement("span");
+    span.className = text.includes("\n") ? "reading-guide verse" : "reading-guide";
+    span.dir = "ltr";
+    span.title = "Pronunciation guide";
+    span.textContent = text;
+    return span;
+  }
   for (const [index, part] of parts.entries()) {
+    if (part.silent) {
+      body.append(guide(part.phrase));
+      continue;
+    }
     let parent = body;
     if (part.example) {
       const button = document.createElement("button");
@@ -461,15 +509,9 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
       spans[index]!.push(word);
       parent.append(word);
     }
-    if (part.reading) {
-      const guide = document.createElement("span");
-      guide.className = "reading-guide";
-      guide.dir = "ltr";
-      guide.title = "Pronunciation guide";
-      guide.textContent = part.reading;
-      body.append(" ", guide);
-    }
+    if (part.reading) body.append(" ", guide(part.reading));
   }
+  read.hidden = !spans.some((group) => group.length);
 
   // Capture word taps before the example button can start a standalone clip.
   body.addEventListener(

@@ -9,13 +9,13 @@ import {
   speakers,
   narrationChunks,
 } from "../src/voices.ts";
-import { wordStarts } from "../src/word-timing.ts";
+import { wordStarts, alignWords } from "../src/word-timing.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
 import { languages } from "../src/languages.ts";
 import { synthesize } from "../src/synthesis.ts";
-import { latinTokens, speechSegments } from "../src/neural.ts";
+import { latinTokens, speechSegments, frameStarts, renderPhrase } from "../src/neural.ts";
 
 test("Latin macrons preserve the vowel and ligatures expand", () => {
   const vocab = { s: 7, a: 23, l: 0, v: 12, e: 28 };
@@ -152,6 +152,53 @@ test("long repeated passages keep distinct word offsets within the speech limit"
   assert.ok(clips.every((c) => c.example && c.phrase.length <= 300));
   assert.equal(clips.map((c) => c.phrase).join(" "), text);
   assert.equal(clips[1].start, clips[0].phrase.length + 1);
+});
+
+test("standalone Farsi readings never enter narration or word highlighting", () => {
+  const verse = "Beni Ādam aʿzā-ye yek peykar-and\nĀfarīnash az yek ʿonsor va gohar-and";
+  const fragment = "chu nā-hā-ye hasti be-gej mord...";
+  const reply =
+    fragment + " actually, let me give it to you properly:\n\n" + verse + "\n\nTake your time.";
+  const parts = replyParts(reply, "farsi");
+  assert.deepEqual(
+    parts.filter((p) => p.silent).map((p) => p.phrase),
+    [fragment, verse],
+  );
+  assert.deepEqual(
+    speechFrom(parts).map((p) => p.phrase),
+    ["actually, let me give it to you properly:", "Take your time."],
+  );
+  assert.deepEqual(portions("«بنی آدم»\n[" + verse + "] means children of Adam.", "farsi"), [
+    { phrase: "بنی آدم", example: true },
+    { phrase: "means children of Adam.", example: false },
+  ]);
+  assert.deepEqual(portions("[salam]\n[sobh bekhayr]", "farsi"), []);
+  assert.equal(portions("The poem is by Saʿdī.", "farsi")[0].phrase, "The poem is by Saʿdī.");
+  assert.equal(portions("Rōma est in Italiā.", "latin").length, 1);
+});
+
+test("neural word starts follow token durations and joined clip sample offsets", async () => {
+  const frames = Float32Array.of(1, 2, 3, 1, 1, 3, 1);
+  assert.deepEqual(frameStarts([1, 0, 3, 0, 4, 0, 2], 3, frames, 12 * 256), [0, 7 * 256]);
+  assert.equal(frameStarts([1, 0], 3, frames, 12 * 256), undefined);
+  const { pcm, starts } = await renderPhrase("abc ".repeat(23), false, async () => ({
+    samples: new Float32Array(22050),
+    starts: [0, 11025],
+  }));
+  assert.equal(pcm.length, 44100);
+  assert.deepEqual(starts, [0, 0.5, 1, 1.5]);
+});
+
+test("English alignment preserves repeats and interpolates gaps without shifting later words", () => {
+  const heard = ["Here's", "a", "tip", "um", "try", "try", "again"].map((word, i) => ({
+    word,
+    start: i / 2,
+    end: (i + 1) / 2,
+  }));
+  assert.deepEqual(alignWords("Here’s a tip. Try, try again!", heard), [0, 0.5, 1, 2, 2.5, 3]);
+  assert.deepEqual(alignWords("Here's a tip, try this try again", heard), [0, 0.5, 1, 2, 2.25, 2.5, 3]);
+  assert.equal(alignWords("A wholly different sentence", heard), undefined);
+  assert.equal(alignWords("Empty", []), undefined);
 });
 
 test("word highlights follow voiced audio, skipping silence and resetting for each clip", () => {
