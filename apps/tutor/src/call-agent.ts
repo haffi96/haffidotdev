@@ -9,7 +9,7 @@ export class Call extends VoiceAgent<Env> {
   static override options = { sendIdentityOnConnect: false };
   private clients = new Map<
     string,
-    { key: string; lesson: string; timer?: ReturnType<typeof setTimeout> }
+    { key: string; lesson: string; session: string; timer?: ReturnType<typeof setTimeout> }
   >();
   private english = new WorkersAITTS(this.env.AI, { model: "@cf/deepgram/aura-2-en", speaker: "luna" });
   override createTranscriber() {
@@ -72,6 +72,7 @@ export class Call extends VoiceAgent<Env> {
 
   override onConnect(connection: Connection, context: ConnectionContext) {
     this.clients.set(connection.id, {
+      session: context.request.headers.get("X-Scribe-Session")!,
       lesson: context.request.headers.get("X-Scribe-Lesson")!,
       key: context.request.headers.get("X-Scribe-IP")!,
     });
@@ -117,10 +118,13 @@ export class Call extends VoiceAgent<Env> {
     const lesson = this.env.LESSONS.getByName(client.lesson);
     const id = crypto.randomUUID();
     signal.addEventListener("abort", () => this.ctx.waitUntil(lesson.interruptCall(id)), { once: true });
-    const response = await lesson.fetch("https://lesson.internal/call/" + id, {
-      method: "POST",
-      body: text,
-    });
+    const response = await lesson.fetch(
+      "https://lesson.internal/call/" + id + "?session=" + client.session,
+      {
+        method: "POST",
+        body: text,
+      },
+    );
     if (!response.ok || !response.body) return "Could you try that again?";
     return spokenText(response.body, signal);
   }

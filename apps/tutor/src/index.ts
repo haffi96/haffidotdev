@@ -2,7 +2,14 @@ import { getAgentByName } from "agents";
 import { Call } from "./call-agent";
 import { DurableObject } from "cloudflare:workers";
 import type { OpenCodeWorkerd } from "@opencode/sdk/workerd";
-import { isLanguage, languages, type Language, type Message } from "./languages";
+import {
+  isLanguage,
+  languages,
+  lessonId,
+  type LessonSummary,
+  type Language,
+  type Message,
+} from "./languages";
 import { page } from "./page";
 import { speak, Speech } from "./speech-container";
 export { Speech, Call };
@@ -20,7 +27,14 @@ export interface Env {
 
 const baseURL = "https://workers-ai.invalid/v1";
 
+type Entry = Omit<LessonSummary, "language"> & { sessionID: string };
+
+function lessonTitle(text: string) {
+  return Array.from(text.trim().replace(/\s+/g, " ")).slice(0, 100).join("") || "Language lesson";
+}
+
 interface LiveTurn {
+  sessionID?: string;
   id: string;
   respond: (response: Response) => void;
 }
@@ -114,6 +128,39 @@ export class Lesson extends DurableObject<Env> {
   private host?: Promise<OpenCodeWorkerd.Interface>;
   private busy = false;
   private live?: LiveTurn;
+  private migration?: Promise<void>;
+
+  // Older versions kept just one OpenCode ID per browser and language.
+  // Index it once, without copying the messages or starting a new session.
+  private async indexOriginal() {
+    const kv = this.ctx.storage.kv;
+    const sessionID = kv.get<string>("current");
+    if (!sessionID) return;
+    const host = await this.getHost();
+    const session = await host.sessions.get({ sessionID });
+    const { data } = await host.message.list({ sessionID, type: "user", order: "asc", limit: 1 });
+    const first = data[0];
+    const id = crypto.randomUUID();
+    const title = first?.type === "user" ? lessonTitle(first.text) : "Earlier lesson";
+    kv.put<Entry>("lesson:" + id, { id, sessionID, title, updated: session.time.updated });
+    kv.put("latest", id);
+    kv.delete("current");
+  }
+
+  private ensureIndex() {
+    return (this.migration ??= this.indexOriginal().catch((error) => {
+      this.migration = undefined;
+      throw error;
+    }));
+  }
+
+  async listLessons() {
+    await this.ensureIndex();
+    return Array.from(
+      this.ctx.storage.kv.list<Entry>({ prefix: "lesson:" }),
+      ([, { id, title, updated }]) => ({ id, title, updated }),
+    );
+  }
 
   // An empty browser history should not initialize the SDK or write to storage.
   private getHost() {
@@ -130,11 +177,12 @@ export class Lesson extends DurableObject<Env> {
 
   async interruptCall(id: string) {
     if (this.live?.id !== id) return;
-    const sessionID = this.ctx.storage.kv.get<string>("current");
+    const sessionID = this.live.sessionID;
     if (sessionID) await (await this.getHost()).sessions.interrupt({ sessionID });
   }
 
   override async fetch(request: Request) {
+    await this.ensureIndex();
     if (this.busy && request.method !== "GET")
       return new Response("A lesson is already in progress. Try again in a moment.", { status: 409 });
     // Only the Call object can use this internal route. Normal requests receive history.
@@ -153,12 +201,22 @@ export class Lesson extends DurableObject<Env> {
     if (writing) this.busy = true;
     try {
       const kv = this.ctx.storage.kv;
-      let sessionID = kv.get<string>("current");
+      const id =
+        new URL(request.url).searchParams.get("session") ||
+        kv.get<string>("latest") ||
+        crypto.randomUUID();
+      const entry = kv.get<Entry>("lesson:" + id);
+      let sessionID = entry?.sessionID;
       if (!sessionID && request.method !== "POST") return Response.json([]);
       const host = await this.getHost();
       if (request.method === "DELETE") {
         if (sessionID) await host.sessions.remove({ sessionID });
-        kv.delete("current");
+        kv.delete("lesson:" + id);
+        if (kv.get("latest") === id) {
+          const [next] = (await this.listLessons()).sort((a, b) => b.updated - a.updated);
+          if (next) kv.put("latest", next.id);
+          else kv.delete("latest");
+        }
         return Response.json([]);
       }
       if (request.method === "POST") {
@@ -170,8 +228,15 @@ export class Lesson extends DurableObject<Env> {
             location: { directory: "/lesson" },
           });
           sessionID = session.id;
-          kv.put("current", sessionID);
         }
+        kv.put<Entry>("lesson:" + id, {
+          id,
+          sessionID,
+          title: entry?.title ?? lessonTitle(text),
+          updated: Date.now(),
+        });
+        kv.put("latest", id);
+        if (this.live) this.live.sessionID = sessionID;
         await host.sessions.prompt({ sessionID, text });
         try {
           await host.experimental.session.wait({ sessionID }, { signal: AbortSignal.timeout(60000) });
@@ -216,9 +281,7 @@ function browserId(request: Request) {
     .map((c) => c.trim())
     .find((c) => c.startsWith(cookieName + "="))
     ?.slice(cookieName.length + 1);
-  return id && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
-    ? id
-    : undefined;
+  return id && lessonId.test(id) ? id : undefined;
 }
 
 function limited() {
@@ -246,6 +309,20 @@ async function route(request: Request, env: Env): Promise<Response> {
   const spoken = url.pathname.match(/^\/transcribe\/(fa|la|en)$/)?.[1];
   // Use the edge-provided address so clearing the browser cookie cannot reset quotas.
   const key = request.headers.get("CF-Connecting-IP") ?? "local";
+  if (request.method === "GET" && url.pathname === "/history") {
+    const id = browserId(request);
+    if (!id) return Response.json([]);
+    const groups = await Promise.all(
+      Object.keys(languages).map(async (language) => {
+        const entries = await env.LESSONS.getByName(`${language}:${id}`).listLessons();
+        return entries.map((entry) => ({ ...entry, language }));
+      }),
+    );
+    return Response.json(groups.flat().sort((a, b) => b.updated - a.updated));
+  }
+  const session = url.searchParams.get("session");
+  if (session !== null && !lessonId.test(session))
+    return new Response("Invalid lesson.", { status: 400 });
   const call = url.pathname.match(/^\/agents\/call\/([a-z]+)$/)?.[1];
   if (call && isLanguage(call)) {
     const id = browserId(request);
@@ -260,6 +337,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     const agent = await getAgentByName(env.CALLS, `${call}-${lesson}`);
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
+    headers.set("X-Scribe-Session", session ?? "");
     headers.set("X-Scribe-IP", key);
     headers.set("X-Scribe-Lesson", `${call}:${id}`);
     return agent.fetch(url.origin + url.pathname, { headers });
@@ -302,7 +380,10 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   // Never route anonymous traffic to the original language-only objects.
   const lesson = env.LESSONS.getByName(`${language}:${id}`);
-  return lesson.fetch(url.origin + url.pathname, { method: request.method, body });
+  return lesson.fetch(url.origin + url.pathname + (session ? "?session=" + session : ""), {
+    method: request.method,
+    body,
+  });
 }
 
 export default {

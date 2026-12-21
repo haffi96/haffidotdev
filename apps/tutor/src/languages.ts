@@ -42,3 +42,12 @@ export type Message = { role: "user" | "assistant"; text: string };
 export function isLanguage(value: string): value is Language {
   return Object.hasOwn(languages, value);
 }
+
+export interface LessonSummary {
+  id: string;
+  language: Language;
+  title: string;
+  updated: number;
+}
+
+export const lessonId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

@@ -1,7 +1,8 @@
+import { lessonHistory } from "./history";
 import { startCall } from "./call";
 import { record } from "./recorder";
-import { play, renderExamples, stop } from "./playback";
-import { isLanguage, languages, type Language, type Message } from "./languages";
+import { closePicker, play, renderExamples, stop } from "./playback";
+import { isLanguage, languages, lessonId, type Language, type Message } from "./languages";
 
 const byId = (id: string) => document.getElementById(id)!;
 const text = document.querySelector("textarea")!;
@@ -9,10 +10,20 @@ const thread = byId("thread");
 const messages = byId("messages");
 const status = byId("status");
 const tabs = document.querySelectorAll<HTMLButtonElement>("nav button");
-const saved = location.hash.slice(1);
+const [saved = "", savedId = ""] = location.hash.slice(1).split("/");
 let language: Language = isLanguage(saved) ? saved : "norse";
 let busy = false;
-const drafts = new Map<Language, string>();
+let session = "";
+const drafts = new Map<string, string>();
+const active = new Map<Language, string>();
+const shelf = lessonHistory(select, (item) => {
+  drafts.delete(item.id);
+  if (active.get(item.language) === item.id) active.delete(item.language);
+  if (language === item.language && session === item.id) {
+    text.value = "";
+    select(language, crypto.randomUUID());
+  }
+});
 
 const theme = byId("theme");
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -63,13 +74,20 @@ function show(history: Message[]) {
   thread.scrollTop = history.length ? thread.scrollHeight : 0;
 }
 
-async function lesson(method: "GET" | "POST" | "DELETE", body?: string) {
+function lock(active: boolean) {
+  busy = active;
+  byId("entries").inert = active;
+  document
+    .querySelectorAll<HTMLButtonElement>("nav button, #reset, main button")
+    .forEach((button) => (button.disabled = active));
+  text.readOnly = active;
+}
+
+async function lesson(method: "GET" | "POST", body?: string) {
   if (busy) return;
   stop();
-  busy = true;
-  const controls = document.querySelectorAll<HTMLButtonElement>("nav button, #reset, main button");
-  controls.forEach((button) => (button.disabled = true));
-  text.readOnly = true;
+  closePicker();
+  lock(true);
   status.textContent = method === "POST" ? "Scribe is writing…" : "";
   if (body) {
     byId("welcome").hidden = true;
@@ -79,13 +97,12 @@ async function lesson(method: "GET" | "POST" | "DELETE", body?: string) {
   }
   let failure;
   try {
-    const response = await fetch("/lesson/" + language, { method, body });
+    const response = await fetch("/lesson/" + language + "?session=" + session, { method, body });
     if (response.status === 429) failure = "Message limit reached. Try again in a minute.";
     if (response.status === 400) failure = await response.text();
     if (!response.ok) throw new Error();
     show(await response.json());
     status.textContent = "";
-    if (method === "DELETE") text.value = "";
   } catch {
     if (body) {
       messages.lastElementChild?.remove();
@@ -98,18 +115,23 @@ async function lesson(method: "GET" | "POST" | "DELETE", body?: string) {
         ? "No reply received. Your message is ready to retry."
         : "Couldn’t load the lesson. Select the language to retry.");
   } finally {
-    busy = false;
-    controls.forEach((button) => (button.disabled = false));
-    text.readOnly = false;
+    if (method === "POST") await shelf.refresh();
+    lock(false);
     if (method === "POST") text.focus();
   }
 }
 
-function select(next: Language) {
+function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? crypto.randomUUID()) {
   if (busy) return;
-  drafts.set(language, text.value);
+  stop();
+  status.textContent = "";
+  if (session && text.value) drafts.set(session, text.value);
+  else drafts.delete(session);
+  session = id;
+  active.set(next, session);
+  shelf.select(session);
   language = next;
-  history.replaceState(null, "", "#" + language);
+  history.replaceState(null, "", "#" + language + "/" + session);
   const subject = languages[language];
   document.documentElement.dataset.language = language;
   tabs.forEach((tab) => tab.setAttribute("aria-pressed", String(tab.dataset.language === language)));
@@ -124,7 +146,7 @@ function select(next: Language) {
   byId("intro").textContent = subject.introduction;
   byId("reading").textContent = subject.reading;
   text.placeholder = "Ask a question or write in " + subject.name + "…";
-  text.value = drafts.get(language) ?? "";
+  text.value = drafts.get(session) ?? "";
   byId("letters").replaceChildren(
     ...subject.letters.split(" ").map((letter) => {
       const button = document.createElement("button");
@@ -139,7 +161,7 @@ function select(next: Language) {
     }),
   );
   show([]);
-  void lesson("GET");
+  if (shelf.has(language, session) || session === savedId) void lesson("GET");
 }
 
 for (const tab of tabs) {
@@ -148,10 +170,6 @@ for (const tab of tabs) {
     if (isLanguage(value)) select(value);
   };
 }
-byId("reset").onclick = () => {
-  if (confirm("Delete the current " + languages[language].name + " conversation and start again?"))
-    void lesson("DELETE");
-};
 document.querySelectorAll<HTMLButtonElement>("#ideas button").forEach((button, i) => {
   button.onclick = () => {
     const subject = languages[language];
@@ -175,10 +193,11 @@ text.onkeydown = (event) => {
 };
 function voiceMode(active: boolean) {
   stop();
+  closePicker();
   busy = active;
   status.textContent = "";
   document
-    .querySelectorAll<HTMLElement>("nav, #reset, #thread, footer")
+    .querySelectorAll<HTMLElement>("nav, #reset, #thread, footer, #entries")
     .forEach((element) => (element.inert = active));
 }
 
@@ -197,7 +216,8 @@ byId("mic").onclick = () => {
 byId("call").onclick = () => {
   if (busy) return;
   voiceMode(true);
-  startCall(language, async (notice) => {
+  startCall(language, session, async (notice) => {
+    await shelf.refresh();
     voiceMode(false);
     await lesson("GET");
     if (notice) status.textContent = notice;
@@ -212,4 +232,8 @@ preview.onclick = () => {
   void play(preview, language, phrase.trim());
 };
 window.addEventListener("pagehide", stop);
-select(language);
+lock(true);
+void shelf.refresh().then(() => {
+  lock(false);
+  select(language, lessonId.test(savedId) ? savedId : undefined);
+});

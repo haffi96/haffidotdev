@@ -7,8 +7,8 @@ const mute = byId("mute");
 const hangup = byId("hangup");
 const state = byId("call-state");
 
-export function startCall(language: Language, done: (notice: string) => void) {
-  const options = { agent: "call", name: language };
+export function startCall(language: Language, session: string, done: (notice: string) => void) {
+  const options = { agent: "call", name: language, query: { session } };
   const transport = new WebSocketVoiceTransport(options);
   const client = new VoiceClient({ ...options, transport, maxTranscriptMessages: 4 });
   const lifetime = new AbortController();

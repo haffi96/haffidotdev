@@ -42,6 +42,80 @@ const landscape = `<svg class="landscape" aria-hidden="true" viewBox="0 0 400 16
   <path d="M19 129h364M51 135h85m17 0h101m16 0h65M90 141h78m40 0h86m-160 6h92m-56 6h35m40-6h12"/>
 </svg>`;
 
+const closeIcon = icon('<path d="m6 6 12 12M6 18 18 6"/>');
+const tick = icon('<path d="m4 12 5 5L20 6"/>');
+const choices = [
+  ["cloud", "Cloud", "Cloudflare reads your phrase aloud.", '<path d="M6 19a5 5 0 1 1 .7-10A6.5 6.5 0 0 1 19 10a4.5 4.5 0 0 1-1 9Z"/>'],
+  ["device", "Device", "Local neural voice. Up to 75 MB to download.", '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>'],
+  ["basic", "Basic", "Fast local voice with a simpler sound.", '<path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>'],
+] as const;
+
+const subjects = [
+  ["norse", "Þ", "Old West Norse and sagas"],
+  ["farsi", "س", "Everyday Persian and poetry"],
+  ["latin", "Ā", "Classical Latin and Roman prose"],
+] as const;
+
+const historyPanel = `
+<dialog id="history" aria-labelledby="history-title">
+  <div class="flex items-center justify-between">
+    <h2 id="history-title">Lesson history</h2>
+    <button class="dismiss" id="hide-history" aria-label="Hide history">${closeIcon}</button>
+  </div>
+  <label class="search-box flex items-center gap-2">
+    ${icon('<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>')}
+    <input id="search" type="search" aria-label="Search lesson titles" placeholder="Search lessons">
+  </label>
+  <div id="filters" role="group" aria-label="Filter lesson history" class="flex">
+    <button data-filter="all" aria-pressed="true">All</button>
+    ${subjects.map(([key])=>`<button data-filter="${key}" aria-pressed="false">${languages[key].name}</button>`).join("")}
+  </div>
+  <p class="resume-hint">Select a lesson to continue.</p>
+  <div id="entries" aria-label="Saved lessons"></div>
+  <div id="history-hint" role="status"></div>
+  <p class="storage-hint flex items-center gap-2">${icon('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h1"/>')}History is tied to this browser.</p>
+</dialog>
+<template id="entry">
+  <div class="entry">
+    <button class="resume">
+      <span class="meta flex items-center gap-2"><span></span><time></time></span>
+      <span class="entry-title" dir="auto"></span>
+    </button>
+    <button class="remove" title="Delete lesson">${icon('<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>')}</button>
+  </div>
+</template>`;
+
+const dialogs = `
+<dialog class="sheet" id="new-lesson" aria-labelledby="new-title" aria-describedby="new-hint">
+  <button class="dismiss" aria-label="Close">${closeIcon}</button>
+  <h2 id="new-title">New lesson</h2>
+  <p id="new-hint">Pick a language to start fresh. Your previous lessons stay in history.</p>
+  ${subjects.map(([key,letter,hint])=>`<button class="subject option" data-subject="${key}">
+    <span class="seal" aria-hidden="true">${letter}</span>
+    <span>${languages[key].name}<small>${hint}</small></span>
+    ${icon('<path d="M5 12h14m-6-6 6 6-6 6"/>')}
+  </button>`).join("")}
+</dialog>
+<dialog class="sheet" id="delete-lesson" aria-labelledby="delete-title" aria-describedby="delete-note">
+  <button class="dismiss" aria-label="Close">${closeIcon}</button>
+  <h2 id="delete-title">Delete lesson?</h2>
+  <p id="delete-note">This permanently removes <strong id="deleting" dir="auto"></strong> and all its messages.</p>
+  <div class="flex gap-2 justify-end"><button id="keep">Cancel</button><button id="delete">Delete lesson</button></div>
+</dialog>`;
+
+const playerPicker = `
+<div class="player-picker">
+  <button id="mode" aria-expanded="false" aria-controls="engines" class="flex items-center gap-1">
+    <span class="flex items-center gap-1"></span>${icon('<path d="m6 10 6 6 6-6"/>')}
+  </button>
+  <div id="engines" role="group" aria-label="Pronunciation engine" hidden>
+    <h3>Pronunciation voice</h3>
+    ${choices.map(([key,label,hint,path])=>`<button class="option" data-engine="${key}" aria-pressed="false">
+      ${icon(path)}<span>${label}<small>${hint}</small></span>${tick}
+    </button>`).join("")}
+  </div>
+</div>`;
+
 export const page = `<!doctype html>
 <html lang="en" data-language="norse">
 <head>
@@ -51,7 +125,10 @@ export const page = `<!doctype html>
 </head>
 <body>
 <header>
-  <div class="brand flex items-center gap-2">${icon(book)} Scribe</div>
+  <div class="flex items-center gap-2">
+    <button id="toggle-history" aria-label="Show history" title="Show history" aria-expanded="false" aria-controls="history">${icon('<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/>')}</button>
+    <div class="brand flex items-center gap-2">${icon(book)} Scribe</div>
+  </div>
   <nav aria-label="Lesson language" class="flex">
     ${Object.entries(languages).map(([key,language]) => `<button data-language="${key}">${language.name}</button>`).join("")}
   </nav>
@@ -60,9 +137,11 @@ export const page = `<!doctype html>
       ${icon('<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>')}
       ${icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>')}
     </button>
-    <button id="reset" class="flex items-center gap-2">${icon('<path d="M12 5v14M5 12h14"/>')} New lesson</button>
+    <button id="reset" aria-haspopup="dialog" class="flex items-center gap-2">${icon('<path d="M12 5v14M5 12h14"/>')} New lesson</button>
   </div>
 </header>
+<div id="workspace">
+${historyPanel}
 <main class="flex flex-col">
   <section id="thread" aria-label="Lesson" tabindex="0">
     <div id="welcome" class="text-center">
@@ -102,9 +181,11 @@ export const page = `<!doctype html>
         </div>
       </div>
     </form>
-    <footer class="flex items-center justify-center gap-2"><select id="mode" aria-label="Pronunciation engine" title="Cloud sends the phrase to Cloudflare. Device and Basic run locally."><option value="cloud">Cloud</option><option value="device">Device</option><option value="basic">Basic</option></select><a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></footer>
+    <footer class="flex items-center justify-center gap-2">${playerPicker}<a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a><button type="button" id="speed" aria-label="Slow playback" aria-pressed="false">Normal</button></footer>
   </section>
 </main>
+</div>
+${dialogs}
 <section id="conversation" hidden aria-label="Call Scribe">
   <div class="call-title">Scribe <span>·</span> <span id="subject"></span></div>
   <div id="orb" aria-hidden="true"></div>

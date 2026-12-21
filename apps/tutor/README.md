@@ -2,8 +2,13 @@
 
 A conversational language tutor at [scribe.haffi.dev](https://scribe.haffi.dev). Choose Old Norse,
 Farsi or Latin. The conversation, reading and quiz buttons fill in an editable first message.
-Enter sends a message, Shift+Enter inserts a line break. **New lesson** removes the current
-language's OpenCode session after confirmation.
+Enter sends a message, Shift+Enter inserts a line break. **New lesson** opens a language chooser.
+A new lesson appears in history when you send a message or speak to Scribe on a call.
+Use the sidebar button beside Scribe to show or hide history. Search by first message or
+filter by language. Select a lesson to resume it or use its trash button to delete it.
+
+The pronunciation menu below the composer explains **Cloud**, **Device** and **Basic**.
+Scribe remembers your playback choice and desktop sidebar setting in this browser.
 
 Scribe follows your device's light or dark setting until you use the moon or sun button
 beside **New lesson**. Your browser remembers the choice when local storage is available.
@@ -12,8 +17,8 @@ beside **New lesson**. Your browser remembers the choice when local storage is a
 
 - Scribe opens without sign-in. A random, secure, HTTP-only cookie identifies a browser
   profile for one year. People who use the same browser profile share its lessons.
-  Clearing the cookie loses access to the history. Use **New lesson** to delete the
-  current session before clearing cookies. The old shared sessions are retained separately
+  Clearing the cookie loses access to the history. Delete unwanted lessons from
+  the sidebar before clearing cookies. The old shared sessions are retained separately
   and cannot be reached through the public routes.
 - Each IP address can make up to five call connections, 12 combined chat and call turns,
   and 30 combined speech requests, call sentences and transcriptions per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
@@ -22,6 +27,9 @@ beside **New lesson**. Your browser remembers the choice when local storage is a
 - Each browser and language pair gets its own SQLite Durable Object with an
   [OpenCode Workerd host](https://opencode.ai/docs/build/sdk/cloudflare/). The first lesson
   request loads the SDK to keep script startup within the Worker CPU budget.
+  The object indexes session IDs, first-message titles and activity times. Existing
+  single-session histories are indexed on first access. Chat and calls use the selected
+  lesson ID within the current browser and language. The URL alone cannot grant access.
 - The SDK owns sessions, history and turn execution. The adapter sends the teaching prompt and
   up to 25 recent conversation messages to [GLM-5.3 on Workers AI](https://developers.cloudflare.com/ai/models/%40cf/zai-org/glm-5.3/).
   Model use can incur charges, including during local development. The UI shows the latest
@@ -40,6 +48,8 @@ local database and remote Workers AI.
 pnpm dev
 ```
 
+Run `node --test scripts/history.test.mjs` against the local dev server to check session
+isolation, reopening and deletion. This uses two Workers AI prompts with a fresh cookie.
 Run `pnpm build` again after editing the browser script or CSS. Run `pnpm check` and
 `pnpm build` at the repository root before deploying. Deploy manually with `pnpm deploy:tutor`
 from the root. Development and deployment run `pnpm voices` using a local Docker build. It

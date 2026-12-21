@@ -8,7 +8,9 @@ let context: AudioContext | undefined;
 let current: { button: HTMLButtonElement; source?: AudioBufferSourceNode } | undefined;
 let engine: Promise<{ speak: Engine; wasm: ArrayBuffer }> | undefined;
 
-const mode = document.querySelector<HTMLSelectElement>("#mode")!;
+const mode = document.querySelector<HTMLButtonElement>("#mode")!;
+const menu = document.getElementById("engines")!;
+const options = menu.querySelectorAll<HTMLButtonElement>("button");
 let worker: Worker | undefined;
 let loaded: Language | undefined;
 let cancel: (() => void) | undefined;
@@ -19,10 +21,61 @@ function unload() {
   loaded = undefined;
 }
 
-mode.onchange = () => {
+export function closePicker() {
+  menu.hidden = true;
+  mode.setAttribute("aria-expanded", "false");
+}
+
+function choose(option: HTMLButtonElement) {
   stop();
   unload();
+  mode.value = option.dataset.engine!;
+  const label = option.querySelector("span")!.firstChild!.textContent!;
+  mode.title = "Pronunciation voice · " + option.querySelector("small")!.textContent;
+  mode.setAttribute("aria-label", "Pronunciation voice, " + label);
+  mode.querySelector("span")!.replaceChildren(option.querySelector("svg")!.cloneNode(true), label);
+  options.forEach((row) => row.setAttribute("aria-pressed", String(row === option)));
+  closePicker();
+}
+
+let preference = "cloud";
+try {
+  preference = localStorage.getItem("scribe-engine") ?? preference;
+} catch {}
+choose(Array.from(options).find((option) => option.dataset.engine === preference) ?? options[0]!);
+
+mode.onclick = () => {
+  if (!menu.hidden) return closePicker();
+  menu.hidden = false;
+  mode.setAttribute("aria-expanded", "true");
+  menu.querySelector<HTMLButtonElement>('[aria-pressed="true"]')!.focus();
 };
+options.forEach((option, i) => {
+  option.onclick = () => {
+    choose(option);
+    try {
+      localStorage.setItem("scribe-engine", mode.value);
+    } catch {}
+    mode.focus();
+  };
+  option.onkeydown = (event) => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      options[(i + (event.key === "ArrowUp" ? -1 : 1) + options.length) % options.length]!.focus();
+    }
+  };
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !menu.hidden) {
+    closePicker();
+    mode.focus();
+  }
+});
+function outside(event: Event) {
+  if (!menu.hidden && !mode.parentElement!.contains(event.target as Node)) closePicker();
+}
+document.addEventListener("pointerdown", outside);
+document.addEventListener("focusin", outside);
 
 async function naturalVoice(ctx: AudioContext, language: Language, phrase: string, slow: boolean) {
   if (phrase === languages[language].greeting) {
