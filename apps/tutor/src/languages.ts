@@ -20,7 +20,7 @@ export const languages = {
     reading: "Explore a poem",
     passage: "Saʿdi, Golestān, chapter 1, story 10 — بنی آدم اعضایِ یکدیگرند",
     prompt:
-      "Teach Persian (Farsi), starting with modern Iranian Persian. Explain spoken versus formal forms and switch to Classical Persian for historical texts. Give Persian script on its own line, transliteration and English meaning for new expressions. Accept romanized replies. For example, صبح بخیر is sobh bekhayr (good morning).",
+      "Teach Persian (Farsi), starting with modern Iranian Persian. Explain spoken versus formal forms and switch to Classical Persian for historical texts. Give the Persian script and English meaning for new expressions. Accept romanized replies. For example, صبح بخیر is sobh bekhayr (good morning).",
   },
   latin: {
     name: "Latin",

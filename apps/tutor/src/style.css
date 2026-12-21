@@ -357,3 +357,15 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
   #speaker-picker { padding:18px }
   #speaker-picker p { margin-bottom:12px }
 }
+
+.reading-guide {
+  background: var(--panel); padding: .14em .36em; border-radius: 6px; box-decoration-break: clone;
+  font: italic .9em Georgia, serif;
+  color: var(--muted); unicode-bidi: isolate;
+}
+article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-radius: 4px }
+@media (hover:hover) {
+  article:has(.read-aloud[data-playing]) [data-part]:hover {
+    background: var(--playing); color: var(--rust); text-decoration: underline; text-underline-offset: 3px;
+  }
+}

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { SpeechPool } from "../src/speech-pool.ts";
-import { portions, isSpeaker, speakers, narrationChunks } from "../src/voices.ts";
+import {
+  portions,
+  replyParts,
+  speechFrom,
+  isSpeaker,
+  speakers,
+  narrationChunks,
+} from "../src/voices.ts";
 import { spokenText } from "../src/call-audio.ts";
 import test from "node:test";
 import espeak from "espeak-ng";
@@ -59,6 +66,57 @@ test("call audio preserves the order of English and target-language voices", () 
     { phrase: "صبح بخیر", example: true },
   ]);
   assert.deepEqual(portions("«Salvē»!"), [{ phrase: "Salvē", example: true }]);
+});
+
+test("reading guides are visible but only the examples and meanings are spoken", () => {
+  const text = "Try «صبح بخیر» [sobh bekhayr] for good morning, then «سلام» [salām].";
+  const parts = replyParts(text);
+  assert.deepEqual(
+    parts.filter((p) => p.example).map((p) => p.reading),
+    ["sobh bekhayr", "salām"],
+  );
+  assert.deepEqual(portions(text), [
+    { phrase: "Try", example: false },
+    { phrase: "صبح بخیر", example: true },
+    { phrase: "for good morning, then", example: false },
+    { phrase: "سلام", example: true },
+  ]);
+});
+
+test("recognize older guides without suppressing translations or grammar notes", () => {
+  assert.equal(replyParts("«سلام» (salām)")[0].reading, "salām");
+  assert.deepEqual(portions("«سلام» (salām) — hello"), [
+    { phrase: "سلام", example: true },
+    { phrase: "— hello", example: false },
+  ]);
+  assert.equal(portions("«Salvē»\nHello — a greeting")[1].phrase, "Hello — a greeting");
+  assert.equal(replyParts("«صبح بخیر» (sobh bekhayr) means good morning")[0].reading, "sobh bekhayr");
+  assert.equal(replyParts("«سلام»\nsalām\nHello")[0].reading, "salām");
+  assert.equal(replyParts("«Salvē» (sahl-WAY)")[0].reading, "sahl-WAY");
+  assert.equal(replyParts("«سلام»\nTransliteration: salam\nMeaning: hello")[0].reading, "salam");
+  for (const note of [
+    "(hello)",
+    "(singular)",
+    "(a well-known greeting)",
+    "means hello.",
+    "[unfinished",
+  ]) {
+    assert.equal(portions("«Salvē» " + note)[1].phrase, note);
+  }
+});
+
+test("seeking starts at the chosen occurrence and continues across voices, skipping guides", () => {
+  const parts = replyParts("Again and again say «حال شما» [hāl-e shomā] with me.");
+  assert.deepEqual(speechFrom(parts, 0, 10), [
+    { phrase: "again say", example: false },
+    { phrase: "حال شما", example: true },
+    { phrase: "with me.", example: false },
+  ]);
+  assert.deepEqual(speechFrom(parts, 1, 4), [
+    { phrase: "شما", example: true },
+    { phrase: "with me.", example: false },
+  ]);
+  assert.deepEqual(speechFrom(parts, 2, 6), [{ phrase: "me.", example: false }]);
 });
 
 test("call streaming speaks only public text across split UTF-8 and SSE frames", async () => {

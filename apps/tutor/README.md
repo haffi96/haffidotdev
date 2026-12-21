@@ -12,6 +12,12 @@ the English voice for **Read aloud** under a reply and for your next call in any
 The **Pronunciation accuracy** menu controls marked examples in chat. Scribe remembers
 both choices and the desktop sidebar setting in this browser.
 
+While **Read aloud** is playing, tap a word in that reply to continue from there.
+With playback off, tapping an example plays just that phrase. Italic pronunciation
+guides are silent. For example, in `«سلام» [salām] means “hello”`, only the Persian
+greeting and the English explanation are spoken. New replies mark guides with
+square brackets. Older lessons use the same display when a guide can be identified.
+
 Scribe follows your device's light or dark setting until you use the moon or sun button
 beside **New lesson**. Your browser remembers the choice when local storage is available.
 

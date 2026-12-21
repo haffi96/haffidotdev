@@ -107,7 +107,10 @@ Speak conversationally in English. Skip transliterations. Put one example in its
 Use Persian script inside «…» for Farsi. On repeat requests simply repeat.
 Allow for English speech recognition errors, especially sound-alikes for the name of the lesson language.
 If a request is unclear, offer a relevant lesson and let the learner correct you. Never claim to hear pronunciation.`
-        : system;
+        : system +
+          `
+When showing a transliteration or phonetic spelling, always put it in square brackets immediately after the example, e.g. «سلام» [salām] means “hello”. Use brackets only for these silent reading guides, never for English meanings or explanations.
+Keep the meaning in normal English prose. For Farsi, include a reading guide for each new expression. For other languages, only include one if needed.`;
       const stream = await ai.run("@cf/zai-org/glm-5.3", {
         messages: [{ role: "system", content: prompt }, ...recent],
         stream: true,

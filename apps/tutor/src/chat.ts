@@ -1,7 +1,7 @@
 import { lessonHistory } from "./history";
 import { startCall } from "./call";
 import { record } from "./recorder";
-import { closePicker, play, renderExamples, stop, narrationButton, selectedSpeaker } from "./playback";
+import { closePicker, play, renderReply, stop, selectedSpeaker } from "./playback";
 import { isLanguage, languages, lessonId, type Language, type Message } from "./languages";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -60,11 +60,10 @@ function bubble({ role, text }: Message) {
   const label = document.createElement("strong");
   label.textContent = role === "user" ? "You" : "Scribe";
   const body = document.createElement("p");
-  if (role === "assistant") renderExamples(body, language, text);
-  else body.textContent = text;
   body.dir = "auto";
   item.append(label, body);
-  if (role === "assistant") item.append(narrationButton(language, text));
+  if (role === "assistant") item.append(renderReply(body, language, text));
+  else body.textContent = text;
   messages.append(item);
 }
 

@@ -1,4 +1,4 @@
-import { portions, speakers, isSpeaker, defaultSpeaker, narrationChunks, type Speaker } from "./voices";
+import { replyParts, speakers, isSpeaker, defaultSpeaker, speechFrom, type Speaker } from "./voices";
 import { type Language, languages } from "./languages";
 import { type Engine, synthesize } from "./synthesis";
 
@@ -90,7 +90,7 @@ async function naturalVoice(ctx: AudioContext, language: Language, phrase: strin
     const abort = () => controller.abort();
     cancel = abort;
     const timer = window.setTimeout(abort, 55000);
-    status.textContent = "Preparing cloud voice… Tap again to cancel.";
+    if (!current?.source) status.textContent = "Preparing cloud voice… Tap again to cancel.";
     try {
       const response = await fetch("/speak", {
         method: "POST",
@@ -107,7 +107,7 @@ async function naturalVoice(ctx: AudioContext, language: Language, phrase: strin
   }
   if (loaded !== language) {
     unload();
-    status.textContent = "Loading voice (up to 75 MiB)… Tap again to cancel.";
+    if (!current?.source) status.textContent = "Loading voice (up to 75 MiB)… Tap again to cancel.";
     worker = new Worker("/speech/voice-worker.js", { type: "module" });
     loaded = language;
   }
@@ -290,7 +290,8 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
   const notice = button.dataset.sample ? sampleStatus : status;
   button.dataset.playing = "loading";
   button.setAttribute("aria-pressed", "true");
-  if (button.classList.contains("read-aloud")) button.textContent = "Stop reading";
+  const reading = button.classList.contains("read-aloud");
+  if (reading) button.textContent = "Stop reading";
   notice.textContent = "Preparing audio…";
   try {
     // Unlock playback on the original tap, before downloading speech data on mobile.
@@ -303,7 +304,10 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
       const { clip, fallback } =
         example && language
           ? await pronunciation(ctx, language, phrase, signal)
-          : { clip: await narration(ctx, phrase, voice, signal), fallback: false };
+          : {
+              clip: await narration(ctx, phrase, voice, signal),
+              fallback: false,
+            };
       await ended;
       if (signal.aborted) return;
       const source = ctx.createBufferSource();
@@ -315,9 +319,12 @@ async function playClips(button: HTMLButtonElement, parts: Part[], voice: Speake
       });
       source.start();
       button.dataset.playing = "playing";
+      const hint = reading ? "Tap a word to read from there." : "Tap again to stop";
       notice.textContent = fallback
-        ? "Playing basic voice · Tap again to stop"
-        : "Playing · Tap again to stop";
+        ? "Playing basic voice · " + hint
+        : reading
+          ? hint
+          : "Playing · " + hint;
     }
     await ended;
     if (current === active) stop();
@@ -340,36 +347,66 @@ export function play(button: HTMLButtonElement, language: Language, phrase: stri
   return playClips(button, [{ phrase, example: true }], speaker, language);
 }
 
-export function narrationButton(language: Language, message: string) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "listen read-aloud";
-  button.textContent = "Read aloud";
-  button.title = "Read the reply with Scribe’s cloud voice";
-  button.onclick = () => {
-    const parts = portions(message).flatMap((part) =>
-      part.example ? [part] : narrationChunks(part.phrase).map((phrase) => ({ phrase, example: false })),
-    );
-    void playClips(button, parts, speaker, language);
-  };
-  return button;
-}
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
 
-export function renderExamples(body: HTMLElement, language: Language, message: string) {
-  // Only marked examples get inline pronunciation buttons.
-  for (const [index, part] of message.split(/«([^«»\n]{1,300})»/g).entries()) {
-    if (index % 2 === 0) {
-      body.append(part);
-      continue;
+export function renderReply(body: HTMLElement, language: Language, message: string) {
+  const parts = replyParts(message);
+  const read = document.createElement("button");
+  read.type = "button";
+  read.className = "listen read-aloud";
+  read.textContent = "Read aloud";
+  read.title = "Read the reply with Scribe’s cloud voice";
+  read.onclick = () => void playClips(read, speechFrom(parts), speaker, language);
+
+  for (const [index, part] of parts.entries()) {
+    let parent = body;
+    if (part.example) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "example listen";
+      button.lang = { norse: "non", farsi: "fa", latin: "la" }[language];
+      button.dir = "auto";
+      button.setAttribute("aria-label", "Hear " + part.phrase);
+      button.onclick = () => play(button, language, part.phrase);
+      body.append(button);
+      parent = button;
     }
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "example listen";
-    button.lang = { norse: "non", farsi: "fa", latin: "la" }[language];
-    button.dir = "auto";
-    button.textContent = part;
-    button.setAttribute("aria-label", "Hear " + part);
-    button.onclick = () => play(button, language, part);
-    body.append(button);
+    for (const { segment, index: offset, isWordLike } of words.segment(part.phrase)) {
+      if (!isWordLike) {
+        parent.append(segment);
+        continue;
+      }
+      const word = document.createElement("span");
+      word.textContent = segment;
+      word.dataset.part = String(index);
+      word.dataset.offset = String(offset);
+      parent.append(word);
+    }
+    if (part.reading) {
+      const guide = document.createElement("span");
+      guide.className = "reading-guide";
+      guide.dir = "ltr";
+      guide.title = "Pronunciation guide";
+      guide.textContent = part.reading;
+      body.append(" ", guide);
+    }
   }
+
+  // Capture word taps before the example button can start a standalone clip.
+  body.addEventListener(
+    "click",
+    (event) => {
+      if (current?.button !== read || !window.getSelection()?.isCollapsed) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.dataset.part) return;
+      event.stopPropagation();
+      stop();
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        target.animate([{ backgroundColor: "var(--playing)" }, { backgroundColor: "transparent" }], 800);
+      const rest = speechFrom(parts, Number(target.dataset.part), Number(target.dataset.offset));
+      void playClips(read, rest, speaker, language);
+    },
+    true,
+  );
+  return read;
 }

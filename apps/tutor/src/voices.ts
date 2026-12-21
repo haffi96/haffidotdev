@@ -24,9 +24,59 @@ export function narrationChunks(text: string) {
   );
 }
 
+export type ReplyPart = { phrase: string; example: boolean; reading?: string };
+
+// Older replies sometimes put the romanization in parentheses or on its own
+// line. Be conservative with unlabelled text: it can be a translation instead.
+function readingAfter(text: string) {
+  const marked = text.match(/^\s*\[([^\[\]\n]{1,300})\]/u);
+  if (marked) return marked;
+  const labelled = text.match(
+    /^\s*\(?(?:transliteration|romanization|pronunciation)\s*:\s*([^()\n]{1,300}?)(?:\)|(?=\n|$|\s+[—–=]))/iu,
+  );
+  if (labelled) return labelled;
+  const old =
+    text.match(/^\s*\(([^()\n]{1,300})\)/u) ??
+    text.match(/^[ \t]*\n[ \t]*([^\n]{1,300}?)(?=\n|$|\s+[—–])/u);
+  if (!old || /\bmeans\b|["“”]/iu.test(old[1]!)) return;
+  if (
+    /[āīūēōâîûšžčḵẖḥṣṭẓʿʾəˈ]/iu.test(old[1]!) ||
+    /\b(?:[A-Z]{2,}-[a-z]+|[a-z]+-[A-Z]{2,})\b/u.test(old[1]!) ||
+    (old[0].includes("(") && /^\s*(?:means\b|[—–=])/iu.test(text.slice(old[0].length)))
+  )
+    return old;
+}
+
+export function replyParts(text: string) {
+  const parts: ReplyPart[] = [];
+  const chunks = text.split(/«([^«»\n]{1,300})»/gu);
+  if (chunks[0]) parts.push({ phrase: chunks[0], example: false });
+  for (let i = 1; i < chunks.length; i += 2) {
+    const example: ReplyPart = { phrase: chunks[i]!, example: true };
+    let after = chunks[i + 1]!;
+    const reading = readingAfter(after);
+    if (reading) {
+      example.reading = reading[1]!.trim();
+      after = after.slice(reading[0].length);
+    }
+    parts.push(example);
+    if (after) parts.push({ phrase: after, example: false });
+  }
+  return parts;
+}
+
+// Offsets refer to the original displayed text, before trimming or chunking.
+export function speechFrom(parts: ReplyPart[], index = 0, offset = 0) {
+  return parts.slice(index).flatMap(({ phrase, example }, i) => {
+    const text = phrase.slice(i === 0 ? offset : 0).trim();
+    if (!/[\p{L}\p{N}]/u.test(text)) return [];
+    return (example ? [text] : narrationChunks(text)).map((phrase) => ({
+      phrase,
+      example,
+    }));
+  });
+}
+
 export function portions(text: string) {
-  return text
-    .split(/«([^«»]{1,300})»/u)
-    .map((value, index) => ({ phrase: value.trim(), example: index % 2 === 1 }))
-    .filter(({ phrase }) => /\p{L}|\p{N}/u.test(phrase));
+  return speechFrom(replyParts(text));
 }
