@@ -133,13 +133,20 @@ jobs:
             pnpm wrangler containers images delete "$IMAGE_NAME:$tag"
           done
 
+      # Registry listings lag deletes by a few seconds, so allow time to settle.
       - name: Verify nothing is left
         working-directory: apps/tutor
         run: |
-          left=$(pnpm -s wrangler containers list --per-page 1000 --json | jq -r --arg name "$CONTAINER_NAME" '.[] | select(.name == $name) | .name')
-          left+=$(pnpm -s wrangler containers images list --json | jq -r --arg name "$IMAGE_NAME" '.[] | select(.name == $name) | .name')
-          if pnpm wrangler deployments list --name "$PREVIEW_NAME" > /dev/null 2>&1; then left+=" $PREVIEW_NAME"; fi
-          if [ -n "$left" ]; then echo "::error::Preview resources remain: $left"; exit 1; fi
+          for attempt in 1 2 3 4 5 6; do
+            left=$(pnpm -s wrangler containers list --per-page 1000 --json | jq -r --arg name "$CONTAINER_NAME" '.[] | select(.name == $name) | .name')
+            left+=$(pnpm -s wrangler containers images list --json | jq -r --arg name "$IMAGE_NAME" '.[] | select(.name == $name) | " " + .name')
+            if pnpm wrangler deployments list --name "$PREVIEW_NAME" > /dev/null 2>&1; then left+=" $PREVIEW_NAME"; fi
+            [ -z "$left" ] && exit 0
+            echo "Still present: $left"
+            sleep 15
+          done
+          echo "::error::Preview resources remain:$left"
+          exit 1
 
       - name: Update PR comment
         uses: marocchino/sticky-pull-request-comment@v2
