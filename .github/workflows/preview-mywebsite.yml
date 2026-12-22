@@ -6,7 +6,6 @@ on:
     paths:
       - apps/mywebsite/**
       - libraries/shared/**
-      - pnpm-lock.yaml
       - .github/workflows/preview-mywebsite.yml
 
 concurrency:
