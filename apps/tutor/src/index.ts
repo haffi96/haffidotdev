@@ -61,8 +61,9 @@ async function createTutor(
   language: Language,
   calls: Map<string, LiveTurn>,
 ) {
-  // Defer SDK initialization until the first lesson to stay within Worker startup CPU limits.
-  const { OpenCodeWorkerd } = await import("@opencode/sdk/workerd");
+  // The SDK is a separate module, loaded by the first lesson, to stay within Worker startup
+  // CPU limits. See opencode/build.mjs.
+  const { OpenCodeWorkerd } = await import("./opencode-sdk.mjs");
   const subject = languages[language];
   const fictional = collectionOf(language) === "Fictional";
   const system = `You are Lingua, a conversational ${subject.name} tutor. ${subject.prompt}

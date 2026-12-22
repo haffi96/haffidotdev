@@ -62,6 +62,16 @@ test(
       conditions: ["workerd", "worker", "browser"],
       mainFields: ["module", "main"],
       external: ["cloudflare:*"],
+      plugins: [
+        {
+          // Wrangler builds this file. Use the package it wraps.
+          name: "opencode-sdk",
+          setup: (build) =>
+            build.onResolve({ filter: /\/opencode-sdk\.mjs$/ }, ({ kind, resolveDir }) =>
+              build.resolve("@opencode/sdk/workerd", { kind, resolveDir }),
+            ),
+        },
+      ],
       banner: {
         js: 'import {createRequire as testRequire} from "node:module"; const require = testRequire(import.meta.url);',
       },
