@@ -3,7 +3,8 @@ import { alignWords } from "./word-timing";
 import { Call, englishVoice } from "./call-agent";
 import { defaultSpeaker, isSpeaker } from "./voices";
 import { DurableObject } from "cloudflare:workers";
-import type { OpenCodeWorkerd } from "@opencode/sdk/workerd";
+import { OpenCodeHarness, type OpenCodeSession } from "agents/harness/opencode";
+import { Lifecycle } from "agents/lifecycle";
 import {
   collectionOf,
   isLanguage,
@@ -14,7 +15,6 @@ import {
   type Message,
 } from "./languages";
 import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
-import { hasVoiceReply } from "./voice-note";
 import { defaultVoices, isExampleVoice } from "./example-voices";
 import { voiceSettings } from "./voice-settings";
 import { page } from "./page";
@@ -46,9 +46,13 @@ function lessonTitle(text: string) {
   return Array.from(text.trim().replace(/\s+/g, " ")).slice(0, 100).join("") || "Language lesson";
 }
 
+// Persist the call ID with its input. A resumed turn needs its original prompt,
+// and only the matching live connection should receive the audio stream.
+const callPrefix = "[Lingua call ";
+const callMarker = /^\[Lingua call ([a-f0-9-]+)\] /;
 interface LiveTurn {
-  sessionID?: string;
-  id: string;
+  session?: OpenCodeSession;
+  interrupted: boolean;
   respond: (response: Response) => void;
 }
 
@@ -56,7 +60,7 @@ async function createTutor(
   storage: DurableObjectStorage,
   ai: Ai,
   language: Language,
-  live: () => LiveTurn | undefined,
+  calls: Map<string, LiveTurn>,
 ) {
   // Defer SDK initialization until the first lesson to stay within Worker startup CPU limits.
   const { OpenCodeWorkerd } = await import("@opencode/sdk/workerd");
@@ -70,9 +74,13 @@ Stay focused on language, literature and historical context. You have no tools o
 
   return OpenCodeWorkerd.create({
     storage,
+    models: { fetch: false, snapshot: false },
     config: {
+      automations: false,
       default_agent: "tutor",
-      agents: { tutor: { mode: "primary", system } },
+      // Lingua already titles lessons from the first message. Generating a
+      // second title would spend a model request and include internal metadata.
+      agents: { tutor: { mode: "primary", system }, title: { disabled: true } },
       share: "disabled",
       policies: [{ action: "tool.use", resource: "*", effect: "deny" }],
       model: "tutor/glm",
@@ -104,10 +112,10 @@ Stay focused on language, literature and historical context. You have no tools o
           (m): m is { role: "user" | "assistant"; content: string } =>
             (m.role === "user" || m.role === "assistant") && typeof m.content === "string",
         )
-        .slice(-25)
-        .map((m) => m.role === "user" ? { ...m, content: modelInput(m.content) } : m);
-      const turn = live();
-      const prompt = system + (turn
+        .slice(-25);
+      const last = recent.at(-1);
+      const callId = last?.role === "user" && callMarker.exec(last.content)?.[1];
+      const prompt = system + (callId
         ? `
 You're a conversation partner on a live call about ${subject.name}. Let the caller lead. A broad opening like “I'd like to learn ${subject.name}” is an invitation to chat. Ask what interests them about the language, then wait. Reply in one or two short spoken sentences, usually under 25 words. Give more detail only when asked. No menus, lists or Markdown.
 A single word or phrase is often a translation request. Give the natural meaning in the other language and stop. In an ongoing conversation in ${subject.name}, reply in kind. If the caller tries the phrase you just said, a simple “That's it” can be the entire reply. Offer a correction only if it helps and leave the next move to them. Never judge pronunciation or spelling from a transcript.
@@ -126,13 +134,22 @@ For typed messages only explain pronunciation when asked. Treat voice messages a
 When showing a transliteration or phonetic spelling, always put it in square brackets immediately after the example, e.g. «سلام» [salām] means “hello”. Use brackets only for these silent reading guides, never for English meanings or explanations.
 Put every line of a romanized passage in a single pair of square brackets. Never write unmarked phonetics, false starts or self-corrections. Give only the final version.
 Do not combine a reading with its meaning in parentheses or after a dash. Wrap a whole passage in «…», preserving line breaks. Keep the meaning in normal English prose. For Farsi, include a reading guide for each new expression. For other languages, only include one if needed.`);
-      const stream = await ai.run("@cf/zai-org/glm-5.3", {
-        messages: [{ role: "system", content: prompt }, ...recent],
-        stream: true,
-        reasoning_effort: "low",
-        max_completion_tokens: turn ? 1024 : 2048,
-      });
-      if (turn) {
+      const conversation = recent.map(({ role, content }) => ({
+        role,
+        content: role === "user" ? modelInput(content).replace(callMarker, "") : content,
+      }));
+      const stream = await ai.run(
+        "@cf/zai-org/glm-5.3",
+        {
+          messages: [{ role: "system", content: prompt }, ...conversation],
+          stream: true,
+          reasoning_effort: "low",
+          max_completion_tokens: callId ? 1024 : 2048,
+        },
+        { signal: request.signal },
+      );
+      const turn = callId && calls.get(callId);
+      if (turn && !turn.interrupted) {
         // OpenCode persists this same turn while Voice Agents starts speaking the first sentence.
         const [history, speech] = stream.tee();
         turn.respond(new Response(speech));
@@ -144,82 +161,75 @@ Do not combine a reading with its meaning in parentheses or after a dash. Wrap a
 }
 
 export class Lesson extends DurableObject<Env> {
-  private host?: Promise<OpenCodeWorkerd.Interface>;
-  private busy = false;
-  private live?: LiveTurn;
-  private migration?: Promise<void>;
+  private readonly calls = new Map<string, LiveTurn>();
+  private readonly writing = new Set<string>();
+  private readonly harness = new OpenCodeHarness({
+    defaults: { agent: "tutor" },
+    opencode: ({ storage }) => {
+      const language = this.ctx.id.name?.split(":")[0];
+      if (!language || !isLanguage(language)) throw new Error("Unknown language");
+      return createTutor(storage, this.env.AI, language, this.calls);
+    },
+  });
+  private readonly lifecycle = Lifecycle.install(this).use(this.harness);
 
-  // Older versions kept just one OpenCode ID per browser and language.
-  // Index it once, without copying the messages or starting a new session.
-  private async indexOriginal() {
-    const kv = this.ctx.storage.kv;
-    const sessionID = kv.get<string>("current");
-    if (!sessionID) return;
-    const host = await this.getHost();
-    const session = await host.sessions.get({ sessionID });
-    const { data } = await host.message.list({ sessionID, type: "user", order: "asc", limit: 1 });
-    const first = data[0];
-    const id = crypto.randomUUID();
-    const title = first?.type === "user" ? lessonTitle(first.text) : "Earlier lesson";
-    kv.put<Entry>("lesson:" + id, { id, sessionID, title, updated: session.time.updated });
-    kv.put("latest", id);
-    kv.delete("current");
-  }
-
-  private ensureIndex() {
-    return (this.migration ??= this.indexOriginal().catch((error) => {
-      this.migration = undefined;
-      throw error;
-    }));
-  }
-
+  // Native RPC deliberately reads only the index. Listing all six languages
+  // should not start six OpenCode hosts.
   async listLessons() {
-    await this.ensureIndex();
     return Array.from(
       this.ctx.storage.kv.list<Entry>({ prefix: "lesson:" }),
       ([, { id, title, updated }]) => ({ id, title, updated }),
     );
   }
 
-  // An empty browser history should not initialize the SDK or write to storage.
-  private getHost() {
-    const language = this.ctx.id.name?.split(":")[0];
-    if (!language || !isLanguage(language)) throw new Error("Unknown language");
-    return (this.host ??= this.ctx.blockConcurrencyWhile(() =>
-      createTutor(this.ctx.storage, this.env.AI, language, () => this.live),
-    ));
-  }
-
-  override async alarm() {
-    await (await this.getHost()).alarm();
-  }
-
   async interruptCall(id: string) {
-    if (this.live?.id !== id) return;
-    const sessionID = this.live.sessionID;
-    if (sessionID) await (await this.getHost()).sessions.interrupt({ sessionID });
+    const turn = this.calls.get(id);
+    if (!turn) return;
+    turn.interrupted = true;
+    await turn.session?.abort(id);
   }
 
-  override async fetch(request: Request) {
-    await this.ensureIndex();
-    if (this.busy && request.method !== "GET")
-      return new Response("A lesson is already in progress. Try again in a moment.", { status: 409 });
-    // Only the Call object can use this internal route. Normal requests receive history.
-    const id = new URL(request.url).pathname.match(/^\/call\/([a-f0-9-]+)$/)?.[1];
-    if (!id) return this.runLesson(request);
+  async onRequest(request: Request) {
+    const url = new URL(request.url);
+    const kv = this.ctx.storage.kv;
+    const id = url.searchParams.get("session") || kv.get<string>("latest") || crypto.randomUUID();
+    const entry = kv.get<Entry>("lesson:" + id);
+    if (request.method === "GET") return this.history(entry);
+    // Guard creation and submission before the first await. session.busy()
+    // also covers work the harness recovered after the object restarted.
+    if (this.writing.has(id)) return lessonBusy();
+    this.writing.add(id);
+    // Only the Call object can use this internal route. Return the stream as
+    // soon as it opens while OpenCode continues writing the same response.
+    const callId = url.pathname.match(/^\/call\/([a-f0-9-]+)$/)?.[1];
+    const run = () =>
+      this.write(request, id, entry, callId).finally(() => {
+        this.writing.delete(id);
+        if (callId) this.calls.delete(callId);
+      });
+    if (!callId) return run();
     return new Promise<Response>((respond) => {
-      this.live = { id, respond };
-      // A failed or interrupted prompt may finish without opening an AI stream.
+      this.calls.set(callId, { respond, interrupted: false });
       const noStream = () => respond(new Response(null, { status: 502 }));
-      this.ctx.waitUntil(this.runLesson(request).then(noStream, noStream));
+      this.ctx.waitUntil(run().then(noStream, noStream));
     });
   }
 
-  private async readHistory(host: OpenCodeWorkerd.Interface, sessionID: string) {
-    const { data } = await host.message.list({ sessionID, limit: 150, order: "desc" });
+  private async history(entry?: Entry) {
+    if (!entry) return Response.json([]);
+    // session.history() loads the entire transcript. Use the harness's
+    // current host for a bounded page and never cache it across idle closes.
+    const host = await this.harness.opencode();
+    const { data } = await host.message.list({ sessionID: entry.sessionID, limit: 150, order: "desc" });
     const history: Message[] = [];
     for (const message of data.reverse()) {
-      if (message.type === "user") history.push(userMessage(message.text));
+      if (message.type === "user") {
+        history.push(
+          callMarker.test(message.text)
+            ? { role: "user", text: message.text.replace(callMarker, "") }
+            : userMessage(message.text),
+        );
+      }
       if (message.type === "assistant" && !message.error) {
         const text = message.content
           .filter((part) => part.type === "text")
@@ -229,78 +239,66 @@ export class Lesson extends DurableObject<Env> {
         if (text) history.push({ role: "assistant", text });
       }
     }
-    return history;
+    return Response.json(history);
   }
 
-  private async runLesson(request: Request) {
-    const writing = request.method !== "GET";
-    if (writing) this.busy = true;
-    try {
-      const kv = this.ctx.storage.kv;
-      const id =
-        new URL(request.url).searchParams.get("session") ||
-        kv.get<string>("latest") ||
-        crypto.randomUUID();
-      const entry = kv.get<Entry>("lesson:" + id);
-      let sessionID = entry?.sessionID;
-      if (!sessionID && request.method !== "POST") return Response.json([]);
-      const host = await this.getHost();
-      if (request.method === "DELETE") {
-        if (sessionID) await host.sessions.remove({ sessionID });
-        kv.delete("lesson:" + id);
-        if (kv.get("latest") === id) {
-          const [next] = (await this.listLessons()).sort((a, b) => b.updated - a.updated);
-          if (next) kv.put("latest", next.id);
-          else kv.delete("latest");
-        }
-        return Response.json([]);
+  private async write(request: Request, id: string, entry?: Entry, callId?: string) {
+    const kv = this.ctx.storage.kv;
+    const existing = entry && this.harness.session(entry.sessionID);
+    if (existing && (await existing.busy())) return lessonBusy();
+    if (request.method === "DELETE") {
+      if (entry) {
+        const host = await this.harness.opencode();
+        await host.sessions.remove({ sessionID: entry.sessionID });
       }
-      if (request.method === "POST") {
-        const text = await request.text();
-        const note = voiceTurn(text);
-        if (note && sessionID) {
-          // This check and the prompt are serialized by the lesson's write lock.
-          const history = await this.readHistory(host, sessionID);
-          if (hasVoiceReply(history, note.voice.id)) return Response.json(history);
-        }
-        if (!sessionID) {
-          const session = await host.sessions.create({
-            agent: "tutor",
-            title: "Language lesson",
-            location: { directory: "/lesson" },
-          });
-          sessionID = session.id;
-        }
-        kv.put<Entry>("lesson:" + id, {
-          id,
-          sessionID,
-          title: entry?.title ?? lessonTitle(text),
-          updated: Date.now(),
-        });
-        kv.put("latest", id);
-        if (this.live) this.live.sessionID = sessionID;
-        await host.sessions.prompt({ sessionID, text });
-        try {
-          await host.experimental.session.wait({ sessionID }, { signal: AbortSignal.timeout(60000) });
-        } catch (error) {
-          await host.sessions.interrupt({ sessionID });
-          throw error;
-        }
+      kv.delete("lesson:" + id);
+      if (kv.get("latest") === id) {
+        const [next] = (await this.listLessons()).sort((a, b) => b.updated - a.updated);
+        if (next) kv.put("latest", next.id);
+        else kv.delete("latest");
       }
-      if (writing && this.live) return new Response(null, { status: 204 });
-      if (!sessionID) return Response.json([]);
-      const history = await this.readHistory(host, sessionID);
-      if (request.method === "POST" && history.at(-1)?.role !== "assistant") {
-        return new Response("The tutor couldn't reply. Please try again.", { status: 502 });
-      }
-      return Response.json(history);
-    } finally {
-      if (writing) {
-        this.live = undefined;
-        this.busy = false;
-      }
+      return Response.json([]);
     }
+    const text = await request.text();
+    const turn = callId ? this.calls.get(callId) : undefined;
+    if (turn?.interrupted) return new Response(null, { status: 204 });
+    const session = existing ?? (await this.harness.sessions.create());
+    const lesson: Entry = {
+      id,
+      sessionID: session.id,
+      title: entry?.title ?? lessonTitle(text),
+      updated: Date.now(),
+    };
+    kv.put<Entry>("lesson:" + id, lesson);
+    kv.put("latest", id);
+
+    const input = callId ? callPrefix + callId + "] " + text : text;
+    const { operationId } = await session.submit(input, {
+      operationId: callId ?? voiceTurn(text)?.voice.id,
+    });
+    if (turn) {
+      turn.session = session;
+      if (turn.interrupted) await session.abort(operationId);
+    }
+    try {
+      const result = await session.wait(operationId, AbortSignal.timeout(60000));
+      if (result.status !== "done")
+        return new Response("The tutor couldn't reply. Please try again.", { status: 502 });
+    } catch (error) {
+      await session.abort(operationId);
+      throw error;
+    }
+    return callId ? new Response(null, { status: 204 }) : this.history(lesson);
   }
+}
+
+function lessonBusy() {
+  return new Response("A lesson is already in progress. Try again in a moment.", { status: 409 });
+}
+
+// Keep pre-harness indexes and unprefixed OpenCode tables outside the new namespace.
+function lessonName(language: Language, browser: string) {
+  return `${language}:${browser}:harness`;
 }
 
 const cookieName = "__Host-lingua";
@@ -352,7 +350,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     const subjects = Object.keys(languages).filter(isLanguage);
     const groups = await Promise.allSettled(
       subjects.map(async (language) => {
-        const entries = await env.LESSONS.getByName(`${language}:${id}`).listLessons();
+        const entries = await env.LESSONS.getByName(lessonName(language, id)).listLessons();
         return entries.map((entry) => ({ ...entry, language }));
       }),
     );
@@ -383,7 +381,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (!isSpeaker(speaker) || !isExampleVoice(call, example))
       return new Response("Unknown voice.", { status: 400 });
     if (!(await env.CALL_LIMIT.limit({ key })).success) return limited();
-    const lesson = env.LESSONS.idFromName(`${call}:${id}`);
+    const name = lessonName(call, id);
+    const lesson = env.LESSONS.idFromName(name);
     // Existing tabs still expect bare audio. Isolate them from captioned calls.
     const pace = url.searchParams.get("pace");
     const mode = pace === "slow" || pace === "normal" ? pace + "-" : "";
@@ -392,7 +391,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     headers.delete("Cookie");
     headers.set("X-Lingua-Session", session ?? "");
     headers.set("X-Lingua-IP", key);
-    headers.set("X-Lingua-Lesson", `${call}:${id}`);
+    headers.set("X-Lingua-Lesson", name);
     return agent.fetch(url.origin + url.pathname, { headers });
   }
   if (
@@ -480,12 +479,12 @@ async function route(request: Request, env: Env): Promise<Response> {
       if (!body) return new Response("Couldn't make out that recording. Try again or record a clearer message.", { status: 400 });
     } else {
       body = (await request.text()).trim();
-      if (!body || body.length > 2000 || body.startsWith(notePrefix))
+      if (!body || body.length > 2000 || body.startsWith(notePrefix) || body.startsWith(callPrefix))
         return new Response("Use 1 to 2,000 characters.", { status: 400 });
     }
   }
   // Never route anonymous traffic to the original language-only objects.
-  const lesson = env.LESSONS.getByName(`${language}:${id}`);
+  const lesson = env.LESSONS.getByName(lessonName(language, id));
   return lesson.fetch(url.origin + url.pathname + (session ? "?session=" + session : ""), {
     method: request.method,
     body,

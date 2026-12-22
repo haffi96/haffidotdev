@@ -311,6 +311,9 @@ importers:
       espeak-ng:
         specifier: 1.0.2
         version: 1.0.2
+      miniflare:
+        specifier: 5.20261217.1
+        version: 5.20261217.1(@types/node@26.6.12)
       onnxruntime-web:
         specifier: 1.23.2
         version: 1.23.2
