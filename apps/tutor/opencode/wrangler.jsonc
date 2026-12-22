@@ -1,0 +1,9 @@
+{
+  // Bundles the OpenCode SDK into one file for the tutor Worker. Never deployed.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "opencode-sdk",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "minify": true
+}
