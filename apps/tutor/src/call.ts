@@ -1,6 +1,6 @@
 import { exampleVoices, type ExampleVoice } from "./example-voices";
 import { callPlayer, CallTransport } from "./call-player";
-import { callSilence, type CallCaption } from "./call-clip";
+import { callSilence, turnFeedback, type CallCaption } from "./call-clip";
 import { VoiceClient } from "agents/voice/client";
 import { speakers, type Speaker } from "./voices";
 import { languages, type Language } from "./languages";
@@ -31,6 +31,7 @@ export function startCall(
     if (!signal.aborted) show({ phrase: "Couldn’t play that audio.", example: false });
   });
   let interrupted = false;
+  let notice = "";
   let loud = 0;
   let ready = false;
   transport.onclip = (data) => {
@@ -39,6 +40,7 @@ export function startCall(
   transport.oninterrupt = interrupt;
   function interrupt() {
     interrupted = true;
+    notice = "";
     player.stop();
     show();
   }
@@ -89,6 +91,7 @@ export function startCall(
               : listening
                 ? "Listening"
                 : "Connecting…";
+      if (listening && notice) state.textContent = client.isMuted ? "Muted · " + notice : notice;
       if (listening && player.example) show(player.example);
     }
     replay.hidden = player.playing || !listening || !player.example;
@@ -163,21 +166,33 @@ export function startCall(
   client.addEventListener("transcriptchange", (messages) => {
     const last = messages.at(-1);
     if (last?.role === "user") {
+      notice = "";
       player.stop();
       show({ phrase: last.text, example: false });
     }
+  });
+  client.addEventListener("turnmetrics", (turn) => {
+    if (signal.aborted || interrupted || turn.source !== "speech") return;
+    const feedback = turnFeedback(turn, client.transcript.at(-1));
+    if (!feedback) return;
+    notice = feedback.notice;
+    if (feedback.caption) show({ phrase: feedback.caption, example: false });
+    update();
   });
   // Keep the example visible while the caller tries it. Flux's English
   // interim guesses can look very different from the final transcript.
   client.addEventListener("interimtranscript", (text) => {
     if (text === "" && !player.playing) state.textContent = "Thinking…";
   });
+  client.addEventListener("voiceerror", ({ code }) => {
+    if (code === "stt_startup_failed") finish("Couldn’t start speech recognition. Try again in a minute.");
+    if (code === "stt_connection_lost") finish("Speech recognition disconnected. Start another call.");
+  });
   client.addEventListener("error", (error) => {
     if (!error || signal.aborted) return;
     if (error.includes("Microphone")) finish("Allow microphone access to call Lingua.");
-    else if (!ready || error.includes("connection"))
-      finish("Couldn’t connect to Lingua. Try again in a minute.");
-    else show({ phrase: "Couldn’t hear a reply. Try again.", example: false });
+    else if (!ready) finish("Couldn’t connect to Lingua. Try again in a minute.");
+    else if (!player.playing) show({ phrase: "Couldn’t hear a reply. Try again.", example: false });
   });
   client.connect();
 }

@@ -88,14 +88,15 @@ export class Call extends VoiceAgent<Env> {
             signal,
           })
           .catch(() => null);
-        if (response?.ok) {
-          yield this.clip(caption, await response.arrayBuffer());
+        const audio = response?.ok ? await response.arrayBuffer() : null;
+        if (audio?.byteLength) {
+          yield this.clip(caption, audio);
           continue;
         }
       }
       if (signal?.aborted) return;
       const audio = await this.english.synthesize(phrase, signal);
-      if (audio) yield this.clip(example ? { ...caption, fallback: true } : caption, audio);
+      if (audio?.byteLength) yield this.clip(example ? { ...caption, fallback: true } : caption, audio);
     }
   }
 

@@ -26,6 +26,6 @@
     "onnxruntime-web": "1.23.2",
     "tailwindcss": "latest",
     "typescript": "^5.9.3",
-    "wrangler": "4.176.0"
+    "wrangler": "4.176.2"
   }
 }

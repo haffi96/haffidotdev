@@ -14,9 +14,11 @@ import {
   narrationChunks,
 } from "../src/voices.ts";
 import { wordStarts, alignWords } from "../src/word-timing.ts";
-import { callSilence, endOfTurnMs, packClip, pauseMs, unpackClip } from "../src/call-clip.ts";
+import { callSilence, endOfTurnMs, packClip, pauseMs, turnFeedback, unpackClip } from "../src/call-clip.ts";
 import { CallInput, callTranscript } from "../src/call-listen.ts";
 import { spokenText } from "../src/call-audio.ts";
+import { iterateText, withVoice } from "agents/voice";
+import { VoiceClient } from "agents/voice/client";
 import test from "node:test";
 import espeak from "espeak-ng";
 import { collectionOf, hasLinguaVoice, isLanguage, languages } from "../src/languages.ts";
@@ -418,10 +420,74 @@ test("call streaming speaks only public text across split UTF-8 and SSE frames",
       controller.close();
     },
   });
-  assert.deepEqual(await Array.fromAsync(spokenText(stream, new AbortController().signal)), [
-    "Try ",
-    "«Þórr».",
-  ]);
+  const parts = spokenText(stream, new AbortController().signal);
+  assert.deepEqual(await Array.fromAsync(iterateText(parts)), ["Try ", "«Þórr»."]);
+});
+
+test("Cloudflare voice reports incomplete replies and distinguishes silence from immediate playback", async () => {
+  // Exercise the installed SDK on both ends without a microphone, network or paid inference.
+  const transport = { connect() {}, disconnect() {} };
+  const client = new VoiceClient({ agent: "call", transport });
+  client.connect();
+  const connection = {
+    id: "test",
+    send(data) {
+      if (typeof data === "string") transport.onmessage(data);
+    },
+  };
+  let input, response, audio;
+  const started = Promise.withResolvers();
+  class TestCall extends withVoice(class {}) {
+    keepAlive() { return () => {}; }
+    saveMessage() {}
+    getConversationHistory() { return []; }
+    onCallStart() { started.resolve(); }
+    transcriber = {
+      createSession(options) {
+        input = options;
+        return { feed() {}, close() {} };
+      },
+    };
+    tts = { synthesize: async () => audio };
+    async onTurn(_, { signal }) { return spokenText(response.body, signal); }
+  }
+  const call = new TestCall();
+  call.onConnect(connection);
+  call.onMessage(connection, JSON.stringify({ type: "start_call" }));
+  await started.promise;
+  async function turn(finish_reason, content = "Salvē!") {
+    const choices = [{ delta: { content }, finish_reason }];
+    response = new Response("data: " + JSON.stringify({ choices }) + "\n\ndata: [DONE]\n\n");
+    const result = Promise.withResolvers();
+    client.addEventListener("turnmetrics", result.resolve);
+    input.onUtterance("Hello");
+    const metrics = await result.promise;
+    client.removeEventListener("turnmetrics", result.resolve);
+    return metrics;
+  }
+  const silent = await turn("stop");
+  assert.equal(silent.outcome, "completed");
+  assert.deepEqual(turnFeedback(silent, client.transcript.at(-1)), {
+    notice: "Audio unavailable",
+    caption: "Salvē!",
+  });
+  audio = new ArrayBuffer(8);
+  const spoken = await turn("stop");
+  assert.ok(spoken.finalInputToFirstAudioMs >= 0);
+  assert.deepEqual(turnFeedback(spoken, client.transcript.at(-1)), { notice: "" });
+  assert.equal(turnFeedback({ ...spoken, finalInputToFirstAudioMs: 0 }).notice, "");
+  assert.equal(turnFeedback({ ...spoken, outcome: "aborted" }), undefined);
+  assert.equal(turnFeedback(await turn("length")).notice, "Reply cut short");
+  assert.equal((await turn("content_filter", "")).outcome, "content_filtered");
+  assert.equal((await turn("stop", "")).outcome, "no_output");
+  call.onClose(connection);
+  client.disconnect();
+});
+
+test("a Workers AI stream error never sends the provider response to the voice client", async () => {
+  const stream = new Response('data: {"error":{"message":"private details"}}\n\n').body;
+  const parts = spokenText(stream, new AbortController().signal);
+  await assert.rejects(Array.fromAsync(iterateText(parts)), { message: "Tutor response failed" });
 });
 
 test("interrupting a call discards the remaining speech", async () => {

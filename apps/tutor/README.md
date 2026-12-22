@@ -70,7 +70,7 @@ The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google
 
 Run `pnpm install --frozen-lockfile` at the repository root. From this directory, authenticate
 with `pnpm wrangler login` if necessary. Deployment needs Workers, Workers AI and Containers
-access. Use Node 22.6+ and an active Docker daemon with BuildKit. Local development uses a
+access. Use Node 22.19+ and an active Docker daemon with BuildKit. Local development uses a
 local database and remote Workers AI.
 
 ```sh
@@ -229,9 +229,14 @@ You can also ask for an exercise. Captions follow the current audio clip.
 Use **CC** to hide them. When Lingua finishes, the example stays on screen and
 **Replay** plays the same audio again locally. Select **Slow** in chat before calling
 to slow down the lesson voice. Lingua leaves a pause on either side of examples.
+If the tutor generates a reply but sends no audio, you can read it in the captions.
+The call status also tells you when the model reaches its output limit.
 
-Each call uses the current lesson and the same GLM-5.3 tutor as chat. Lingua stores completed turns in OpenCode and does not
-save the audio or maintain a separate call history.
+Each call uses the current lesson and the same GLM-5.3 tutor as chat. Lingua stores completed
+turns in OpenCode and does not save the audio or maintain a separate call history.
+Existing lessons use OpenCode's own SQLite table names. Switching to Cloudflare's
+[OpenCode harness](https://developers.cloudflare.com/agents/harnesses/opencode/)
+would require migrating those tables to its `opencode_` prefix.
 
 [Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
 connects the browser to a dedicated Durable Object over a same-origin WebSocket. Deepgram
