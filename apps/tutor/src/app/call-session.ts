@@ -5,7 +5,8 @@ import { VoiceClient } from "agents/voice/client";
 import { speakers, type Speaker } from "../voices";
 import { languages, type Language } from "../languages";
 
-import { setCall, setLevel, type CallState } from "./call";
+import { setCall, type CallState } from "./call";
+import { setOrbMeter } from "./orb";
 
 export function startCall(
   language: Language,
@@ -31,6 +32,7 @@ export function startCall(
   let interrupted = false;
   let notice = "";
   let loud = 0;
+  let heard = 0;
   let ready = false;
   transport.onclip = (data) => {
     if (!signal.aborted && !interrupted) player.enqueue(data);
@@ -57,7 +59,7 @@ export function startCall(
     player.close();
     client.disconnect();
     setCall(undefined);
-    setLevel(0);
+    setOrbMeter(() => 0);
     done(notice);
   }
   function show(caption?: CallCaption) {
@@ -91,6 +93,8 @@ export function startCall(
       muted: client.isMuted,
     });
   }
+  // The orb follows whoever is talking.
+  setOrbMeter(() => (player.playing ? player.level() : client.isMuted ? 0 : heard));
   setCall({
     language,
     status: "connecting",
@@ -132,7 +136,7 @@ export function startCall(
     update();
   });
   client.addEventListener("audiolevelchange", (level) => {
-    setLevel(Math.min(1, level * 7));
+    heard = Math.min(1, level * 7);
     // Match VoiceClient's two consecutive loud mic frames for barge-in.
     loud = player.playing && !client.isMuted && level > 0.05 ? loud + 1 : 0;
     if (loud === 2) {

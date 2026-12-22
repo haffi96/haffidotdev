@@ -344,6 +344,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     }
     if (
       url.pathname.startsWith("/speech/") ||
+      url.pathname.startsWith("/fonts/") ||
       /^\/app(-[\w-]+)?\.(js|css)$/.test(url.pathname) ||
       ["/icon.svg", "/lingua.svg", "/apple-touch-icon.png"].includes(url.pathname)
     )
@@ -515,10 +516,10 @@ export default {
     );
     if (response.webSocket) return response;
     const result = new Response(response.body, response);
-    const engineAsset = /^\/speech\/(espeak-ng\.|ort-wasm-|model-)/.test(new URL(request.url).pathname);
+    const largeAsset = /^\/(fonts\/|speech\/(espeak-ng\.|ort-wasm-|model-))/.test(new URL(request.url).pathname);
     result.headers.set(
       "Cache-Control",
-      engineAsset && response.ok ? "private, max-age=86400" : "private, no-store",
+      largeAsset && response.ok ? "private, max-age=86400" : "private, no-store",
     );
     result.headers.set(
       "Content-Security-Policy",

@@ -2,7 +2,6 @@
 
 A conversational language tutor at [lingua.haffi.dev](https://lingua.haffi.dev). Choose **Natural**
 for Old Norse, Farsi or Latin and **Fictional** for Dothraki, Elvish (Quenya) or Klingon.
-Switching collections on desktop returns to the last language you used in each one.
 Farsi starts with modern Iranian Persian and switches to Classical Persian for historical texts.
 
 The conversation, reading and quiz buttons fill in an editable first message.
@@ -11,8 +10,7 @@ A new lesson appears in history when you send a message or speak to Lingua on a 
 Use the sidebar button beside Lingua to show or hide history. Search by first message or
 filter by language. Select a lesson to resume it or use its trash button to delete it.
 
-On small screens, tap the current language in the header to switch lessons or **+** to start
-a new one. The message box expands while you type. Focus it to show special characters.
+Use the language button in the header to switch lessons. On small screens, **+** starts a new one. The message box expands while you type. Focus it to show special characters.
 The speaker button appears when there is text to preview.
 
 Use the sliders button to the left of the message box to open playback settings.
@@ -81,6 +79,12 @@ calls is a separate file that loads once the page is idle.
 
 Vite writes `app.js`, `app.css` and `index.html` to `dist` without clearing the speech files
 there. The Worker serves `index.html` itself to set the lesson cookie.
+
+The sun on the welcome screen and the orb on a call are the same canvas, drawn by the shader in
+`orb-shader.ts`. `orb.ts` moves it between screens. It draws one frame while resting, animates
+only during calls and lowers its resolution on devices that can't keep up. Browsers without WebGL
+get a plain gradient ball. Each language's scene lives in `landscape.ts` and its sky color in
+`style.css`. Newsreader and Noto Naskh Arabic are served from `/fonts` and cached for a day.
 
 ## Development and deployment
 

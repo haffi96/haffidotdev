@@ -289,6 +289,12 @@ importers:
 
   apps/tutor:
     dependencies:
+      '@fontsource-variable/newsreader':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource-variable/noto-naskh-arabic':
+        specifier: 5.3.1
+        version: 5.3.1
       '@opencode/sdk':
         specifier: 2.6.6
         version: 2.6.6(@ai-sdk/provider-utils@4.0.27(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.2)(@cloudflare/workers-types@5.20261217.1)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@5.9.3)(web-tree-sitter@0.25.10))(@smithy/hash-node@4.3.3)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(solid-js@2.0.6)(typescript@5.9.3)(web-tree-sitter@0.25.10)(ws@8.23.1)
@@ -1690,6 +1696,12 @@ packages:
     resolution: {integrity: sha512-O4KZoO9lZluTqdHUYgd23xpEX/u7G87qQTgUIgtJ4BFTh1x/p243/M6AU2HdSHYWK+vrMRAdDXDzeUW/9rjk3Q==}
     engines: {node: '>=18.0.0'}
     os: [darwin, linux, win32, android]
+
+  '@fontsource-variable/newsreader@5.3.1':
+    resolution: {integrity: sha512-4Q0C5ZKVhL2s6H89ZGsbqdSkA7mc4mcbjw1281TLggSU5ukNrCmF4Ut+4FQmirV/uXzqJ8bw68oe6xRs+tDf3A==}
+
+  '@fontsource-variable/noto-naskh-arabic@5.3.1':
+    resolution: {integrity: sha512-OEg14hjBeZtSNp92B06i1uiQBTJk33gnh7UpRFvn/aHBSaiZ51q4pvX6MbOGheSpSsAG0MUGSx5N6EzPYF70Tw==}
 
   '@gar/promise-retry@1.0.3':
     resolution: {integrity: sha512-GmzA9ckNokPypTg10pgpeHNQe7ph+iIKKmhKu3Ob9ANkswreCx7R3cKmY781K8QK3AqVL3xVh9A42JvIAbkkSA==}
@@ -8076,6 +8088,10 @@ snapshots:
       '@ff-labs/fff-bin-linux-x64-musl': 0.10.5
       '@ff-labs/fff-bin-win32-arm64': 0.10.5
       '@ff-labs/fff-bin-win32-x64': 0.10.5
+
+  '@fontsource-variable/newsreader@5.3.1': {}
+
+  '@fontsource-variable/noto-naskh-arabic@5.3.1': {}
 
   '@gar/promise-retry@1.0.3': {}
 

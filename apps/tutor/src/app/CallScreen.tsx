@@ -1,7 +1,9 @@
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { languages } from "../languages";
-import { call, level } from "./call";
+import { call } from "./call";
+import { placeOrb, setOrb } from "./orb";
 import { Icon } from "./ui";
+import { view } from "./view";
 
 function CallScreen(props: { state: NonNullable<ReturnType<typeof call>> }) {
   const [captions, setCaptions] = createSignal(true);
@@ -9,6 +11,19 @@ function CallScreen(props: { state: NonNullable<ReturnType<typeof call>> }) {
   let hangup!: HTMLButtonElement;
   const subject = () => languages[props.state.language];
   const caption = () => props.state.caption;
+  let stage!: HTMLDivElement;
+  // The orb travels here from the sun, or from the Call button when a lesson is open.
+  onSettled(() => {
+    const leave = placeOrb(stage, view.call);
+    return () => {
+      setOrb("rest");
+      leave();
+    };
+  });
+  createEffect(
+    () => (props.state.status === "idle" ? "connecting" : props.state.status),
+    setOrb,
+  );
   createEffect(caption, () => {
     copy.scrollTop = 0;
   });
@@ -37,7 +52,7 @@ function CallScreen(props: { state: NonNullable<ReturnType<typeof call>> }) {
         </button>
       </div>
       <div class="call-stage">
-        <div id="orb" aria-hidden="true" style={{ "--level": String(level()) }} />
+        <div id="orb" ref={stage} aria-hidden="true" />
         <div id="call-state" role="status">
           {props.state.label}
         </div>
