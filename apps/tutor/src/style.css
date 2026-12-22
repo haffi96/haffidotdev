@@ -49,7 +49,8 @@
 [data-subject=quenya], html[data-language=quenya] { --dawn: #dfe0ee }
 [data-subject=klingon], html[data-language=klingon] { --dawn: #ead2c9 }
 
-#app { height: 100dvh; position: relative; overflow: hidden }
+/* Clip, not hidden: focusing the Call button while it slides back would scroll a hidden box. */
+#app { height: 100dvh; position: relative; overflow: clip }
 #scenes { position: absolute }
 #page {
   height: 100%; display: flex; flex-direction: column;
