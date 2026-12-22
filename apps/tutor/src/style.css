@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @property --sky { syntax: "<color>"; inherits: true; initial-value: #dfe9e4 }
+@property --glow { syntax: "<color>"; inherits: true; initial-value: #f3b48a }
 
 :root {
   --serif: "Newsreader Variable", "Noto Naskh Arabic Variable", Georgia, serif;
@@ -26,7 +27,7 @@
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --paper: #142321;
+  --paper: #0e1a18;
   --ink: #e9eee3;
   --rust: #ffae82;
   --line: #344744;
@@ -41,7 +42,7 @@
   --example: #422f26;
   --sun: #b55d3b;
 }
-/* Each language has its own sky, behind the welcome screen and on its lesson card. */
+/* Each language has its own sky, above the planet and on its lesson card. */
 [data-subject=norse], html[data-language=norse] { --dawn: #dfe9e4 }
 [data-subject=farsi], html[data-language=farsi] { --dawn: #f3dfd6 }
 [data-subject=latin], html[data-language=latin] { --dawn: #f1e6c8 }
@@ -53,11 +54,11 @@
 #scenes { position: absolute }
 #page {
   height: 100%; display: flex; flex-direction: column;
-  --sky: var(--paper); transition: --sky .7s;
-  background: linear-gradient(var(--sky), var(--paper) 62%);
+  --sky: var(--paper); --glow: var(--paper); transition: --sky .7s, --glow .7s;
+  background: radial-gradient(120% 90% at 50% 108%, var(--glow), transparent 70%), linear-gradient(var(--sky), var(--paper));
 }
-#page:has(#welcome) { --sky: var(--dawn) }
-[data-theme=dark] #page:has(#welcome) { --sky: color-mix(in srgb, var(--dawn) 13%, #0f1c1a) }
+#page:has(#welcome) { --sky: var(--dawn); --glow: #f3b48a }
+[data-theme=dark] #page:has(#welcome) { --sky: color-mix(in srgb, var(--dawn) 7%, #0b1614); --glow: #6d3520 }
 header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 18px; position: relative; z-index: 4;
@@ -120,24 +121,33 @@ main {
   padding: 20px 16px var(--clearance); scroll-padding-bottom: var(--clearance);
   mask-image: linear-gradient(black calc(100% - var(--bottom-gap) - 32px), transparent calc(100% - var(--bottom-gap)));
 }
-#welcome { margin: auto; width: min(100%, 650px) }
-.scene { position: relative; width: min(600px, 112%, 74vh); margin: 0 0 4px; left: 50%; transform: translateX(-50%) }
-.landscape { position: relative; width: 100%; pointer-events: none }
-/* The sun rises behind the mountains. The canvas is wider than the ball to leave room for its rings. */
-.sun { position: absolute; left: 53%; top: 40%; width: 50%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; cursor: pointer }
+#welcome { margin: min(5vh, 44px) auto auto; width: min(100%, 720px) }
 .orb { width: 100%; height: 100%; touch-action: none }
 .orb.flat { border-radius: 50%; scale: .66; background: radial-gradient(circle at 34% 24%, #fff3dc 0 7%, #f6b684 15%, #dc7345 42%, #7a2f1a 78%, #d9824f 96%) }
-html[data-language=dothraki] h1 { font-size:min(11vw, 7vh, 76px) }
-h1 { font: normal clamp(52px,8vh,86px)/1.16 var(--serif); letter-spacing: -.045em }
+.planet .orb.flat { scale: 1 }
+.planet { position: absolute; inset: 0; overflow: hidden; --size: clamp(600px, 74vw, 940px) }
+.planet > div { position: absolute; left: 50%; top: max(50%, 340px); width: var(--size); aspect-ratio: 1; margin-left: calc(var(--size) / -2) }
+.letters { font: 25px/1 var(--serif); color: var(--rust); transition: opacity .4s; opacity: .85 }
+.letters span { position: absolute; inset: -46px; text-align: center }
+.letters b { font-weight: 400 }
+#thread, #composer { z-index: 1 }
+@media (prefers-reduced-motion: no-preference) {
+  .letters { animation: drift 180s linear infinite }
+  .planet { animation: planetrise 1.6s cubic-bezier(.2,.8,.2,1) }
+  @keyframes planetrise { from { translate: 0 30% } }
+}
+html[data-language=dothraki] h1 { font-size:min(12.5vw, 12vh, 104px) }
+h1 { font: 300 clamp(60px,13.5vh,124px)/1.08 var(--serif); letter-spacing: -.05em }
 html[data-language=farsi] h1 { letter-spacing: normal }
 #meaning { font: italic 22px/1.6 var(--serif); color: var(--rust) }
 #meaning { display: flex; align-items: center; justify-content: center; gap: 4px }
-#ideas { gap: 6px 26px; margin-top: 22px }
+#ideas { gap: 8px; margin-top: 18px }
 #ideas button {
-  padding: 6px 0; font-size: 15px; border-radius: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--rust) 45%, transparent);
+  padding: 8px 16px; font-size: 14px; font-weight: 500; border-radius: 20px;
+  background: color-mix(in srgb, var(--field) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
 }
-#ideas button:hover { background: none; color: var(--rust) }
+#ideas button:hover { background: var(--field); color: var(--rust) }
 #messages { width: min(740px, 100%); margin: 0 auto; font: 19px/1.65 var(--serif); overflow-wrap: anywhere }
 article + article { margin-top: 14px }
 article.user {
@@ -151,7 +161,8 @@ article p { white-space: pre-wrap; unicode-bidi: plaintext }
 #composer {
   position: absolute; inset: auto 0 var(--bottom-gap); margin-inline: auto;
   width: min(740px, 100% - 24px);
-  background: var(--field); border-radius: 30px; box-shadow: var(--lift);
+  background: color-mix(in srgb, var(--field) 84%, transparent); backdrop-filter: blur(14px);
+  border-radius: 30px; box-shadow: var(--lift);
 }
 #composer:focus-within { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--rust) 60%, transparent), 0 14px 34px -14px #10221f45 }
 #status { text-align: center; font-size: 13px; color: var(--rust); padding: 10px 16px 0 }
@@ -206,12 +217,12 @@ textarea::placeholder { color: var(--muted) }
 html[data-language=klingon] #letters button { min-width:30px }
 #send:hover { background: var(--send-hover) }
 @media (max-width: 660px) {
-  #ideas { gap: 4px 18px; margin-top: 16px }
   #messages { font-size: 18px; line-height: 1.55 }
   article.assistant { padding-inline: 4px }
 }
 @media (max-height: 650px) {
-  .scene { width: min(600px, 100%, 52vh) }
+  .planet > div { top: 62% }
+  .letters { visibility: hidden }
 }
 
 .listen { color: var(--rust); border-radius: 8px }
@@ -305,11 +316,11 @@ html[data-language=klingon] #letters button { min-width:30px }
   .compose-row { gap:0 }
   #record-state:not(.sr-only) + #duration { display: none }
 }
-/* When a call starts, the sun leaves for the call screen and the landscape sinks. */
-.landscape, #welcome > :not(.scene), header, #composer, #messages, #history { transition: translate .9s cubic-bezier(.6,0,.3,1), opacity .5s }
-#page[inert] .landscape { translate: 0 42vh; opacity: 0 }
-#page[inert] :is(#welcome > :not(.scene), #composer) { translate: 0 60px; opacity: 0 }
-#page[inert] :is(header, #messages, #history) { opacity: 0 }
+/* When a call starts, the planet leaves for the call screen and the page fades. */
+#welcome, header, #composer, #messages, #history { transition: translate .9s cubic-bezier(.6,0,.3,1), opacity .5s }
+#page[inert] #welcome { translate: 0 -60px; opacity: 0 }
+#page[inert] #composer { translate: 0 60px; opacity: 0 }
+#page[inert] :is(.letters, header, #messages, #history) { opacity: 0 }
 @media (prefers-reduced-motion: no-preference) {
   #conversation::before { animation: appear .8s }
   #conversation > :not(.call-stage), .call-stage > :not(#orb) { animation: appear .5s .45s backwards }

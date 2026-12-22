@@ -1,13 +1,35 @@
-import { onSettled } from "solid-js";
-import { callLingua, language, locked, setDraft, subject } from "./lesson";
+import { createEffect, For, onSettled } from "solid-js";
+import { language, locked, setDraft, subject } from "./lesson";
 import { play, stateOf, type Source } from "./playback";
-import { placeOrb } from "./orb";
-import { Landscape } from "./ui";
+import { placeOrb, turnPlanet } from "./orb";
 import { view } from "./view";
 
+// The orb as a horizon, with the language's own letters in orbit.
+export function Planet() {
+  let place!: HTMLDivElement;
+  onSettled(() => placeOrb(place));
+  createEffect(language, () => turnPlanet(), { defer: true });
+  const letters = () => {
+    const own = subject().letters.split(" ");
+    return Array.from({ length: Math.max(1, Math.round(30 / own.length)) }, () => own).flat();
+  };
+  return (
+    <div class="planet" aria-hidden="true">
+      <div class="letters">
+        <For each={letters()} keyed={false}>
+          {(letter, i) => (
+            <span style={{ transform: `rotate(${(i * 360) / letters().length}deg)` }}>
+              <b>{letter()}</b>
+            </span>
+          )}
+        </For>
+      </div>
+      <div class="ball-place" ref={place} />
+    </div>
+  );
+}
+
 export function Welcome() {
-  let sun!: HTMLDivElement;
-  onSettled(() => placeOrb(sun));
   const greeting: Source = { kind: "phrase" };
   function suggest(prompt: string) {
     setDraft(prompt);
@@ -25,10 +47,6 @@ export function Welcome() {
   };
   return (
     <div id="welcome" class="text-center">
-      <div class="scene">
-        <div class="sun" ref={sun} title="Call Lingua" onClick={() => void callLingua()} />
-        <Landscape language={language()} />
-      </div>
       <h1 id="greeting" dir="auto" lang={subject().tag}>
         {subject().greeting}
       </h1>

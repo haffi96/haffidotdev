@@ -62,18 +62,6 @@ export function Scenes() {
   return <svg id="scenes" width="0" height="0" stroke-width="1.2" {...print} innerHTML={scenes} />;
 }
 
-export function Landscape(props: { language: Language }) {
-  const open = () => props.language === "dothraki" || props.language === "klingon";
-  return (
-    <svg class="landscape" viewBox="0 0 400 164" stroke-width="1" {...print}>
-      <use href="#land" />
-      <use href="#birds" class={{ hidden: props.language === "klingon" }} />
-      <use href={"#scene-" + props.language} />
-      <use href="#pines" class={{ hidden: open() }} />
-    </svg>
-  );
-}
-
 export function SceneCard(props: { language: Language }) {
   return (
     <svg viewBox="100 4 200 128" stroke-width="1.2" {...print}>

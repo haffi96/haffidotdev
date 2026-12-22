@@ -6,13 +6,11 @@ import { language, locked, recording, select, subject } from "./lesson";
 import { Icon, store, stored } from "./ui";
 import { menu, openMenu } from "./view";
 
-const systemDark = matchMedia("(prefers-color-scheme: dark)");
+// Lingua is designed for the dark. A saved choice still wins.
 const saved = stored("lingua-theme");
-const chosen = saved === "dark" || saved === "light";
-const [dark, setDark] = createSignal(chosen ? saved === "dark" : systemDark.matches);
+const [dark, setDark] = createSignal(saved !== "light");
 // Set the first theme before anything renders.
-document.documentElement.dataset.theme = (chosen ? saved === "dark" : systemDark.matches) ? "dark" : "light";
-if (!chosen) systemDark.onchange = () => setDark(systemDark.matches);
+document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
 
 function Theme() {
   const title = () => (dark() ? "Switch to light mode" : "Switch to dark mode");
@@ -25,7 +23,6 @@ function Theme() {
       title={title()}
       aria-label={title()}
       onClick={() => {
-        systemDark.onchange = null;
         store("lingua-theme", dark() ? "light" : "dark");
         setDark(!dark());
       }}
