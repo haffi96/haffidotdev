@@ -6,27 +6,32 @@
   "scripts": {
     "playground": "node --experimental-strip-types playground/server.mjs",
     "playground:voices": "node playground/download.mjs",
-    "build": "node scripts/assets.mjs && tailwindcss -i src/style.css -o dist/style.css --minify && esbuild src/chat.ts --bundle --minify --outfile=dist/chat.js && esbuild playground/client.ts --bundle --minify --outfile=dist/voice-lab/client.js && node playground/build.mjs && node --experimental-strip-types scripts/speech.mjs && esbuild src/voice-worker.ts --bundle --format=esm --minify --outfile=dist/speech/voice-worker.js",
+    "build": "vite build && esbuild playground/client.ts --bundle --minify --outfile=dist/voice-lab/client.js && node playground/build.mjs && node --experimental-strip-types scripts/speech.mjs && esbuild src/voice-worker.ts --bundle --format=esm --minify --outfile=dist/speech/voice-worker.js",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json && node --experimental-strip-types --test scripts/speech.test.mjs scripts/harness.test.mjs playground/*.test.mjs",
     "test:container": "node --experimental-strip-types --test scripts/container.test.mjs",
     "deploy": "pnpm build && pnpm voices && wrangler deploy",
     "dev": "pnpm build && pnpm voices && wrangler dev",
+    "dev:ui": "vite",
+    "dev:worker": "wrangler dev --enable-containers=false",
     "voices": "docker build --output type=local,dest=.wrangler/voices voices && node --experimental-strip-types scripts/voices.mjs"
   },
   "dependencies": {
-    "@haffi/shared": "workspace:*",
+    "@opencode/sdk": "2.6.6",
+    "@solidjs/web": "2.0.6",
     "agents": "0.37.1",
-    "@opencode/sdk": "2.6.6"
+    "solid-js": "2.0.6"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
-    "@tailwindcss/cli": "latest",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "4.3.5",
     "esbuild": "0.28.2",
     "espeak-ng": "1.0.2",
     "miniflare": "5.20261217.1",
     "onnxruntime-web": "1.23.2",
     "tailwindcss": "latest",
     "typescript": "^5.9.3",
+    "vite": "8.4.5",
     "wrangler": "4.176.2"
   }
 }

@@ -17,7 +17,6 @@ import {
 import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
 import { defaultVoices, isExampleVoice } from "./example-voices";
 import { paidVoices, voiceSettings } from "./voice-settings";
-import { page } from "./page";
 import { speak, Speech } from "./speech-container";
 export { Speech, Call };
 
@@ -317,6 +316,15 @@ function limited() {
   return new Response("Try again in a minute.", { status: 429, headers: { "Retry-After": "60" } });
 }
 
+async function homePage(request: Request, env: Env) {
+  const page = await env.ASSETS.fetch(new URL("/", request.url));
+  if (!page.ok) return new Response("Could not load Lingua.", { status: 503 });
+  const html = await page.text();
+  return new Response(paidVoices(request, env) ? html.replace("<html ", "<html data-owner ") : html, {
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/settings") return Response.redirect(url.origin + "/settings/voices", 302);
@@ -324,9 +332,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method === "GET") {
     if (url.pathname === "/" || url.pathname === "/settings/voices") {
       const response = url.pathname === "/"
-        ? new Response(paidVoices(request, env) ? page.replace("<html ", "<html data-owner ") : page, {
-            headers: { "Content-Type": "text/html; charset=utf-8" },
-          })
+        ? await homePage(request, env)
         : await voiceSettings(request, env);
       if (!browserId(request)) {
         response.headers.append(
@@ -338,7 +344,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     }
     if (
       url.pathname.startsWith("/speech/") ||
-      ["/style.css", "/chat.js", "/icon.svg", "/lingua.svg", "/apple-touch-icon.png"].includes(url.pathname)
+      /^\/app(-[\w-]+)?\.(js|css)$/.test(url.pathname) ||
+      ["/icon.svg", "/lingua.svg", "/apple-touch-icon.png"].includes(url.pathname)
     )
       return env.ASSETS.fetch(request);
   }

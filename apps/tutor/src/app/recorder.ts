@@ -1,15 +1,19 @@
-import { collectionOf, languages, type Language } from "./languages";
-import { encodeNote, sampleRate } from "./voice-note";
+import { encodeNote, sampleRate } from "../voice-note";
 
 export type Recording = { id: string; audio: Blob; spoken: string };
 
-const byId = (id: string) => document.getElementById(id)!;
-const choice = document.querySelector<HTMLSelectElement>("#spoken")!;
-const send = document.querySelector<HTMLButtonElement>("#send-voice")!;
-const state = byId("record-state");
-const canvas = document.querySelector<HTMLCanvasElement>("#wave")!;
+export type RecorderView = {
+  canvas: HTMLCanvasElement;
+  spoken: () => string;
+  state: (state: "Starting…" | "Listening" | "Ready" | "Preparing…") => void;
+  time: (label: string) => void;
+};
 
-function waveform(audio: AudioContext, stream: MediaStream) {
+function waveform(
+  audio: AudioContext,
+  stream: MediaStream,
+  { canvas, time }: RecorderView,
+) {
   const analyser = audio.createAnalyser();
   audio.createMediaStreamSource(stream).connect(analyser);
   const samples = new Uint8Array(analyser.fftSize);
@@ -23,8 +27,7 @@ function waveform(audio: AudioContext, stream: MediaStream) {
     if (now - last < 45) return;
     last = now;
     const seconds = Math.max(0, Math.floor((now - start) / 1000));
-    byId("duration").textContent =
-      Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    time(Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"));
     const { clientWidth: width, clientHeight: height } = canvas;
     const w = Math.round(width * devicePixelRatio);
     const h = Math.round(height * devicePixelRatio);
@@ -50,7 +53,8 @@ function waveform(audio: AudioContext, stream: MediaStream) {
   return () => cancelAnimationFrame(frame);
 }
 
-export async function record(language: Language, done: (message?: Recording, error?: string) => void) {
+// Call from a tap so the browser allows audio. Returns the send and cancel actions.
+export function record(view: RecorderView, done: (message?: Recording, error?: string) => void) {
   const attempt = new AbortController();
   const { signal } = attempt;
   let audio: AudioContext | undefined;
@@ -70,32 +74,14 @@ export async function record(language: Language, done: (message?: Recording, err
     },
     { signal },
   );
-  byId("typing").hidden = true;
-  byId("recording").hidden = false;
-  byId("duration").textContent = "";
-  canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-  function showState(label: string) {
-    state.textContent = label;
-    state.classList.toggle("sr-only", label === "Listening");
-    canvas.hidden = label !== "Listening";
-  }
-  showState("Starting…");
-  choice.replaceChildren();
-  if (collectionOf(language) === "Natural") choice.add(new Option("Auto", "auto"));
-  choice.add(new Option("English", "en"));
-  if (language === "latin" || language === "farsi")
-    choice.add(new Option(languages[language].name, language === "latin" ? "la" : "fa"));
-  choice.disabled = false;
-  byId("cancel").onclick = cancel;
-  send.disabled = true;
-  send.onclick = () => {
-    if (sending || signal.aborted) return;
+  view.state("Starting…");
+  function send() {
+    if (sending || signal.aborted || !recorder) return;
     sending = true;
-    send.disabled = choice.disabled = true;
-    showState("Preparing…");
+    view.state("Preparing…");
     stop();
     if (clip) void prepare(clip);
-  };
+  }
   function stop() {
     clearTimeout(timeout);
     stopWave?.();
@@ -107,9 +93,6 @@ export async function record(language: Language, done: (message?: Recording, err
     if (signal.aborted) return;
     attempt.abort();
     stop();
-    byId("recording").hidden = true;
-    byId("typing").hidden = false;
-    send.onclick = byId("cancel").onclick = null;
     done(message, error);
   }
   async function prepare(body: Blob) {
@@ -120,35 +103,38 @@ export async function record(language: Language, done: (message?: Recording, err
       finish({
         id: crypto.randomUUID(),
         audio: new Blob([wav], { type: "audio/wav" }),
-        spoken: choice.value,
+        spoken: view.spoken(),
       });
     } catch {
       finish(undefined, "Couldn’t read the recording. Try recording again.");
     }
   }
-  try {
-    audio = new AudioContext();
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
-    if (signal.aborted) return stop();
-    stopWave = waveform(audio, stream);
-    recorder = new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
-    recorder.ondataavailable = (event) => chunks.push(event.data);
-    recorder.onerror = () => finish(undefined, "Recording failed. Try again.");
-    recorder.onstop = () => {
-      if (signal.aborted) return;
-      stop();
-      clip = new Blob(chunks, { type: recorder!.mimeType });
-      if (!clip.size || clip.size > 2000000)
-        return finish(undefined, "Recording unavailable. Try a shorter message.");
-      if (sending) void prepare(clip);
-      else showState("Ready");
-    };
-    recorder.start();
-    showState("Listening");
-    send.disabled = false;
-    // At the upload limit, pause for an explicit send or cancel.
-    timeout = window.setTimeout(stop, 90000);
-  } catch {
-    finish(undefined, "Microphone unavailable. Check your browser permissions.");
+  async function start() {
+    try {
+      audio = new AudioContext();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+      if (signal.aborted) return stop();
+      stopWave = waveform(audio, stream, view);
+      recorder = new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
+      recorder.ondataavailable = (event) => chunks.push(event.data);
+      recorder.onerror = () => finish(undefined, "Recording failed. Try again.");
+      recorder.onstop = () => {
+        if (signal.aborted) return;
+        stop();
+        clip = new Blob(chunks, { type: recorder!.mimeType });
+        if (!clip.size || clip.size > 2000000)
+          return finish(undefined, "Recording unavailable. Try a shorter message.");
+        if (sending) void prepare(clip);
+        else view.state("Ready");
+      };
+      recorder.start();
+      view.state("Listening");
+      // At the upload limit, pause for an explicit send or cancel.
+      timeout = window.setTimeout(stop, 90000);
+    } catch {
+      finish(undefined, "Microphone unavailable. Check your browser permissions.");
+    }
   }
+  void start();
+  return { cancel, send };
 }
