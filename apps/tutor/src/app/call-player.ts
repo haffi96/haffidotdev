@@ -1,5 +1,5 @@
 import { WebSocketVoiceTransport } from "agents/voice/client";
-import { pauseMs, unpackClip, type CallCaption } from "./call-clip";
+import { pauseMs, unpackClip, type CallCaption } from "../call-clip";
 
 type Clip = { caption: CallCaption; buffer: AudioBuffer };
 

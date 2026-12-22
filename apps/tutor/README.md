@@ -70,6 +70,18 @@ The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google
 - Tool use is denied. The app has no binding to agent-runner, its files, credentials or backups.
   There is no public OpenCode API. No separate provider key or R2 bucket is required.
 
+## Interface
+
+The browser app uses [Solid 2](https://docs.solidjs.com) and Vite and lives in `src/app`.
+Components read signals and hold no audio code. `playback.ts`, `call-session.ts` and
+`recorder.ts` are plain TypeScript that report their state through signals, and `lesson.ts`
+sends messages and switches lessons. Signals update after the current task, so code that
+measures or focuses the page right after a change calls `flush()` first. The voice client for
+calls is a separate file that loads once the page is idle.
+
+Vite writes `app.js`, `app.css` and `index.html` to `dist` without clearing the speech files
+there. The Worker serves `index.html` itself to set the lesson cookie.
+
 ## Development and deployment
 
 Run `pnpm install --frozen-lockfile` at the repository root. From this directory, authenticate
@@ -87,7 +99,10 @@ interruption and reopening the same SQLite storage after a restart.
 
 Run `node --test scripts/history.test.mjs` against the local dev server to check session
 isolation, reopening and deletion. This uses two Workers AI prompts with a fresh cookie.
-Run `pnpm build` again after editing the browser script or CSS. Run `pnpm check` and
+To work on the interface with hot reload, run `pnpm dev:worker` and `pnpm dev:ui` in two
+terminals after one `pnpm build`, then open the Vite address. Vite sends lessons, speech and
+calls to the local Worker. `pnpm dev:worker` leaves the speech container off, so choose **Basic**
+playback. Run `pnpm build` again to see interface changes through the Worker itself. Run `pnpm check` and
 `pnpm build` at the repository root before deploying. Deploy manually with `pnpm deploy:tutor`
 from the root. Development and deployment run `pnpm voices` using a local Docker build. It
 exports the three Lingua Neural models to half-precision ONNX and splits the Device

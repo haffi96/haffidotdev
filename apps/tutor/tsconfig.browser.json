@@ -1,5 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": [], "lib": ["DOM", "DOM.Iterable", "ES2022", "WebWorker"] },
-  "include": ["src/chat.ts", "src/voice-worker.ts", "playground/client.ts"]
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web",
+    "types": ["vite/client"],
+    "lib": ["DOM", "DOM.Iterable", "ES2022", "WebWorker"]
+  },
+  "include": ["src/app", "src/voice-worker.ts", "playground/client.ts"]
 }

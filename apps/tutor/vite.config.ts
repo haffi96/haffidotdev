@@ -1,0 +1,55 @@
+import solid from "@solidjs/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig, type Plugin } from "vite";
+
+const worker = "http://localhost:8787";
+
+// The Worker owns the page in production. Forward its lesson cookie during development.
+const workerSession: Plugin = {
+  name: "lingua-worker-session",
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      if (request.url !== "/") return next();
+      fetch(worker, { headers: { Cookie: request.headers.cookie ?? "" } })
+        .then((page) => {
+          const cookies = page.headers.getSetCookie();
+          if (cookies.length) response.setHeader("Set-Cookie", cookies);
+          return page.body?.cancel();
+        })
+        .catch(() => server.config.logger.warn("Start the Worker with `pnpm dev:worker`."))
+        .finally(next);
+    });
+  },
+};
+
+// Wait for the app before the first paint, so a saved dark theme never flashes light.
+const blockingScript: Plugin = {
+  name: "lingua-blocking-script",
+  enforce: "post",
+  apply: "build",
+  transformIndexHtml: (html) => html.replace('<script type="module"', '<script type="module" blocking="render"'),
+};
+
+export default defineConfig({
+  plugins: [solid(), tailwindcss(), workerSession, blockingScript],
+  build: {
+    // The speech and voice scripts add their own files to dist.
+    emptyOutDir: false,
+    target: "es2022",
+    rolldownOptions: {
+      // Loaded at runtime from the files that scripts/speech.mjs writes.
+      external: /^\/speech\//,
+      output: { entryFileNames: "app.js", chunkFileNames: "app-[name].js", assetFileNames: "app[extname]" },
+    },
+  },
+  server: {
+    proxy: {
+      "^/(agents|history|lesson|narrate|settings|speak|speech|transcribe)(/|\\?|$)": {
+        target: worker,
+        ws: true,
+        changeOrigin: true,
+        headers: { Origin: worker },
+      },
+    },
+  },
+});

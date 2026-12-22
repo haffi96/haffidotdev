@@ -1,15 +1,11 @@
-import { exampleVoices, type ExampleVoice } from "./example-voices";
+import { exampleVoices, type ExampleVoice } from "../example-voices";
 import { callPlayer, CallTransport } from "./call-player";
-import { callSilence, turnFeedback, type CallCaption } from "./call-clip";
+import { callSilence, turnFeedback, type CallCaption } from "../call-clip";
 import { VoiceClient } from "agents/voice/client";
-import { speakers, type Speaker } from "./voices";
-import { languages, type Language } from "./languages";
+import { speakers, type Speaker } from "../voices";
+import { languages, type Language } from "../languages";
 
-const byId = (id: string) => document.getElementById(id)!;
-const panel = byId("conversation");
-const mute = byId("mute");
-const hangup = byId("hangup");
-const state = byId("call-state");
+import { setCall, setLevel, type CallState } from "./call";
 
 export function startCall(
   language: Language,
@@ -24,12 +20,14 @@ export function startCall(
   const client = new VoiceClient({ ...options, transport, maxTranscriptMessages: 4 });
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  const replay = byId("call-replay");
   const subject = languages[language];
   const voice = exampleVoices(language).find(([id]) => id === example)![1].name;
   const player = callPlayer(show, update, () => {
     if (!signal.aborted) show({ phrase: "Couldn’t play that audio.", example: false });
   });
+  const change = (next: Partial<CallState>) => {
+    if (!signal.aborted) setCall((state) => state && { ...state, ...next });
+  };
   let interrupted = false;
   let notice = "";
   let loud = 0;
@@ -49,7 +47,7 @@ export function startCall(
     // Flux drops idle sockets. Send only synthetic silence while muted.
     if (client.isMuted && transport.connected) transport.sendBinary(callSilence("keepalive"));
     const left = Math.max(0, 300 - Math.floor((Date.now() - started) / 1000));
-    byId("remaining").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    change({ remaining: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") });
     if (!left) finish("Five minutes are up. Start another call to continue.");
   }, 1000);
   function finish(notice = "") {
@@ -58,67 +56,52 @@ export function startCall(
     clearInterval(clock);
     player.close();
     client.disconnect();
-    panel.hidden = true;
-    document.querySelector("main")!.hidden = document.querySelector("header")!.hidden = false;
+    setCall(undefined);
+    setLevel(0);
     done(notice);
   }
   function show(caption?: CallCaption) {
-    const reply = byId("reply");
-    reply.textContent = caption?.phrase ?? "";
-    reply.lang = caption?.example ? subject.tag : "en";
-    reply.classList.toggle("target", !!caption?.example);
-    byId("call-reading").textContent = caption?.reading ?? "";
-    byId("call-copy").scrollTop = 0;
+    change({ caption });
     if (caption && player.playing)
-      state.textContent = caption.fallback
-        ? "Using English voice"
-        : caption.example
-          ? subject.name + " · " + voice
-          : "English · " + speakers[speaker].name;
+      change({
+        label: caption.fallback
+          ? "Using English voice"
+          : caption.example
+            ? subject.name + " · " + voice
+            : "English · " + speakers[speaker].name,
+      });
+  }
+  function label(listening: boolean) {
+    if (listening && notice) return client.isMuted ? "Muted · " + notice : notice;
+    if (client.status === "thinking") return "Thinking…";
+    if (client.status === "speaking") return "Preparing audio…";
+    if (client.isMuted) return "Muted";
+    return listening ? "Listening" : "Connecting…";
   }
   function update() {
     if (signal.aborted) return;
     const listening = client.status === "listening";
-    panel.dataset.status = player.playing ? "speaking" : client.status;
     if (!player.playing) {
-      state.textContent =
-        client.status === "thinking"
-          ? "Thinking…"
-          : client.status === "speaking"
-            ? "Preparing audio…"
-            : client.isMuted
-              ? "Muted"
-              : listening
-                ? "Listening"
-                : "Connecting…";
-      if (listening && notice) state.textContent = client.isMuted ? "Muted · " + notice : notice;
+      change({ label: label(listening) });
       if (listening && player.example) show(player.example);
     }
-    replay.hidden = player.playing || !listening || !player.example;
-    mute.setAttribute("aria-pressed", String(client.isMuted));
-    mute.querySelector("span")!.textContent = client.isMuted ? "Unmute" : "Mute";
+    change({
+      status: player.playing ? "speaking" : client.status,
+      canReplay: !player.playing && listening && !!player.example,
+      muted: client.isMuted,
+    });
   }
-  document.querySelector("main")!.hidden = document.querySelector("header")!.hidden = true;
-  byId("subject").textContent = subject.name;
-  byId("orb").style.removeProperty("--level");
-  byId("remaining").textContent = "5:00";
-  panel.hidden = false;
-  show();
-  update();
-  hangup.focus();
-  replay.addEventListener("click", () => player.replay(), { signal });
-  const toggle = byId("call-cc");
-  toggle.addEventListener(
-    "click",
-    () => {
-      const captions = byId("captions");
-      captions.hidden = !captions.hidden;
-      toggle.setAttribute("aria-pressed", String(!captions.hidden));
-    },
-    { signal },
-  );
-  hangup.addEventListener("click", () => finish(), { signal });
-  mute.addEventListener("click", () => client.toggleMute(), { signal });
+  setCall({
+    language,
+    status: "connecting",
+    label: "Connecting…",
+    remaining: "5:00",
+    muted: false,
+    canReplay: false,
+    hangup: () => finish(),
+    mute: () => client.toggleMute(),
+    replay: () => player.replay(),
+  });
   window.addEventListener("pagehide", () => finish(), { signal });
   window.addEventListener(
     "keydown",
@@ -149,7 +132,7 @@ export function startCall(
     update();
   });
   client.addEventListener("audiolevelchange", (level) => {
-    byId("orb").style.setProperty("--level", String(Math.min(1, level * 7)));
+    setLevel(Math.min(1, level * 7));
     // Match VoiceClient's two consecutive loud mic frames for barge-in.
     loud = player.playing && !client.isMuted && level > 0.05 ? loud + 1 : 0;
     if (loud === 2) {
@@ -182,7 +165,7 @@ export function startCall(
   // Keep the example visible while the caller tries it. Flux's English
   // interim guesses can look very different from the final transcript.
   client.addEventListener("interimtranscript", (text) => {
-    if (text === "" && !player.playing) state.textContent = "Thinking…";
+    if (text === "" && !player.playing) change({ label: "Thinking…" });
   });
   client.addEventListener("voiceerror", ({ code }) => {
     if (code === "stt_startup_failed") finish("Couldn’t start speech recognition. Try again in a minute.");

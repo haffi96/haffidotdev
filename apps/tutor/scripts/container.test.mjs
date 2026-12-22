@@ -42,7 +42,7 @@ test("Lingua opens without sign-in and assigns separate anonymous cookies", asyn
 test("Lingua serves the Quill icons and wordmark", async () => {
   const page = await (await fetch(origin)).text();
   assert.match(page, /<title>Lingua · /);
-  assert.match(page, /class="brand">Lingua</);
+  assert.match(page, /<div id="app"><\/div>/);
   for (const asset of ["icon.svg", "lingua.svg", "apple-touch-icon.png"]) {
     const response = await fetch(origin + "/" + asset);
     assert.equal(response.status, 200);
