@@ -36,10 +36,17 @@ export default defineConfig({
     // The speech and voice scripts add their own files to dist.
     emptyOutDir: false,
     target: "es2022",
+    // The page's security policy only allows fonts from files.
+    assetsInlineLimit: 0,
     rolldownOptions: {
       // Loaded at runtime from the files that scripts/speech.mjs writes.
       external: /^\/speech\//,
-      output: { entryFileNames: "app.js", chunkFileNames: "app-[name].js", assetFileNames: "app[extname]" },
+      output: {
+        entryFileNames: "app.js",
+        chunkFileNames: "app-[name].js",
+        assetFileNames: ({ names }) =>
+          names[0]?.endsWith(".woff2") ? "fonts/[name]-[hash][extname]" : "app[extname]",
+      },
     },
   },
   server: {

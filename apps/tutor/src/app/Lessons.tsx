@@ -5,7 +5,7 @@ import {
   setFilter, setSearch, sidebar, subjects, unavailable,
 } from "./history";
 import { forget, lesson, locked, recording, select } from "./lesson";
-import { Dialog, Icon } from "./ui";
+import { Dialog, Icon, SceneCard } from "./ui";
 import { view } from "./view";
 
 function dateLabel(timestamp: number) {
@@ -178,20 +178,19 @@ export function NewLesson() {
         {([label, group]) => (
           <>
             <h3 class="collection-title">{label}</h3>
-            <For each={Object.keys(group) as Language[]}>
-              {(key) => (
-                <button class="subject option" data-subject={key} onClick={() => start(key)}>
-                  <span class="seal" aria-hidden="true">
-                    {languages[key].seal}
-                  </span>
-                  <span>
-                    {languages[key].name}
-                    <small>{languages[key].hint}</small>
-                  </span>
-                  <Icon name="arrow" />
-                </button>
-              )}
-            </For>
+            <div class="cards">
+              <For each={Object.keys(group) as Language[]}>
+                {(key) => (
+                  <button class="card" data-subject={key} onClick={() => start(key)}>
+                    <SceneCard language={key} />
+                    <span>
+                      {languages[key].name}
+                      <small>{languages[key].hint}</small>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
           </>
         )}
       </For>

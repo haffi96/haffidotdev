@@ -1,10 +1,13 @@
-import { landscape } from "./landscape";
-import { language, locked, setDraft, subject } from "./lesson";
+import { onSettled } from "solid-js";
+import { callLingua, language, locked, setDraft, subject } from "./lesson";
 import { play, stateOf, type Source } from "./playback";
-import { Icon } from "./ui";
+import { placeOrb } from "./orb";
+import { Landscape } from "./ui";
 import { view } from "./view";
 
 export function Welcome() {
+  let sun!: HTMLDivElement;
+  onSettled(() => placeOrb(sun));
   const greeting: Source = { kind: "phrase" };
   function suggest(prompt: string) {
     setDraft(prompt);
@@ -22,35 +25,29 @@ export function Welcome() {
   };
   return (
     <div id="welcome" class="text-center">
-      <svg
-        class="landscape"
-        aria-hidden="true"
-        viewBox="0 0 400 164"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        innerHTML={landscape}
-      />
+      <div class="scene">
+        <div class="sun" ref={sun} title="Call Lingua" onClick={() => void callLingua()} />
+        <Landscape language={language()} />
+      </div>
       <h1 id="greeting" dir="auto" lang={subject().tag}>
         {subject().greeting}
       </h1>
-      <div id="meaning">{subject().meaning}</div>
-      <button
-        id="listen"
-        class="listen"
-        disabled={locked()}
-        data-playing={stateOf(greeting)}
-        aria-pressed={stateOf(greeting) && "true"}
-        onClick={() => void play(greeting, language(), subject().greeting)}
-      >
-        Listen
-      </button>
-      <p id="intro">{subject().introduction}</p>
-      <div id="ideas" class="flex justify-center flex-wrap gap-2">
+      <div id="meaning">
+        {subject().meaning}
+        <button
+          id="listen"
+          class="listen"
+          title="Listen"
+          aria-label={"Hear " + subject().greeting}
+          disabled={locked()}
+          data-playing={stateOf(greeting)}
+          aria-pressed={stateOf(greeting) && "true"}
+          onClick={() => void play(greeting, language(), subject().greeting)}
+        />
+      </div>
+      <div id="ideas" class="flex justify-center flex-wrap">
         <button disabled={locked()} onClick={() => suggest(scenario())}>
-          <Icon name="chat" /> <span>{starter()}</span>
+          {starter()}
         </button>
         <button
           disabled={locked()}
@@ -58,7 +55,7 @@ export function Welcome() {
             suggest(subject().passage + "\nGive me one hint and let me try translating this passage.")
           }
         >
-          <Icon name="book" /> <span>{subject().reading}</span>
+          {subject().reading}
         </button>
         <button
           disabled={locked()}
@@ -66,7 +63,7 @@ export function Welcome() {
             suggest("Quiz me on three beginner words, one at a time. Give me a hint if I get stuck.")
           }
         >
-          <Icon name="quiz" /> Quiz me
+          Quiz me
         </button>
       </div>
     </div>

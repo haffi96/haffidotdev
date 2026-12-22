@@ -16,8 +16,7 @@ export type CallState = {
 };
 
 const [call, setCall] = createSignal<CallState>();
-const [level, setLevel] = createSignal(0);
-export { call, level, setCall, setLevel };
+export { call, setCall };
 
 // The voice client is only needed for calls. Fetch it once the page is idle, so a
 // tap on Call can still open audio straight away.

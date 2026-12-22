@@ -24,6 +24,10 @@ export class CallTransport extends WebSocketVoiceTransport {
 export function callPlayer(show: (caption: CallCaption) => void, update: () => void, error: () => void) {
   const context = new AudioContext();
   void context.resume().catch(error);
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.connect(context.destination);
+  const samples = new Uint8Array(analyser.fftSize);
   let queue: Promise<void> = Promise.resolve();
   let pending = 0;
   let turn = new AbortController();
@@ -48,7 +52,7 @@ export function callPlayer(show: (caption: CallCaption) => void, update: () => v
     if (signal.aborted) return;
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(analyser);
     const cancel = () => source.stop();
     signal.addEventListener("abort", cancel, { once: true });
     if (caption.example) example = { buffer, caption };
@@ -85,6 +89,13 @@ export function callPlayer(show: (caption: CallCaption) => void, update: () => v
   }
 
   return {
+    // Loudness of the voice right now, from 0 to 1
+    level() {
+      analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (const value of samples) sum += (value - 128) ** 2;
+      return Math.min(1, (Math.sqrt(sum / samples.length) / 128) * 5);
+    },
     enqueue,
     stop,
     get playing() {

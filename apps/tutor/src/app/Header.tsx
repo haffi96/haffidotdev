@@ -1,8 +1,8 @@
 import { createEffect, createSignal, For } from "solid-js";
-import { collectionOf, collections, languages, type Language } from "../languages";
+import { collections, languages, type Language } from "../languages";
 import { openSidebar, recover, sidebar } from "./history";
 import { newLesson } from "./Lessons";
-import { language, lastUsed, locked, recording, select, subject } from "./lesson";
+import { language, locked, recording, select, subject } from "./lesson";
 import { Icon, store, stored } from "./ui";
 import { menu, openMenu } from "./view";
 
@@ -45,20 +45,6 @@ function Languages() {
   });
   return (
     <div id="languages" data-menu="languages" inert={recording()}>
-      <div id="collections" role="group" aria-label="Language collection">
-        <For each={Object.keys(collections)}>
-          {(name) => (
-            <button
-              data-collection={name}
-              disabled={locked()}
-              aria-pressed={collectionOf(language()) === name ? "true" : "false"}
-              onClick={() => collectionOf(language()) !== name && select(lastUsed()[name]!)}
-            >
-              {name}
-            </button>
-          )}
-        </For>
-      </div>
       <button
         id="language-toggle"
         ref={toggle}
@@ -68,10 +54,11 @@ function Languages() {
         aria-label={"Switch language, " + subject().name}
         onClick={() => openMenu(open() ? undefined : "languages")}
       >
+        <i class="seal">{subject().seal}</i>
         <span>{subject().name}</span>
         <Icon name="chevron" />
       </button>
-      <nav id="language-options" aria-label="Lesson language" class="flex" ref={nav}>
+      <nav id="language-options" aria-label="Lesson language" ref={nav} hidden={!open()}>
         <For each={Object.entries(collections)}>
           {([label, group]) => (
             <div role="group" aria-label={label}>
@@ -83,10 +70,13 @@ function Languages() {
                     disabled={locked()}
                     aria-pressed={language() === key ? "true" : "false"}
                     onClick={() => {
-                      if (open()) toggle.focus();
+                      toggle.focus();
                       select(key);
                     }}
                   >
+                    <i class="seal" aria-hidden="true">
+                      {languages[key].seal}
+                    </i>
                     {languages[key].name}
                     <Icon name="tick" />
                   </button>
@@ -120,8 +110,8 @@ export function Header() {
         </button>
         <span class="brand">Lingua</span>
       </div>
-      <Languages />
       <div class="actions flex items-center">
+        <Languages />
         <Theme />
         <button
           id="reset"

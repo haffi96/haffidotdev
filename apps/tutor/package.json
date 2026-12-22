@@ -16,6 +16,8 @@
     "voices": "docker build --output type=local,dest=.wrangler/voices voices && node --experimental-strip-types scripts/voices.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/newsreader": "5.3.1",
+    "@fontsource-variable/noto-naskh-arabic": "5.3.1",
     "@opencode/sdk": "2.6.6",
     "@solidjs/web": "2.0.6",
     "agents": "0.37.1",

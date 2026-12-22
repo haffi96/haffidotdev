@@ -1,5 +1,5 @@
 import { createSignal, flush } from "solid-js";
-import { collectionOf, isLanguage, languages, lessonId, type Language, type Message } from "../languages";
+import { isLanguage, languages, lessonId, type Language, type Message } from "../languages";
 import { hasVoiceReply, noteDuration } from "../voice-note";
 import { loadCalls } from "./call";
 import { hasLesson, latestLesson, refresh } from "./history";
@@ -21,11 +21,7 @@ const [draft, setDraft] = createSignal("");
 const [messages, setMessages] = createSignal<ShownMessage[]>([]);
 const [locked, setLocked] = createSignal(true);
 const [recording, setRecording] = createSignal(false);
-const [lastUsed, setLastUsed] = createSignal<Record<string, Language>>({
-  Natural: "norse",
-  Fictional: "dothraki",
-});
-export { draft, lastUsed, lesson, locked, messages, recording, setDraft };
+export { draft, lesson, locked, messages, recording, setDraft };
 export const language = () => lesson().language;
 export const subject = () => languages[lesson().language];
 
@@ -202,7 +198,6 @@ export function select(
   history.replaceState(null, "", "#" + next + "/" + id);
   openMenu();
   setLesson({ language: next, session: id });
-  setLastUsed((last) => ({ ...last, [collectionOf(next)]: next }));
   setPlaybackLanguage(next);
   setDraft(drafts.get(id) ?? "");
   flush();

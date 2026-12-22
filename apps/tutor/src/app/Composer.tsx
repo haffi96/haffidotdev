@@ -165,10 +165,8 @@ function Typing() {
           disabled={locked()}
           onClick={() => void callLingua()}
         >
-          <Icon name="voice" />
-          <span>
-            Call<span> Lingua</span>
-          </span>
+          <i class="ball" aria-hidden="true" />
+          <span>Call</span>
         </button>
         <button id="send" aria-label="Send message" disabled={locked()}>
           <Icon name="send" />

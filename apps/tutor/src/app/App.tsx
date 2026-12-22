@@ -8,6 +8,7 @@ import { DeleteDialog, NewLesson, Sidebar } from "./Lessons";
 import { language, messages, openFirstLesson, recording } from "./lesson";
 import { Messages } from "./Messages";
 import { setPlaybackLanguage, stop } from "./playback";
+import { Scenes } from "./ui";
 import { VoicePicker } from "./VoicePicker";
 import { enginesOpen, menu, openMenu, setEnginesOpen, view } from "./view";
 import { Welcome } from "./Welcome";
@@ -60,27 +61,28 @@ export function App() {
 
   return (
     <>
-      <Show when={!call()}>
+      <Scenes />
+      {/* The call covers the lesson, which keeps its scroll position and draft. */}
+      <div id="page" inert={!!call()}>
         <Header />
-      </Show>
-      {/* Keep the lesson mounted during a call so its scroll position and draft survive. */}
-      <div id="workspace" hidden={!!call()}>
-        <Sidebar />
-        <main class="flex flex-col">
-          <section
-            id="thread"
-            aria-label="Lesson"
-            tabindex="0"
-            inert={recording()}
-            ref={(element) => (view.thread = element)}
-          >
-            <Show when={!messages().length}>
-              <Welcome />
-            </Show>
-            <Messages />
-          </section>
-          <Composer />
-        </main>
+        <div id="workspace">
+          <Sidebar />
+          <main class="flex flex-col">
+            <section
+              id="thread"
+              aria-label="Lesson"
+              tabindex="0"
+              inert={recording()}
+              ref={(element) => (view.thread = element)}
+            >
+              <Show when={!messages().length}>
+                <Welcome />
+              </Show>
+              <Messages />
+            </section>
+            <Composer />
+          </main>
+        </div>
       </div>
       <VoicePicker />
       <NewLesson />
