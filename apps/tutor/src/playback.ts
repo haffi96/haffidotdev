@@ -1,5 +1,8 @@
 import { stopRecordingPlayback } from "./voice-player";
-import { replyParts, speakers, isSpeaker, defaultSpeaker, speechRanges, type Speaker } from "./voices";
+import {
+  defaultSpeaker, englishSample, englishSampleFile, isKokoroSpeaker, isSpeaker, replyParts,
+  speakers, speechRanges, type Speaker,
+} from "./voices";
 import { wordStarts } from "./word-timing";
 import { defaultVoices, exampleVoices, greetingFile, isExampleVoice, sampleFile } from "./example-voices";
 import { hasLinguaVoice, type Language, languages } from "./languages";
@@ -261,27 +264,36 @@ function openVoices(english: boolean) {
   const language = english ? "English" : languages[activeLanguage].name;
   document.getElementById("speaker-title")!.textContent = language + " voice";
   document.getElementById("speaker-hint")!.textContent = english
-    ? "This voice reads English explanations and speaks English during calls."
+    ? "For English explanations and calls. Kokoro can take a few seconds to start."
     : "This voice reads " + language + " words and phrases in lessons and calls.";
   const selected = english ? speaker : examples.value;
   const voices = english ? Object.entries(speakers) : exampleVoices(activeLanguage);
   const template = document.querySelector<HTMLTemplateElement>("#speaker-row")!;
   const list = speakerPicker.querySelector(".speakers")!;
-  list.replaceChildren(
-    ...voices.map(([id, { name, hint }]) => {
-      const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
-      const sample = row.querySelector<HTMLButtonElement>(".sample")!;
-      sample.dataset.sample = id;
-      sample.title = "Preview " + name;
-      sample.setAttribute("aria-label", sample.title);
-      const option = row.querySelector<HTMLButtonElement>(".option")!;
-      option.dataset.speaker = id;
-      option.setAttribute("aria-pressed", String(id === selected));
-      option.querySelector("b")!.textContent = name;
-      option.querySelector("small")!.textContent = hint;
-      return row;
-    }),
-  );
+  list.replaceChildren();
+  let group = "";
+  for (const [id, { name, hint }] of voices) {
+    if (english) {
+      const model = isKokoroSpeaker(id) ? "Kokoro 82M" : "Deepgram Aura-2";
+      if (model !== group) {
+        const heading = document.createElement("h3");
+        group = model;
+        heading.textContent = model;
+        list.append(heading);
+      }
+    }
+    const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const sample = row.querySelector<HTMLButtonElement>(".sample")!;
+    sample.dataset.sample = id;
+    sample.title = "Preview " + name;
+    sample.setAttribute("aria-label", sample.title);
+    const option = row.querySelector<HTMLButtonElement>(".option")!;
+    option.dataset.speaker = id;
+    option.setAttribute("aria-pressed", String(id === selected));
+    option.querySelector("b")!.textContent = english && id === defaultSpeaker ? name + " · Default" : name;
+    option.querySelector("small")!.textContent = hint;
+    list.append(row);
+  }
   list.scrollTop = 0;
   sampleStatus.textContent = sampleHint;
   speakerPicker.showModal();
@@ -309,11 +321,7 @@ speakerPicker.onclick = (event) => {
   }
   const { sample, speaker: choice } = button.dataset;
   if (isSpeaker(sample)) {
-    void playClips(
-      button,
-      [{ phrase: "Hello, I'm Lingua. Let's learn a few words together.", example: false }],
-      sample,
-    );
+    void playClips(button, [{ phrase: englishSample, example: false }], sample);
     return;
   }
   if (isExampleVoice(activeLanguage, sample)) {
@@ -444,8 +452,11 @@ async function preview(
   const saved = samples.get(key);
   if (saved) return saved;
   let recording: Recording;
-  if (language && isExampleVoice(language, id)) {
-    const response = await fetch("/speech/" + sampleFile(language, id), { signal });
+  const file = language && isExampleVoice(language, id)
+    ? sampleFile(language, id)
+    : isKokoroSpeaker(id) ? englishSampleFile(id) : undefined;
+  if (file) {
+    const response = await fetch("/speech/" + file, { signal });
     if (!response.ok) throw new Error("Preview unavailable");
     recording = await decode(ctx, response);
   } else if (isSpeaker(id)) {
@@ -652,7 +663,7 @@ export function renderReply(body: HTMLElement, language: Language, message: stri
   const parts = replyParts(message, language);
   const spans = parts.map((): HTMLElement[] => []);
   function clips(index = 0, offset = 0, single = false) {
-    return speechRanges(single ? parts.slice(0, index + 1) : parts, index, offset).map(
+    return speechRanges(single ? parts.slice(0, index + 1) : parts, index, offset, speaker).map(
       ({ phrase, example, part, start }) => ({
         phrase,
         example,

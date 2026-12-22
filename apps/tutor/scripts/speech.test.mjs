@@ -9,6 +9,11 @@ import {
   replyParts,
   speechFrom,
   speechRanges,
+  defaultSpeaker,
+  englishSampleFile,
+  isKokoroSpeaker,
+  kokoroSpeakers,
+  kokoroTextLimit,
   isSpeaker,
   speakers,
   narrationChunks,
@@ -548,6 +553,48 @@ test("speech slots survive cancellation, wait timeouts and inference errors", as
     /unavailable/,
   );
   assert.equal(await pool.run(signal, async (slot) => slot), "primary");
+});
+
+test("the English picker keeps the five native Kokoro voices separate from lesson styles", () => {
+  const english = Object.keys(kokoroSpeakers);
+  assert.equal(defaultSpeaker, "luna");
+  assert.deepEqual(Object.keys(speakers).filter(isKokoroSpeaker), english);
+  assert.deepEqual(english, ["heart", "emma", "george", "onyx", "fenrir"]);
+  for (const id of english) {
+    assert.equal(kokoroStyles[kokoroSpeakers[id].style], speakers[id].name);
+    assert.match(kokoroSpeakers[id].style, /^[ab][fm]_/);
+    assert.equal(englishSampleFile(id), "sample-english-" + id + ".wav");
+    assert.equal(isExampleVoice("latin", id), false);
+  }
+  for (const id of ["luna", "af_heart", "if_sara", "toString", null]) assert.equal(isKokoroSpeaker(id), false);
+});
+
+test("Kokoro narration preserves seeking, sentence breaks and lesson voices in chat and calls", () => {
+  const text = "One short sentence. " + "Speak clearly. ".repeat(19) + "𐍆".repeat(170);
+  const parts = [{ phrase: text, example: false }];
+  const ranges = speechRanges(parts, 0, 4, "heart");
+  for (const { start, phrase } of ranges) {
+    assert.ok(Array.from(phrase).length <= kokoroTextLimit);
+    assert.equal(text.slice(start, start + phrase.length), phrase);
+  }
+  assert.match(ranges[0].phrase, /clearly\.$/);
+  assert.equal(ranges.map((p) => p.phrase).join("").replaceAll(" ", ""), text.slice(4).replaceAll(" ", ""));
+  const example = "Ave ".repeat(55).trim();
+  const calls = callPhrases(text + " «" + example + "»", "latin", "emma");
+  assert.equal(calls.at(-1).phrase, example);
+  assert.ok(calls.at(-1).example);
+  assert.ok(calls.slice(0, -1).every((c) => Array.from(c.phrase).length <= kokoroTextLimit));
+  assert.equal(narrationChunks(text, "luna").length, 1);
+});
+
+test("Kokoro uses English phonemes with punctuation and regional accents", async () => {
+  const { englishPhones } = await import("../playground/local.mjs");
+  const us = await englishPhones("Hello, how are you?", "heart");
+  const uk = await englishPhones("Hello, how are you?", "emma");
+  assert.match(us, /oʊ, .*\?$/);
+  assert.match(uk, /əʊ, .*\?$/);
+  await assert.rejects(englishPhones("Hi!", "luna"));
+  await assert.rejects(englishPhones("a".repeat(kokoroTextLimit + 1), "heart"));
 });
 
 test("Lingua accepts only known voices and splits large narration requests without truncation", () => {

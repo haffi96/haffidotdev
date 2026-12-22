@@ -134,18 +134,26 @@ Review rights before publishing, especially the [Tolkien Estate’s guidance on 
 
 ## English voice
 
-The six [Deepgram Aura-2 voices](https://developers.deepgram.com/docs/tts-models) run on Workers AI.
-Luna is the default. The preview buttons play the same sample in each voice without changing
-the selection. Select a name to use the voice. A call keeps the choice it started with.
+The English picker offers five [Kokoro 82M voices](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+from the playground and six [Deepgram Aura-2 voices](https://developers.deepgram.com/docs/tts-models)
+on Workers AI. Luna remains the default. Tap play to compare the same line across voices,
+then select a name to use it for explanations and calls. A call keeps the choice it started with.
+
+Kokoro runs in the existing Cloudflare speech container with American English phonemes for
+Heart, Onyx and Fenrir and British English phonemes for Emma and George. It needs no separate
+speech API key. [Container usage](https://developers.cloudflare.com/containers/pricing/) still applies.
+The previews and call greetings use prerecorded clips. New replies can take a few seconds to
+start, especially after the container has gone idle.
 
 **Read aloud** sends English portions of a reply to Cloudflare through `POST /narrate`,
 including when the example engine is set to Device or Basic. The endpoint checks the browser
-cookie, origin, voice allowlist and a 1,000-character limit per clip. The browser alternates
+cookie, origin and voice allowlist. Clips are limited to 160 characters for Kokoro and
+1,000 for Aura-2. The browser alternates
 these clips with examples played by the selected pronunciation engine. Tap again to stop.
 
 ### Highlight timing
 
-- For multiword English narration, the Worker sends the synthesized MP3 to
+- For multiword Aura-2 narration, the Worker sends the synthesized MP3 to
   [Nova-3 on Workers AI](https://developers.cloudflare.com/workers-ai/models/nova-3/)
   and matches recognized word times to the original text. This adds transcription
   usage and up to two seconds of waiting per clip. Previews and calls skip this step.
@@ -254,7 +262,7 @@ and Latin lessons also get a language-specific pass. If recognition takes more t
 Short phrases, historical forms and fictional languages can be misheard. Lingua does
 not grade pronunciation.
 
-Aura-2 reads English, and the speech container reads marked examples in the lesson
+The selected English voice reads explanations. The speech container reads examples in the lesson
 language. Calls use the selected Cloud voice, or the language default when manual
 playback is set to Device or Basic.
 

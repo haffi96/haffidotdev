@@ -6,7 +6,7 @@ import { defaultVoices, isExampleVoice } from "../src/example-voices.ts";
 import { isLanguage } from "../src/languages.ts";
 import { loadVoice, phonemes, renderPhrase } from "../src/neural.ts";
 import { speechInput } from "../src/synthesis.ts";
-import { exampleAudio, localAudio, pronunciation } from "../playground/local.mjs";
+import { englishAudio, exampleAudio, localAudio, pronunciation } from "../playground/local.mjs";
 import { wav } from "./wav.mjs";
 
 const voices = new Map();
@@ -53,6 +53,11 @@ createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const data = JSON.parse(Buffer.concat(chunks).toString());
+    if (req.url === "/speak" && data.speaker !== undefined) {
+      const audio = await englishAudio(data.phrase, data.speaker);
+      res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": audio.length });
+      return res.end(audio);
+    }
     if (!isLanguage(data.language)) throw Error("Invalid language");
     if (req.url === "/ipa") return res.end(await pronunciation(data.language, data.text));
     const { audio, starts } = req.url === "/audition" ? {audio: await localAudio(data)} : await synthesize(data);

@@ -6,10 +6,32 @@ import { isLanguage, languages } from "./languages";
 import { CallInput, callTranscript } from "./call-listen";
 import { spokenText } from "./call-audio";
 import { endOfTurnMs, packClip, type CallCaption } from "./call-clip";
-import { defaultSpeaker, isSpeaker, callPhrases, type Speaker } from "./voices";
+import {
+  callPhrases, defaultSpeaker, englishSample, englishSampleFile,
+  isKokoroSpeaker, isSpeaker, narrationChunks, type Speaker,
+} from "./voices";
 
-export function englishVoice(ai: Ai, speaker: Speaker) {
-  return new WorkersAITTS(ai, { model: "@cf/deepgram/aura-2-en", speaker });
+export function englishVoice(env: Env, speaker: Speaker) {
+  if (!isKokoroSpeaker(speaker))
+    return new WorkersAITTS(env.AI, { model: "@cf/deepgram/aura-2-en", speaker });
+
+  // Share the two speech slots with lesson examples, including during live calls.
+  return {
+    async synthesize(phrase: string, signal?: AbortSignal) {
+      if (phrase === englishSample) {
+        const file = englishSampleFile(speaker);
+        const sample = await env.ASSETS.fetch("https://assets.internal/speech/" + file, { signal });
+        if (sample.ok) return sample.arrayBuffer();
+      }
+      const response = await env.SPEECH.getByName("tutor").fetch("https://speech.internal/speak", {
+        method: "POST",
+        body: JSON.stringify({ speaker, phrase }),
+        signal,
+      });
+      if (!response.ok) throw new Error("English voice unavailable");
+      return response.arrayBuffer();
+    },
+  };
 }
 
 const VoiceAgent = withVoice(Agent);
@@ -27,9 +49,9 @@ export class Call extends VoiceAgent<Env> {
   >();
   // Each voice has its own agent name. Concurrent tabs can use different
   // speakers while reading and writing the same OpenCode lesson.
-  private get english() {
+  private get speaker() {
     const speaker = this.name.split("-").at(-1);
-    return englishVoice(this.env.AI, isSpeaker(speaker) ? speaker : defaultSpeaker);
+    return isSpeaker(speaker) ? speaker : defaultSpeaker;
   }
 
   private get exampleVoice() {
@@ -65,14 +87,14 @@ export class Call extends VoiceAgent<Env> {
   override tts = {
     // The welcome uses speak(), which goes through the non-streaming path.
     synthesize: async (text: string, signal?: AbortSignal) => {
-      const audio = await this.english.synthesize(text, signal);
+      const audio = await englishVoice(this.env, this.speaker).synthesize(text, signal);
       return audio && this.clip({ phrase: text, example: false }, audio);
     },
     synthesizeStream: (text: string, signal?: AbortSignal) => this.speakSentence(text, signal),
   };
 
   private async *speakSentence(text: string, signal?: AbortSignal) {
-    for (const caption of callPhrases(text, this.language)) {
+    for (const caption of callPhrases(text, this.language, this.speaker)) {
       if (signal?.aborted) return;
       const { phrase, example } = caption;
       if (example) {
@@ -94,9 +116,13 @@ export class Call extends VoiceAgent<Env> {
           continue;
         }
       }
-      if (signal?.aborted) return;
-      const audio = await this.english.synthesize(phrase, signal);
-      if (audio?.byteLength) yield this.clip(example ? { ...caption, fallback: true } : caption, audio);
+      // A failed example can be longer than one English clip.
+      for (const part of example ? narrationChunks(phrase, this.speaker) : [phrase]) {
+        if (signal?.aborted) return;
+        const audio = await englishVoice(this.env, this.speaker).synthesize(part, signal);
+        if (audio?.byteLength)
+          yield this.clip(example ? { ...caption, phrase: part, fallback: true } : caption, audio);
+      }
     }
   }
 
@@ -143,7 +169,9 @@ export class Call extends VoiceAgent<Env> {
   override onCallStart(connection: Connection) {
     return this.speak(
       connection,
-      `Hi! Say a phrase or ask me anything about ${languages[this.language].name}.`,
+      isKokoroSpeaker(this.speaker)
+        ? englishSample
+        : `Hi! Say a phrase or ask me anything about ${languages[this.language].name}.`,
     );
   }
 

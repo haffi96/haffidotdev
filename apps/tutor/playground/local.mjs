@@ -7,12 +7,17 @@ const backend = native ? "cpu" : "wasm";
 import espeak from "espeak-ng";
 import { basicVoices, speechInput, synthesize } from "../src/synthesis.ts";
 import { loadVoice, renderPhrase } from "../src/neural.ts";
+import { isKokoroSpeaker, kokoroSpeakers, kokoroTextLimit } from "../src/voices.ts";
 import { wav } from "../voices/wav.mjs";
 
 if (!native) ort.env.wasm.numThreads = 1;
 ort.env.logLevel = "error";
 import { directory, paola, styles } from "./models.mjs";
-export async function pronunciation(language, text) {
+export function pronunciation(language, text) {
+  return phonemes(basicVoices[language], speechInput(language, text));
+}
+
+async function phonemes(voice, text) {
   const { FS } = await espeak({
     arguments: [
       "-q",
@@ -20,12 +25,38 @@ export async function pronunciation(language, text) {
       "--phonout",
       "phones",
       "-v",
-      basicVoices[language],
+      voice,
       "--",
-      speechInput(language, text),
+      text,
     ],
   });
   return new TextDecoder().decode(FS.readFile("phones")).trim().replace(/\s+/g, " ");
+}
+
+// eSpeak drops punctuation from IPA. Restore it for pauses and question intonation.
+export async function englishPhones(text, speaker) {
+  if (
+    !isKokoroSpeaker(speaker) ||
+    typeof text !== "string" ||
+    !/[\p{L}\p{N}]/u.test(text) ||
+    Array.from(text).length > kokoroTextLimit
+  )
+    throw new Error("Invalid English narration");
+  const accent = kokoroSpeakers[speaker].style.startsWith("b") ? "en-gb" : "en-us";
+  const clean = text.replace(/[\[\]\x00-\x1f]/g, " ").replace(/’/g, "'");
+  const parts = clean.split(/([!?;:—…]+|[.,]+(?!\d))/u);
+  const result = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const words = parts[i].trim();
+    if (words) result.push(await phonemes(accent, words));
+    if (parts[i + 1]) result.push(parts[i + 1] + " ");
+  }
+  return result.join("").trim().replaceAll("r", "ɹ").replaceAll("ʲ", "j").replaceAll("ɬ", "l");
+}
+
+export async function englishAudio(text, speaker) {
+  const input = await englishPhones(text, speaker);
+  return kokoro(input, kokoroSpeakers[speaker].style, false);
 }
 
 let session, vocab;

@@ -10,7 +10,8 @@ Default Cloud voice for every lesson language.
 
 Kokoro 82M — Onyx, Heart, Fenrir, Emma, George and Sara
 https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
-Available for every lesson language. Both Kokoro and Paola approximate pronunciation.
+Heart, Onyx and Fenrir also narrate American English. Emma and George narrate British English.
+Available for every lesson language. Both Kokoro and Paola approximate lesson pronunciation.
 
 Latin — Ken-Z, Latin SpeechT5, trained with Vox Classica audio
 https://huggingface.co/Ken-Z/latin_SpeechT5

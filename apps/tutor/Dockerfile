@@ -26,7 +26,7 @@ COPY --from=runtime /app/node_modules node_modules
 COPY .wrangler/voices/latin.* models/
 COPY .wrangler/voices/norse.* models/
 COPY .wrangler/voices/farsi.* models/
-COPY src/languages.ts src/example-voices.ts src/neural.ts src/synthesis.ts src/
+COPY src/languages.ts src/voices.ts src/example-voices.ts src/neural.ts src/synthesis.ts src/
 COPY voices/server.mjs voices/wav.mjs voices/
 USER node
 EXPOSE 8080

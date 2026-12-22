@@ -1,4 +1,26 @@
+import type { kokoroStyles } from "./example-voices";
+
+// English IDs stay distinct from lesson voice IDs, even when both use the same weights.
+export const kokoroSpeakers = {
+  heart: { name: "Heart", hint: "American · Warm and expressive", style: "af_heart" },
+  emma: { name: "Emma", hint: "British · Clear and gentle", style: "bf_emma" },
+  george: { name: "George", hint: "British · Measured and deep", style: "bm_george" },
+  onyx: { name: "Onyx", hint: "American · Low and calm", style: "am_onyx" },
+  fenrir: { name: "Fenrir", hint: "American · Bright and direct", style: "am_fenrir" },
+} as const satisfies Record<string, { name: string; hint: string; style: keyof typeof kokoroStyles }>;
+
+export function isKokoroSpeaker(id: unknown): id is keyof typeof kokoroSpeakers {
+  return typeof id === "string" && Object.hasOwn(kokoroSpeakers, id);
+}
+
+export const kokoroTextLimit = 160;
+export const englishSample = "Hi, I'm Lingua. Say a phrase or ask me anything.";
+export function englishSampleFile(speaker: keyof typeof kokoroSpeakers) {
+  return `sample-english-${speaker}.wav`;
+}
+
 export const speakers = {
+  ...kokoroSpeakers,
   luna: { name: "Luna", hint: "American · Friendly and light" },
   orion: { name: "Orion", hint: "American · Relaxed and steady" },
   pandora: { name: "Pandora", hint: "British · Soft and melodic" },
@@ -15,7 +37,24 @@ export function isSpeaker(value: unknown): value is Speaker {
 }
 
 // Keep long explanations within the narration endpoint's limit without splitting words.
-export function narrationChunks(text: string) {
+export function narrationChunks(text: string, speaker?: Speaker) {
+  if (isKokoroSpeaker(speaker)) {
+    // Shorter clips keep CPU synthesis ahead of playback. Prefer a sentence boundary.
+    const chunks = [];
+    let rest = text.trim();
+    while (rest) {
+      const head = Array.from(rest.slice(0, 2 * kokoroTextLimit)).slice(0, kokoroTextLimit).join("");
+      let chunk = head;
+      if (head !== rest) {
+        const sentence = head.match(/^.*[.!?](?=\s)/su)?.[0];
+        const words = /^\s/u.test(rest.slice(head.length)) ? head : head.match(/^.*(?=\s)/su)?.[0];
+        chunk = sentence ?? words ?? head;
+      }
+      chunks.push(chunk.trim());
+      rest = rest.slice(chunk.length).trim();
+    }
+    return chunks;
+  }
   return (
     text
       .match(/[\s\S]{1,1000}(?:\s+|$)|[\s\S]{1,1000}/gu)
@@ -189,12 +228,12 @@ function exampleChunks(text: string) {
 
 // Preserve source offsets for matching each clip to the words in the DOM.
 // Seeking, repeated words and long passages all use the same ranges.
-export function speechRanges(parts: ReplyPart[], index = 0, offset = 0) {
+export function speechRanges(parts: ReplyPart[], index = 0, offset = 0, speaker?: Speaker) {
   return parts.slice(index).flatMap(({ phrase, example, silent }, i) => {
     if (silent) return [];
     let cursor = i === 0 ? offset : 0;
     const text = phrase.slice(cursor).trim();
-    return (example ? exampleChunks(text) : narrationChunks(text))
+    return (example ? exampleChunks(text) : narrationChunks(text, speaker))
       .filter((chunk) => /[\p{L}\p{N}]/u.test(chunk))
       .map((chunk) => {
         const start = phrase.indexOf(chunk, cursor);
@@ -214,9 +253,9 @@ export function portions(text: string, language?: string) {
 
 // After a language switch, punctuation from the example can be the first
 // character in the next English clip (e.g. “. Your turn.”).
-export function callPhrases(text: string, language: string) {
+export function callPhrases(text: string, language: string, speaker?: Speaker) {
   const parts = replyParts(text, language);
-  return speechRanges(parts).map(({ phrase, example, part }) => ({
+  return speechRanges(parts, 0, 0, speaker).map(({ phrase, example, part }) => ({
     phrase: example ? phrase : phrase.replace(/^[.,!?;:—–…\s]+/u, ""),
     example,
     reading: parts[part]?.reading,

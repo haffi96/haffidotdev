@@ -455,6 +455,11 @@ dialog h2 { font: 28px/1.25 Georgia, serif; letter-spacing: -.035em }
 .voice-button svg { width:15px; height:15px }
 .voice-button svg:first-child { color:var(--rust) }
 .speakers { display:grid; gap:4px; overflow-y:auto; overscroll-behavior:contain; min-height:0 }
+.speakers h3 {
+  padding:8px 12px 3px; font-size:11px; font-weight:650; letter-spacing:.08em;
+  color:var(--muted); text-transform:uppercase;
+}
+.speakers h3:not(:first-child) { margin-top:6px; padding-top:16px; border-top:1px solid var(--line) }
 #speaker-picker[open] { display:flex; flex-direction:column; position:fixed }
 #speaker-picker .dismiss { position:absolute; right:20px; top:20px; margin:0 }
 #speaker-title { padding-inline-end:36px }

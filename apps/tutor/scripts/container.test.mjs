@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { englishSampleFile, kokoroSpeakers, kokoroTextLimit } from "../src/voices.ts";
 import { hasLinguaVoice, languages } from "../src/languages.ts";
 
 // Opt in explicitly to paid live synthesis. No test accesses lesson history.
@@ -145,5 +146,32 @@ test("narration requires a browser cookie, matching origin, known speaker and bo
   assert.equal((await narrate({}, { Origin: "https://example.org" })).status, 403);
   assert.equal((await narrate({}, { Cookie: "" })).status, 400);
   assert.equal((await narrate({ speaker: "unknown" })).status, 400);
+  assert.equal((await narrate({ speaker: "af_heart" })).status, 400);
+  assert.equal((await narrate({ speaker: "heart", text: "a".repeat(kokoroTextLimit + 1) })).status, 400);
   assert.equal((await narrate({ text: "x".repeat(1001) })).status, 400);
+});
+
+test("English Kokoro previews and fresh narration are playable 24 kHz WAVs", async () => {
+  const page = await fetch(origin);
+  const cookie = page.headers.get("set-cookie").split(";")[0];
+  await page.body.cancel();
+  const previews = new Set();
+  for (const speaker of Object.keys(kokoroSpeakers)) {
+    const sample = await fetch(origin + "/speech/" + englishSampleFile(speaker));
+    assert.equal(sample.status, 200);
+    const wav = Buffer.from(await sample.arrayBuffer());
+    assert.equal(wav.readUInt32LE(24), 24000);
+    previews.add(wav.toString("base64"));
+  }
+  assert.equal(previews.size, Object.keys(kokoroSpeakers).length);
+  const response = await fetch(origin + "/narrate", {
+    method: "POST", headers: { ...headers, Cookie: cookie }, signal: AbortSignal.timeout(60000),
+    body: JSON.stringify({ speaker: "emma", text: "We can start with a greeting.", timing: true }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "audio/wav");
+  const wav = Buffer.from(await response.arrayBuffer());
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.readUInt32LE(24), 24000);
+  assert.ok(wav.length > 1000 && !previews.has(wav.toString("base64")));
 });

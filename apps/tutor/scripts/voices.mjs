@@ -1,7 +1,8 @@
 import * as ort from "onnxruntime-web/wasm";
 import "../playground/download.mjs";
-import { exampleAudio, localAudio } from "../playground/local.mjs";
+import { englishAudio, exampleAudio, localAudio } from "../playground/local.mjs";
 import { defaultVoices, exampleVoices, greetingFile, sampleFile } from "../src/example-voices.ts";
+import { englishSample, englishSampleFile, kokoroSpeakers } from "../src/voices.ts";
 import { wav } from "../voices/wav.mjs";
 import { copyFile, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -52,6 +53,9 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     console.log(language, input, slow ? "slow" : "normal", samples.length / 22050);
     await writeFile(out + greetingFile(language, "lingua", slow), wav(samples));
   }
+}
+for (const speaker of Object.keys(kokoroSpeakers)) {
+  await writeFile(out + englishSampleFile(speaker), await englishAudio(englishSample, speaker));
 }
 // A shared phrase per language makes comparison fair and avoids a container cold start.
 for (const [language, { passage }] of Object.entries(languages)) {

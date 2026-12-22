@@ -1,7 +1,7 @@
 import { getAgentByName } from "agents";
 import { alignWords } from "./word-timing";
 import { Call, englishVoice } from "./call-agent";
-import { defaultSpeaker, isSpeaker } from "./voices";
+import { defaultSpeaker, isKokoroSpeaker, isSpeaker, kokoroTextLimit } from "./voices";
 import { DurableObject } from "cloudflare:workers";
 import { OpenCodeHarness, type OpenCodeSession } from "agents/harness/opencode";
 import { Lifecycle } from "agents/lifecycle";
@@ -414,11 +414,14 @@ async function route(request: Request, env: Env): Promise<Response> {
       !isSpeaker(data?.speaker) ||
       typeof data?.text !== "string" ||
       !data.text.trim() ||
-      Array.from(data.text).length > 1000
+      Array.from(data.text).length > (isKokoroSpeaker(data.speaker) ? kokoroTextLimit : 1000)
     )
       return new Response(null, { status: 400 });
-    const audio = await englishVoice(env.AI, data.speaker).synthesize(data.text, request.signal);
+    const audio = await englishVoice(env, data.speaker).synthesize(data.text, request.signal);
     if (!audio?.byteLength) return new Response(null, { status: 502 });
+    // Kokoro stays self-hosted. The player estimates timing from the waveform.
+    if (isKokoroSpeaker(data.speaker))
+      return new Response(audio, { headers: { "Content-Type": "audio/wav" } });
     const headers = new Headers({ "Content-Type": "audio/mpeg" });
     // Align the finished audio separately so timing never changes the voice.
     if (data.timing === true && !request.signal.aborted) {
