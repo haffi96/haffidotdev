@@ -116,6 +116,11 @@ default greeting clips at both speeds. Those weights stay outside the public ass
 Wrangler builds the speech server from the app Dockerfile using those weights. The
 image runs as an unprivileged user with no outbound internet and no storage mounts.
 
+Before each build, Wrangler runs `opencode/build.mjs` to bundle the OpenCode SDK as a separate
+module. Only the first lesson loads it. In the main script its 11 MB would be parsed on every
+start and could exceed Cloudflare's one-second startup limit. Run `pnpm wrangler check startup`
+to measure it.
+
 While the local Worker is running on port 8787, run `pnpm test:container` here to verify
 access controls, both speeds for each language and a six-request speech burst. On this Linux host Wrangler can time
 out starting its Docker proxy. To work on the rest of the app, run `pnpm build`, then
