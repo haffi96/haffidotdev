@@ -107,8 +107,9 @@ To work on the interface with hot reload, run `pnpm dev:worker` and `pnpm dev:ui
 terminals after one `pnpm build`, then open the Vite address. Vite sends lessons, speech and
 calls to the local Worker. `pnpm dev:worker` leaves the speech container off, so choose **Basic**
 playback. Run `pnpm build` again to see interface changes through the Worker itself. Run `pnpm check` and
-`pnpm build` at the repository root before deploying. Deploy manually with `pnpm deploy:tutor`
-from the root. Development and deployment run `pnpm voices` using a local Docker build. It
+`pnpm build` at the repository root before deploying. Pushes to `main` that
+change this app deploy it with `.github/workflows/deploy-tutor.yml`. To deploy by hand, run
+`pnpm deploy:tutor` from the root. Development and deployment run `pnpm voices` using a local Docker build. It
 exports the three Lingua Neural models to half-precision ONNX and splits the Device
 versions into 20 MiB files. It also fetches pinned Kokoro and Paola weights for the
 default greeting clips at both speeds. Those weights stay outside the public assets.

@@ -1,0 +1,66 @@
+name: Deploy tutor
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/tutor/**
+      - .github/workflows/deploy-tutor.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-tutor
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy tutor to Cloudflare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Same cache as preview-tutor.yml. Keep the key and build command in step with it.
+      - name: Restore voice models
+        id: voices
+        uses: actions/cache@v4
+        with:
+          path: apps/tutor/.wrangler/voices
+          key: tutor-voices-${{ hashFiles('apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
+
+      - name: Build voice models
+        if: steps.voices.outputs.cache-hit != 'true'
+        working-directory: apps/tutor
+        run: docker build --output type=local,dest=.wrangler/voices voices
+
+      - name: Build
+        working-directory: apps/tutor
+        run: |
+          pnpm build
+          node --experimental-strip-types scripts/voices.mjs
+
+      - name: Check
+        run: pnpm --filter @haffi/tutor check
+
+      # Worker secrets set with `wrangler secret put` are kept.
+      - name: Deploy
+        working-directory: apps/tutor
+        run: pnpm wrangler deploy --env="" --message "${GITHUB_SHA::7}"

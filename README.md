@@ -86,7 +86,7 @@ pnpm deploy:tanstack
 
 ## GitHub Deploys
 
-Pushes to `main` run `.github/workflows/deploy.yml` (next, tanstack, mywebsite) and `.github/workflows/deploy-agent-runner.yml` (agent-runner, when its files change).
+Pushes to `main` run `.github/workflows/deploy.yml` (next, tanstack, mywebsite), `.github/workflows/deploy-agent-runner.yml` and `.github/workflows/deploy-tutor.yml` (agent-runner and tutor, when their files change).
 
 Pull requests that touch `apps/mywebsite` or `apps/tutor` get preview deploys on `*.preview.haffi.dev`. `.github/workflows/cloudflare-cleanup.yml` deletes a PR's previews (Workers, containers and images) when it closes, and sweeps daily for any whose PR is no longer open. To list or remove stale previews by hand:
 

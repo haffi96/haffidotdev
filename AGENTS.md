@@ -64,9 +64,9 @@ Deploy apps:
 pnpm deploy:<app>
 ```
 
-Pushes to `main` deploy `next`, `tanstack` and `mywebsite` (`.github/workflows/deploy.yml`) and
-`agent-runner` (`.github/workflows/deploy-agent-runner.yml`). App-specific setup lives in each
-app's README.
+Pushes to `main` deploy `next`, `tanstack` and `mywebsite` (`.github/workflows/deploy.yml`),
+`agent-runner` (`.github/workflows/deploy-agent-runner.yml`) and `tutor`
+(`.github/workflows/deploy-tutor.yml`). App-specific setup lives in each app's README.
 
 ## Cloudflare Notes
 
