@@ -2,6 +2,8 @@ import type { kokoroStyles } from "./example-voices";
 
 // English IDs stay distinct from lesson voice IDs, even when both use the same weights.
 export const kokoroSpeakers = {
+  fable: { name: "Fable", hint: "British · Warm and expressive", style: "bm_fable" },
+  isabella: { name: "Isabella", hint: "British · Soft and clear", style: "bf_isabella" },
   heart: { name: "Heart", hint: "American · Warm and expressive", style: "af_heart" },
   emma: { name: "Emma", hint: "British · Clear and gentle", style: "bf_emma" },
   george: { name: "George", hint: "British · Measured and deep", style: "bm_george" },
@@ -30,7 +32,7 @@ export const speakers = {
 };
 
 export type Speaker = keyof typeof speakers;
-export const defaultSpeaker: Speaker = "luna";
+export const defaultSpeaker = "fable" satisfies keyof typeof kokoroSpeakers;
 
 export function isSpeaker(value: unknown): value is Speaker {
   return typeof value === "string" && Object.hasOwn(speakers, value);

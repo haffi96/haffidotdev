@@ -266,7 +266,7 @@ ${historyPanel}
       <div id="example-picker"><span id="voice-label"></span>${voiceButton("example-voice")}</div>
       <div><span id="speed-label"></span><button type="button" id="speed" aria-pressed="false">Normal</button></div>
       ${playerPicker}
-      <!--voice-settings-->
+      <div><a id="voice-settings" href="/settings/voices">Voice settings &amp; models →</a></div>
       <a href="/speech/credits.txt" id="voice" target="_blank" rel="noopener" title="About these voices"></a>
     </footer>
   </section>

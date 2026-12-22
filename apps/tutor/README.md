@@ -134,13 +134,14 @@ Review rights before publishing, especially the [Tolkien Estate’s guidance on 
 
 ## English voice
 
-The English picker offers five [Kokoro 82M voices](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
-from the playground and six [Deepgram Aura-2 voices](https://developers.deepgram.com/docs/tts-models)
-on Workers AI. Luna remains the default. Tap play to compare the same line across voices,
-then select a name to use it for explanations and calls. A call keeps the choice it started with.
+**Fable** is the default English voice for explanations and calls. The seven
+[Kokoro 82M voices](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+are available without signing in. Unlocking owner access also enables six
+[Deepgram Aura-2 voices](https://developers.deepgram.com/docs/tts-models) on Workers AI.
+A call keeps the choice it started with. When locked, a saved paid choice falls back to Fable.
 
 Kokoro runs in the existing Cloudflare speech container with American English phonemes for
-Heart, Onyx and Fenrir and British English phonemes for Emma and George. It needs no separate
+Heart, Onyx and Fenrir and British English phonemes for Fable, Isabella, Emma and George. It needs no separate
 speech API key. [Container usage](https://developers.cloudflare.com/containers/pricing/) still applies.
 The previews and call greetings use prerecorded clips. New replies can take a few seconds to
 start, especially after the container has gone idle.
@@ -192,7 +193,7 @@ still incur Cloudflare charges.
 ### Voice models
 
 **Piper · Paola** is the default Cloud voice for every lesson language in chat
-and calls. The six **Kokoro 82M** voices follow Paola in the picker. Lingua remembers
+and calls. The eight **Kokoro 82M** voices follow Paola in the picker. Lingua remembers
 your choice for each language in this browser. Both models use approximate eSpeak NG
 phonemes. Quenya uses `qya`, Klingon preserves letter case using `piqd`, and Dothraki
 uses a custom spelling and stress transformation with Spanish phonemes. Use English
@@ -266,19 +267,26 @@ The selected English voice reads explanations. The speech container reads exampl
 language. Calls use the selected Cloud voice, or the language default when manual
 playback is set to Device or Basic.
 
-## Private voice playground
+## Voice settings
 
-Open **Voice and playback settings → Voice playground** at `/settings/voices` on a configured
-HTTPS deployment. The link and page are disabled by default. Configure a unique random
-`VOICE_LAB_PASSWORD` Worker secret of at least 32 characters for that deployment,
+Open **Voice and playback settings → Voice settings & models** at `/settings/voices`.
+Anyone can preview and choose voices and compare the self-hosted models on a custom
+phrase. Voice selections apply to lessons in this browser. Comparison stars only
+bookmark a model and voice inside the comparison tool.
+
+**Owner access** reveals paid options on the same page. Aura-2 is selectable for
+English narration. Other hosted providers are for comparison only. The Worker
+checks access on model discovery, synthesis, account voice lookup and call setup.
+Without a secret, or over HTTP, only the free options are available.
+Configure a unique random `VOICE_LAB_PASSWORD` Worker secret of at least 32 characters,
 plus any provider secrets listed below. Use Wrangler's secret commands directly against
 the intended Worker. Never include keys in a URL, frontend bundle or PR workflow.
 A preview must be trusted before adding credentials, since subsequent deployments
 to that Worker can use them. Rotate the passcode to invalidate all sessions.
 
 The Worker checks the passcode, issues an eight-hour host-only, secure, HTTP-only
-session cookie, and checks the origin and rate limits for audio requests. Sign out
-to clear this browser's session. The playground does not load or update lesson history.
+session cookie, and checks the origin and rate limits for audio requests. Choose **Lock paid voices**
+to clear this browser's session. Voice settings do not load or update lesson history.
 Hosted voices are off until selected. Lingua voices run in a dedicated on-demand
 instance of the speech container. Its image includes about 374 MiB of additional
 model data. Only generated clips cross the network to the browser.

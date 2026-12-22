@@ -8,9 +8,9 @@ Piper — Paola (Italian)
 https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/paola/medium
 Default Cloud voice for every lesson language.
 
-Kokoro 82M — Onyx, Heart, Fenrir, Emma, George and Sara
+Kokoro 82M — Onyx, Heart, Fenrir, Emma, Fable, Isabella, George and Sara
 https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
-Heart, Onyx and Fenrir also narrate American English. Emma and George narrate British English.
+Heart, Onyx and Fenrir also narrate American English. Emma, Fable, Isabella and George narrate British English.
 Available for every lesson language. Both Kokoro and Paola approximate lesson pronunciation.
 
 Latin — Ken-Z, Latin SpeechT5, trained with Vox Classica audio

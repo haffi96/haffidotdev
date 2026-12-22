@@ -5,33 +5,21 @@ import { voiceRequest } from "../playground/api.mjs";
 
 const root = "/settings/voices";
 const missing = () => new Response("Not found", { status: 404 });
-const denied = () => new Response("Sign in to voice settings.", { status: 403 });
+const denied = () => new Response("Unlock paid voices in settings.", { status: 403 });
 
-function signIn(retry = false) {
-  return new Response(
-    `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="/icon.svg"><title>Voice settings · Lingua</title><link rel="stylesheet" href="${root}/style.css"></head>
-<body><header><div><a href="/">Lingua</a><span>Private settings</span></div></header>
-<main class="sign-in"><h1>Voice playground</h1>
-<p>Enter the owner passcode to compare voices and generate audio.</p>
-<form action="${root}/login" method="post">
-<fieldset><label for="password">Passcode</label>
-<input required id="password" name="password" type="password" autocomplete="current-password" maxlength="128">
-${retry ? '<p role="alert">That passcode didn’t match. Try again.</p>' : ""}
-<button id="generate">Unlock voices</button></fieldset></form>
-<a href="/">Back to lessons</a></main></body></html>`,
-    {
-      status: retry ? 401 : 200,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
-    },
-  );
+function configured(url: URL, secret?: string): secret is string {
+  return url.protocol === "https:" && !!secret && secret.length >= 32;
+}
+
+export function paidVoices(request: Request, env: Env) {
+  const secret = env.VOICE_LAB_PASSWORD;
+  return configured(new URL(request.url), secret) && session(request, secret);
 }
 
 export async function voiceSettings(request: Request, env: Env) {
   const url = new URL(request.url);
   const secret = env.VOICE_LAB_PASSWORD;
-  if (!secret || secret.length < 32 || url.protocol !== "https:") return missing();
+  const owner = paidVoices(request, env);
   const path = url.pathname.slice(root.length);
   const get = request.method === "GET";
   const asset = (name: string) => env.ASSETS.fetch(new URL("/voice-lab/" + name, url));
@@ -41,18 +29,33 @@ export async function voiceSettings(request: Request, env: Env) {
   const size = Number(request.headers.get("Content-Length"));
   if (!get && (!size || size > 4096)) return new Response("Invalid size", { status: 413 });
   const key = "voices:" + (request.headers.get("CF-Connecting-IP") ?? "local");
+  if (get && !path) {
+    const html = await asset("");
+    if (!html.ok) return html;
+    const access = owner ? "owner" : configured(url, secret) ? "locked" : "public";
+    return new Response(
+      (await html.text()).replace('data-access="public"', `data-access="${access}"`),
+      {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      },
+    );
+  }
+  if (get && path === "/client.js") return asset("client.js");
   if (!get && path === "/login") {
+    if (!configured(url, secret)) return denied();
     if (!request.headers.get("Content-Type")?.startsWith("application/x-www-form-urlencoded"))
       return denied();
     if (!(await env.CALL_LIMIT.limit({ key })).success)
       return new Response("Try again in a minute.", { status: 429 });
     const password = new URLSearchParams(await request.text()).get("password");
-    return login(url.origin, secret, password) ?? signIn(true);
+    return login(url.origin, secret, password) ?? denied();
   }
-  if (!session(request, secret)) return get && !path ? signIn() : denied();
-  if (get && !path) return asset("");
-  if (get && path === "/client.js") return asset("client.js");
-  if (get && path === "/models") return Response.json(catalogue(env));
+  // Use the same allowlist for discovery and synthesis, including token-priced models.
+  const models = catalogue(env).filter(
+    (model) => !model.missing && (owner || model.provider === "Local"),
+  );
+  if (get && path === "/models") return Response.json(models);
+  if (path === "/voices" && !owner) return denied();
   if (!get && path === "/logout") return redirect();
   if (get || !["/render", "/ipa", "/voices"].includes(path)) return missing();
   if (request.headers.get("Content-Type") !== "application/json") return denied();
@@ -62,7 +65,7 @@ export async function voiceSettings(request: Request, env: Env) {
   return voiceRequest(
     path,
     data,
-    catalogue(env),
+    models,
     env,
     (model: string, options: Record<string, unknown>) => env.AI.run(model, options),
     async (route: string, body: unknown) => {

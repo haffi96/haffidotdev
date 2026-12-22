@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-access="public">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Voice settings · Lingua</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/settings/voices/style.css" />
+    <script defer src="/settings/voices/client.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <a href="/" id="back">← Lingua</a>
+        <button id="unlock" hidden>Owner access</button>
+        <form action="/settings/voices/logout" method="post" hidden id="logout">
+          <button name="lock" value="1">Lock paid voices</button>
+        </form>
+      </div>
+    </header>
+    <main>
+      <h1>Voice settings</h1>
+      <p>Play a sample, then select a name to save your choice in this browser.</p>
+      <p role="status" id="feedback"></p>
+      <section aria-labelledby="english-title">
+        <h2 id="english-title">English narration</h2>
+        <p>For explanations in chat and calls.</p>
+        <h3>Kokoro 82M · Free</h3>
+        <div class="choices" id="english"></div>
+        <div id="paid"></div>
+      </section>
+      <section aria-labelledby="lesson-title">
+        <div class="line">
+          <h2 id="lesson-title">Lesson pronunciation</h2>
+          <select id="language" aria-label="Lesson language"></select>
+        </div>
+        <p>Choose a voice for each language. Device and Basic apply to chat only.</p>
+        <div class="choices" id="examples"></div>
+      </section>
+      <details id="compare">
+        <summary>Compare models with your own phrase</summary>
+        <p>Use the lesson language above. Stars save favourites here for comparison only.</p>
+        <!--comparison-->
+        <p id="setup" hidden><span id="missing"></span></p>
+      </details>
+      <footer><a href="/speech/credits.txt">Voice credits</a></footer>
+    </main>
+    <dialog aria-labelledby="owner-title">
+      <form id="login" action="/settings/voices/login" method="post">
+        <h2 id="owner-title">Owner access</h2>
+        <label for="password">Password</label>
+        <input
+          required
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          maxlength="128"
+        />
+        <p role="alert"></p>
+        <div class="line">
+          <button type="button" id="cancel">Cancel</button>
+          <button class="primary">Unlock paid voices</button>
+        </div>
+      </form>
+    </dialog>
+    <template id="choice">
+      <div class="choice">
+        <button class="listen">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M4 1.8v12.4L14 8Z" />
+            <rect x="3" y="3" width="10" height="10" rx="2" />
+          </svg>
+        </button>
+        <button class="select">
+          <span><b></b><small></small></span>
+        </button>
+      </div>
+    </template>
+    <!--row-->
+  </body>
+</html>

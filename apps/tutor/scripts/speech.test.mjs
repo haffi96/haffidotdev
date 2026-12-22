@@ -117,7 +117,7 @@ test("the language picker puts the default first and gives each voice a distinct
   for (const language of Object.keys(languages)) {
     const choices = exampleVoices(language);
     assert.equal(choices[0][0], defaultVoices[language]);
-    assert.equal(choices.length, hasLinguaVoice(language) ? 8 : 7);
+    assert.equal(choices.length, hasLinguaVoice(language) ? 10 : 9);
     assert.match(choices[0][1].hint, /Default/);
     assert.equal(new Set(choices.map(([, details]) => details.name)).size, choices.length);
     for (const [id, { name, hint }] of choices) {
@@ -128,7 +128,7 @@ test("the language picker puts the default first and gives each voice a distinct
       files.add(file);
     }
   }
-  assert.equal(files.size, 45);
+  assert.equal(files.size, 57);
 });
 
 test("Klingon preserves q/Q, apostrophes and multiletter consonants in eSpeak", () => {
@@ -555,11 +555,11 @@ test("speech slots survive cancellation, wait timeouts and inference errors", as
   assert.equal(await pool.run(signal, async (slot) => slot), "primary");
 });
 
-test("the English picker keeps the five native Kokoro voices separate from lesson styles", () => {
+test("the English picker keeps the seven native Kokoro voices separate from lesson styles", () => {
   const english = Object.keys(kokoroSpeakers);
-  assert.equal(defaultSpeaker, "luna");
+  assert.equal(defaultSpeaker, "fable");
   assert.deepEqual(Object.keys(speakers).filter(isKokoroSpeaker), english);
-  assert.deepEqual(english, ["heart", "emma", "george", "onyx", "fenrir"]);
+  assert.deepEqual(english, ["fable", "isabella", "heart", "emma", "george", "onyx", "fenrir"]);
   for (const id of english) {
     assert.equal(kokoroStyles[kokoroSpeakers[id].style], speakers[id].name);
     assert.match(kokoroSpeakers[id].style, /^[ab][fm]_/);

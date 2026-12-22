@@ -43,7 +43,8 @@ const fixture = `
   }
   export default {
     fetch(request, env) {
-      return worker.fetch(request, { ...env, CHAT_LIMIT: {limit: async () => ({success:true})} });
+      const limit = {limit: async () => ({success:true})};
+      return worker.fetch(request, { ...env, CHAT_LIMIT: limit, VOICE_LIMIT: limit, CALL_LIMIT: limit });
     }
   };
 `;
@@ -97,6 +98,16 @@ test(
     const origin = "https://lingua.haffi.dev";
     const browser = randomUUID();
     const headers = { origin, cookie: "__Host-lingua=" + browser };
+    const narration = await mf.dispatchFetch(origin + "/narrate", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ speaker: "luna", text: "Hello" }),
+    });
+    assert.equal(narration.status, 403);
+    const paidCall = await mf.dispatchFetch(origin + "/agents/call/latin?speaker=luna", {
+      headers: { ...headers, Upgrade: "websocket" },
+    });
+    assert.equal(paidCall.status, 403);
     const id = randomUUID();
     const path = "/lesson/latin?session=" + id;
     const request = async (url, method = "GET", body) => {

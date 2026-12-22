@@ -6,6 +6,7 @@ const origin = "https://lingua.example";
 const password = "example-test-code-that-is-long-enough";
 const env = {
   VOICE_LAB_PASSWORD: password,
+  ASSETS: { fetch: async () => new Response('<html data-access="public">') },
   CALL_LIMIT: { limit: async () => ({ success: true }) },
   VOICE_LIMIT: { limit: async () => ({ success: true }) },
 };
@@ -23,7 +24,10 @@ function request(path, { cookie = "", source = origin, host = origin, body } = {
   });
 }
 async function signIn() {
-  const reply = await voiceSettings(request("/login", { body: new URLSearchParams({ password }) }), env);
+  const reply = await voiceSettings(
+    request("/login", { body: new URLSearchParams({ password }) }),
+    env,
+  );
   assert.equal(reply.status, 303);
   const header = reply.headers.get("Set-Cookie");
   assert.match(
@@ -34,27 +38,68 @@ async function signIn() {
   return header.split(";")[0];
 }
 
-test("voice settings fail closed and require the owner on every API", async () => {
-  assert.equal((await voiceSettings(request(""), {})).status, 404);
-  assert.equal((await voiceSettings(request(""), { VOICE_LAB_PASSWORD: "short" })).status, 404);
+test("free settings work without a secret, while paid access requires HTTPS and a strong secret", async () => {
+  for (const secret of [undefined, "short", password]) {
+    const config = { ...env, VOICE_LAB_PASSWORD: secret };
+    const page = await voiceSettings(request(""), config);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), secret === password ? /locked/ : /public/);
+    const models = await (await voiceSettings(request("/models"), config)).json();
+    assert.ok(models.every((m) => m.provider === "Local"));
+    assert.deepEqual(
+      models.map((m) => m.id),
+      ["basic", "kokoro", "paola", "norse", "farsi", "latin"],
+    );
+    const styles = models.find((m) => m.id === "kokoro").voices;
+    assert.ok(styles.includes("bm_fable") && styles.includes("bf_isabella"));
+    assert.equal((await voiceSettings(request("/voices", { body: "{}" }), config)).status, 403);
+    if (secret !== password) {
+      const login = request("/login", { body: new URLSearchParams({ password: secret }) });
+      assert.equal((await voiceSettings(login, config)).status, 403);
+    }
+  }
+  const insecure = "http://lingua.example";
+  assert.equal(
+    (
+      await voiceSettings(
+        request("/login", {
+          body: new URLSearchParams({ password }),
+          source: insecure,
+          host: insecure,
+        }),
+        env,
+      )
+    ).status,
+    403,
+  );
   const wrong = await voiceSettings(
-    request("/login", { body: new URLSearchParams({ password: "wrong" }) }),
+    request("/login", {
+      body: new URLSearchParams({ password: "wrong" }),
+    }),
     env,
   );
-  assert.equal(wrong.status, 401);
+  assert.equal(wrong.status, 403);
   assert.ok(!wrong.headers.has("Set-Cookie"));
-  for (const path of ["/models", "/client.js", "/render", "/voices", "/ipa"]) {
-    const body = ["/models", "/client.js"].includes(path) ? undefined : "{}";
-    assert.equal((await voiceSettings(request(path, { body }), env)).status, 403);
+});
+
+test("direct requests cannot generate paid audio without a session", async () => {
+  const config = { ...env, OPENCODE_API_KEY: "test", ELEVENLABS_API_KEY: "test" };
+  for (const id of ["inworld/tts-2", "gemini-3.8-flash-tts", "eleven_v4"]) {
+    const body = JSON.stringify({ id, language: "latin", text: "Salve", voice: "Hades" });
+    assert.equal((await voiceSettings(request("/render", { body }), config)).status, 400);
   }
 });
 
 test("the session is time limited, host bound, tamper resistant and cleared on sign out", async (t) => {
   const cookie = await signIn();
-  const get = (opts) => voiceSettings(request("/models", { cookie, ...opts }), env);
-  assert.equal((await get()).status, 200);
-  assert.equal((await get({ host: "https://other.example" })).status, 403);
-  assert.equal((await get({ cookie: cookie.replace(/=\d+\./, "=9999999999.") })).status, 403);
+  const get = async (opts) => {
+    const response = await voiceSettings(request("/models", { cookie, ...opts }), env);
+    return (await response.json()).some((m) => m.provider !== "Local");
+  };
+  assert.match(await (await voiceSettings(request("", { cookie }), env)).text(), /owner/);
+  assert.ok(await get());
+  assert.ok(!(await get({ host: "https://other.example" })));
+  assert.ok(!(await get({ cookie: cookie.replace(/=\d+\./, "=9999999999.") })));
   assert.equal(
     (
       await voiceSettings(
@@ -68,7 +113,7 @@ test("the session is time limited, host bound, tamper resistant and cleared on s
   assert.match(out.headers.get("Set-Cookie"), /Max-Age=0/);
   const future = Date.now() + 9 * 3600000;
   t.mock.method(Date, "now", () => future);
-  assert.equal((await get()).status, 403);
+  assert.ok(!(await get()));
 });
 
 test("only allowed voices and models reach the container, with no browser credentials", async () => {
@@ -88,7 +133,7 @@ test("only allowed voices and models reach the container, with no browser creden
       }),
     },
   };
-  const render = (id) =>
+  const render = (id, cookie = "") =>
     voiceSettings(
       request("/render", {
         cookie,
@@ -104,5 +149,6 @@ test("only allowed voices and models reach the container, with no browser creden
   assert.equal((await render("not-a-model")).status, 400);
   assert.equal((await render("eleven_v4")).status, 400);
   assert.equal((await render("basic")).status, 200);
-  assert.equal(calls, 1);
+  assert.equal((await render("basic", cookie)).status, 200);
+  assert.equal(calls, 2);
 });

@@ -326,6 +326,7 @@ function select(next: Language, id = active.get(next) ?? shelf.latest(next) ?? c
   shelf.select(session);
   language = next;
   history.replaceState(null, "", "#" + language + "/" + session);
+  (byId("voice-settings") as HTMLAnchorElement).hash = location.hash;
   const subject = languages[language];
   closeMenus();
   languageToggle.querySelector("span")!.textContent = subject.name;
@@ -452,6 +453,10 @@ preview.onclick = () => {
   void play(preview, language, phrase.trim());
 };
 window.addEventListener("pagehide", stop);
+// Browser Back can restore a snapshot from before a voice or access change.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
 lock(true);
 void shelf.refresh().then(() => {
   lock(false);

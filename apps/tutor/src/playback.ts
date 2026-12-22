@@ -1,7 +1,7 @@
 import { stopRecordingPlayback } from "./voice-player";
 import {
   defaultSpeaker, englishSample, englishSampleFile, isKokoroSpeaker, isSpeaker, replyParts,
-  speakers, speechRanges, type Speaker,
+  kokoroSpeakers, speakers, speechRanges, type Speaker,
 } from "./voices";
 import { wordStarts } from "./word-timing";
 import { defaultVoices, exampleVoices, greetingFile, isExampleVoice, sampleFile } from "./example-voices";
@@ -235,10 +235,11 @@ const speakerPicker = document.querySelector<HTMLDialogElement>("#speaker-picker
 const speakerButton = document.querySelector<HTMLButtonElement>("#speaker")!;
 const sampleStatus = document.getElementById("sample-status")!;
 const sampleHint = sampleStatus.textContent;
+const availableSpeakers = document.documentElement.hasAttribute("data-owner") ? speakers : kokoroSpeakers;
 let speaker: Speaker = defaultSpeaker;
 try {
   const saved = localStorage.getItem("lingua-speaker");
-  if (isSpeaker(saved)) speaker = saved;
+  if (isSpeaker(saved) && Object.hasOwn(availableSpeakers, saved)) speaker = saved;
 } catch {}
 
 export function selectedSpeaker() {
@@ -267,7 +268,7 @@ function openVoices(english: boolean) {
     ? "For English explanations and calls. Kokoro can take a few seconds to start."
     : "This voice reads " + language + " words and phrases in lessons and calls.";
   const selected = english ? speaker : examples.value;
-  const voices = english ? Object.entries(speakers) : exampleVoices(activeLanguage);
+  const voices = english ? Object.entries(availableSpeakers) : exampleVoices(activeLanguage);
   const template = document.querySelector<HTMLTemplateElement>("#speaker-row")!;
   const list = speakerPicker.querySelector(".speakers")!;
   list.replaceChildren();

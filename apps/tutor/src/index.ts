@@ -16,7 +16,7 @@ import {
 } from "./languages";
 import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
 import { defaultVoices, isExampleVoice } from "./example-voices";
-import { voiceSettings } from "./voice-settings";
+import { paidVoices, voiceSettings } from "./voice-settings";
 import { page } from "./page";
 import { speak, Speech } from "./speech-container";
 export { Speech, Call };
@@ -318,20 +318,22 @@ function limited() {
 
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname === "/settings/voices" || url.pathname.startsWith("/settings/voices/"))
-    return voiceSettings(request, env);
+  if (url.pathname === "/settings") return Response.redirect(url.origin + "/settings/voices", 302);
+  if (url.pathname.startsWith("/settings/voices/")) return voiceSettings(request, env);
   if (request.method === "GET") {
-    if (url.pathname === "/") {
-      const headers = new Headers({ "Content-Type": "text/html; charset=utf-8" });
+    if (url.pathname === "/" || url.pathname === "/settings/voices") {
+      const response = url.pathname === "/"
+        ? new Response(paidVoices(request, env) ? page.replace("<html ", "<html data-owner ") : page, {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          })
+        : await voiceSettings(request, env);
       if (!browserId(request)) {
-        headers.set(
+        response.headers.append(
           "Set-Cookie",
           `${cookieName}=${crypto.randomUUID()}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000`,
         );
       }
-      return new Response(env.VOICE_LAB_PASSWORD && env.VOICE_LAB_PASSWORD.length >= 32
-        ? page.replace("<!--voice-settings-->", '<div><a href="/settings/voices">Voice playground ↗</a></div>')
-        : page, { headers });
+      return response;
     }
     if (
       url.pathname.startsWith("/speech/") ||
@@ -380,6 +382,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     const example = url.searchParams.get("example") ?? defaultVoices[call];
     if (!isSpeaker(speaker) || !isExampleVoice(call, example))
       return new Response("Unknown voice.", { status: 400 });
+    if (!isKokoroSpeaker(speaker) && !paidVoices(request, env))
+      return new Response("Unlock paid voices in settings.", { status: 403 });
     if (!(await env.CALL_LIMIT.limit({ key })).success) return limited();
     const name = lessonName(call, id);
     const lesson = env.LESSONS.idFromName(name);
@@ -417,6 +421,8 @@ async function route(request: Request, env: Env): Promise<Response> {
       Array.from(data.text).length > (isKokoroSpeaker(data.speaker) ? kokoroTextLimit : 1000)
     )
       return new Response(null, { status: 400 });
+    if (!isKokoroSpeaker(data.speaker) && !paidVoices(request, env))
+      return new Response("Unlock paid voices in settings.", { status: 403 });
     const audio = await englishVoice(env, data.speaker).synthesize(data.text, request.signal);
     if (!audio?.byteLength) return new Response(null, { status: 502 });
     // Kokoro stays self-hosted. The player estimates timing from the waveform.

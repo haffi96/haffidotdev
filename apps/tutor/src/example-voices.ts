@@ -6,6 +6,8 @@ export const kokoroStyles = {
   af_heart: "Heart",
   am_fenrir: "Fenrir",
   bf_emma: "Emma",
+  bf_isabella: "Isabella",
+  bm_fable: "Fable",
   bm_george: "George",
   if_sara: "Sara",
 } as const;

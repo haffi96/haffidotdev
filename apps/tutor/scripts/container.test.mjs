@@ -145,6 +145,7 @@ test("narration requires a browser cookie, matching origin, known speaker and bo
     });
   assert.equal((await narrate({}, { Origin: "https://example.org" })).status, 403);
   assert.equal((await narrate({}, { Cookie: "" })).status, 400);
+  assert.equal((await narrate({})).status, 403);
   assert.equal((await narrate({ speaker: "unknown" })).status, 400);
   assert.equal((await narrate({ speaker: "af_heart" })).status, 400);
   assert.equal((await narrate({ speaker: "heart", text: "a".repeat(kokoroTextLimit + 1) })).status, 400);
@@ -166,7 +167,7 @@ test("English Kokoro previews and fresh narration are playable 24 kHz WAVs", asy
   assert.equal(previews.size, Object.keys(kokoroSpeakers).length);
   const response = await fetch(origin + "/narrate", {
     method: "POST", headers: { ...headers, Cookie: cookie }, signal: AbortSignal.timeout(60000),
-    body: JSON.stringify({ speaker: "emma", text: "We can start with a greeting.", timing: true }),
+    body: JSON.stringify({ speaker: "fable", text: "We can start with a greeting.", timing: true }),
   });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Type"), "audio/wav");

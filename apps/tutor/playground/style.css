@@ -11,17 +11,15 @@
   color: var(--ink);
   font: 15px/1.5 system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --paper: #142321;
-    --ink: #e9eee3;
-    --accent: #ffae82;
-    --muted: #b2c2bb;
-    --line: #344744;
-    --field: #1b2e2b;
-    --highlight: #422f26;
-  }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --paper: #142321;
+  --ink: #e9eee3;
+  --accent: #ffae82;
+  --muted: #b2c2bb;
+  --line: #344744;
+  --field: #1b2e2b;
+  --highlight: #422f26;
 }
 * { box-sizing: border-box }
 body { margin: 0 }
@@ -50,7 +48,7 @@ summary { font-size: 14px; color: var(--accent) }
 details p, footer { font-size: 13px; margin: 10px 0 }
 #ipa { flex: 1; min-width: 140px; font-size: 17px }
 fieldset > button { margin-top: 12px }
-#generate { background: var(--ink); color: var(--field); border-color: var(--ink) }
+#generate, .primary { background: var(--ink); color: var(--field); border-color: var(--ink) }
 #generate:enabled:hover { background: var(--accent); border-color: var(--accent) }
 label { font-size: 13px; gap: 4px }
 #status { min-height: 32px; padding-top: 6px; font-size: 13px; color: var(--accent) }
@@ -81,7 +79,27 @@ footer { padding: 20px 0 40px }
   .toolbar label { margin-right: auto }
 }
 a { color: var(--accent); text-underline-offset: 3px }
-.sign-in { max-width: 460px; margin-top: 10vh }
-.sign-in input, .sign-in button { width: 100%; margin-top: 12px }
-.sign-in label { display: block; font-size: 15px }
-.sign-in [role=alert] { color: var(--accent); margin-top: 10px }
+#back { font: italic 26px Georgia, serif; letter-spacing: -.04em; color: var(--ink); text-decoration: none }
+#unlock { border: 0; background: none; color: var(--muted); font-size: 13px }
+main > section, #compare { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 22px }
+h2 { margin: 0; font: 25px Georgia, serif; letter-spacing: -.03em }
+h3 { color: var(--accent); margin: 20px 0 10px; font: 600 12px system-ui; letter-spacing: .08em; text-transform: uppercase }
+section p { font-size: 14px; margin: 6px 0 14px }
+section .line { justify-content: space-between }
+section #language { width: auto; max-width: 100%; font-size: 16px }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 8px }
+.choice { background: var(--field); border: 1px solid var(--line); border-radius: 16px; display: flex; align-items: center; padding-left: 10px }
+.choice:has([aria-pressed=true].select) { border-color: var(--accent); background: var(--highlight) }
+.choice button { border: none; background: none }
+.choice .listen { flex: none; color: var(--accent); width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; background: var(--paper); border: 1px solid var(--line) }
+.listen:not([aria-pressed=true]) rect, .listen[aria-pressed=true] path { display: none }
+.choice .select { flex: 1; display: flex; align-items: center; gap: 4px; justify-content: space-between; text-align: left; padding: 11px 12px; border-radius: 14px }
+.select[aria-pressed=true]::after { content: "✓"; font-size: 18px }
+#feedback:not(:empty) { color: var(--accent); position: sticky; top: 0; background: var(--paper); padding: 12px 0 }
+#compare > summary { font: 22px Georgia, serif; padding-block: 6px }
+dialog { padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); color: var(--ink); width: min(380px, 92vw) }
+dialog::backdrop { background: #06121199; backdrop-filter: blur(4px) }
+dialog label { margin: 20px 0 6px }
+dialog #password { width: 100%; font-size: 16px }
+dialog p { color: var(--accent); margin: 12px 0; font-size: 14px }
+dialog .line { justify-content: flex-end }
