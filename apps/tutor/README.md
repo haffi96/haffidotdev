@@ -35,8 +35,8 @@ guides are silent. For example, in `«سلام» [salām] means “hello”`, on
 greeting and the English explanation are spoken. New replies mark guides with
 square brackets. Older lessons use the same display when a guide can be identified.
 
-Lingua follows your device's light or dark setting until you use the moon or sun button
-beside **New lesson**. Your browser remembers the choice when local storage is available.
+Lingua starts in dark mode. Use the sun or moon button beside **New lesson** to switch.
+Your browser remembers the choice when local storage is available.
 
 The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google.com/specimen/Great+Vibes).
 
@@ -80,11 +80,12 @@ calls is a separate file that loads once the page is idle.
 Vite writes `app.js`, `app.css` and `index.html` to `dist` without clearing the speech files
 there. The Worker serves `index.html` itself to set the lesson cookie.
 
-The sun on the welcome screen and the orb on a call are the same canvas, drawn by the shader in
-`orb-shader.ts`. `orb.ts` moves it between screens. It draws one frame while resting, animates
-only during calls and lowers its resolution on devices that can't keep up. Browsers without WebGL
-get a plain gradient ball. Each language's scene lives in `landscape.ts` and its sky color in
-`style.css`. Newsreader and Noto Naskh Arabic are served from `/fonts` and cached for a day.
+The planet on the welcome screen and the orb on a call are the same canvas, drawn by the shader in
+`orb-shader.ts`. `orb.ts` moves it between screens. The planet turns into place and stops, so the
+shader only keeps running during calls. It lowers its resolution on devices that can't keep up, and
+browsers without WebGL get a plain gradient ball. The letters in orbit come from each language's
+special characters. Card scenes live in `landscape.ts` and sky colors in `style.css`. Newsreader and
+Noto Naskh Arabic are served from `/fonts` and cached for a day.
 
 ## Development and deployment
 

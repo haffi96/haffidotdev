@@ -1,6 +1,6 @@
 import { fragment, vertex } from "./orb-shader";
 
-// One orb for the whole app. It is the sun on the welcome screen and the voice during a
+// One orb for the whole app. It is the planet on the welcome screen and the voice during a
 // call. Moving a single canvas between them keeps its compiled shader and lets it travel.
 export type OrbState = "rest" | "connecting" | "listening" | "thinking" | "speaking";
 
@@ -9,7 +9,7 @@ const canvas = document.createElement("canvas");
 canvas.className = "orb";
 canvas.setAttribute("aria-hidden", "true");
 
-const uniforms = ["size", "turn", "time", "spin", "level", "open", "rings"] as const;
+const uniforms = ["size", "turn", "time", "spin", "level", "open", "rings", "holes", "radius"] as const;
 let gl: WebGLRenderingContext | null = null;
 let at: Record<(typeof uniforms)[number], WebGLUniformLocation | null>;
 let state: OrbState = "rest";
@@ -19,7 +19,12 @@ let last = 0;
 // Lower the resolution if this device can't keep up.
 let quality = 1;
 let slowFrames = 0;
-const now = { time: 1, spin: 1.3, level: 0, open: 0, rings: 0, x: 0, y: 0.25 };
+// The planet fills its canvas and is seen from above. A call pulls back to fit the rings.
+const planet = { open: 0.9, rings: 0, holes: 5200, radius: 0.97, y: 1 };
+const voice = { open: 1, rings: 1, holes: 1500, radius: 0.66, y: 0.25 };
+const now = { ...planet, open: 0, time: 1, spin: 1.3, level: 0, x: -1.2 };
+let turnTo = 0;
+let settling = true;
 
 function start() {
   gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
@@ -53,33 +58,49 @@ function fallback() {
   canvas.classList.add("flat");
 }
 
-function paint() {
+function paint(moving: boolean) {
   if (!gl || !canvas.clientWidth) return;
-  const width = Math.round(Math.min(canvas.clientWidth * Math.min(devicePixelRatio, 2), 1100) * quality);
+  const width = Math.round(Math.min(canvas.clientWidth * Math.min(devicePixelRatio, 2), moving ? 1100 : 1800) * quality);
   if (canvas.width !== width) {
     canvas.width = canvas.height = width;
     gl.viewport(0, 0, width, width);
   }
   gl.uniform2f(at.size, width, width);
   gl.uniform2f(at.turn, now.x, now.y);
-  for (const name of ["time", "spin", "level", "open", "rings"] as const) gl.uniform1f(at[name], now[name]);
+  for (const name of ["time", "spin", "level", "open", "holes", "radius"] as const) gl.uniform1f(at[name], now[name]);
+  // Hide the rings until the orb is small enough for them to fit the canvas.
+  gl.uniform1f(at.rings, now.rings * Math.max(0, Math.min(1, (0.76 - now.radius) / 0.08)));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 // Ease towards the current state. Returns whether anything is still moving.
 function advance(seconds: number) {
   const active = state !== "rest";
-  const ease = still.matches ? 1 : 1 - Math.exp(-seconds * 3.2);
-  now.open += ((active ? 1 : 0) - now.open) * ease;
-  now.rings += ((active ? 1 : 0) - now.rings) * ease;
+  const pose = active ? voice : planet;
+  const ease = (rate: number) => (still.matches ? 1 : 1 - Math.exp(-seconds * rate));
+  // Close the grille before changing its pattern, then open the new one.
+  const swapping = now.holes !== pose.holes;
+  now.open += ((swapping ? 0 : pose.open) - now.open) * ease(swapping ? 12 : 3.2);
+  if (swapping && now.open < 0.03) now.holes = pose.holes;
+  now.rings += (pose.rings - now.rings) * ease(3.2);
+  now.radius += (pose.radius - now.radius) * ease(4);
+  // Leave the angle alone once settled, so dragging can change it.
+  if (settling) now.y += (pose.y - now.y) * ease(3.2);
+  if (Math.abs(pose.y - now.y) < 0.002) settling = false;
   const thinking = state === "thinking";
   const target = thinking ? 0.16 + 0.12 * Math.sin(now.time * 3) : active ? 0.05 + meter() : 0;
-  now.level += (Math.min(1, target) - now.level) * (1 - Math.exp(-seconds * 14));
-  if (still.matches) return active;
+  now.level += (Math.min(1, target) - now.level) * ease(14);
+  if (still.matches) {
+    if (!active) now.x = turnTo;
+    return active || swapping;
+  }
   now.time += seconds;
   now.spin += seconds * (thinking ? 2.6 : 0.75);
-  now.x += seconds * (thinking ? 0.36 : 0.09);
-  return active || now.open > 0.002;
+  if (active) now.x += seconds * (thinking ? 0.36 : 0.09);
+  else now.x += (turnTo - now.x) * ease(1.6);
+  return (
+    active || swapping || settling || Math.abs(turnTo - now.x) > 0.002 || planet.open - now.open > 0.002
+  );
 }
 
 function tick(time: number) {
@@ -93,12 +114,12 @@ function tick(time: number) {
     slowFrames = 0;
   }
   const moving = advance(Math.min(0.05, elapsed / 1000));
-  if (!moving) now.open = now.rings = now.level = 0;
-  paint();
+  if (!moving) now.rings = now.level = 0;
+  paint(moving);
   frame = moving && canvas.isConnected ? requestAnimationFrame(tick) : 0;
 }
 
-// The resting sun is a smooth ball, so one drawing is enough. Only a call animates.
+// The planet turns into place and then stops, so it costs nothing while you read or type.
 function wake() {
   if (frame || !canvas.isConnected) return;
   last = performance.now();
@@ -114,7 +135,7 @@ canvas.addEventListener("webglcontextrestored", () => {
   wake();
 });
 new ResizeObserver(() => {
-  if (!frame) paint();
+  if (!frame) paint(false);
 }).observe(canvas);
 
 let drag: { x: number; y: number; turnX: number; turnY: number } | undefined;
@@ -131,8 +152,18 @@ canvas.addEventListener("pointermove", (event) => {
 for (const end of ["pointerup", "pointercancel"]) canvas.addEventListener(end, () => (drag = undefined));
 
 export function setOrb(next: OrbState) {
+  if ((next === "rest") !== (state === "rest")) {
+    settling = true;
+    if (next === "rest") turnTo = now.x + 0.6;
+  }
   state = next;
   wake();
+}
+
+// A quarter turn or so when the language changes
+export function turnPlanet() {
+  turnTo += 0.9;
+  if (state === "rest") wake();
 }
 
 export function setOrbMeter(read: () => number) {

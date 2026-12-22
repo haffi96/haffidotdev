@@ -12,7 +12,7 @@ function CallScreen(props: { state: NonNullable<ReturnType<typeof call>> }) {
   const subject = () => languages[props.state.language];
   const caption = () => props.state.caption;
   let stage!: HTMLDivElement;
-  // The orb travels here from the sun, or from the Call button when a lesson is open.
+  // The orb travels here from the planet, or from the Call button when a lesson is open.
   onSettled(() => {
     const leave = placeOrb(stage, view.call);
     return () => {

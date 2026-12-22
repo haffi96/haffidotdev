@@ -5,9 +5,10 @@ export const fragment = `precision highp float;
 uniform vec2 size;     // Canvas size in pixels
 uniform vec2 turn;     // Rotation of the grille
 uniform float time, spin, level, open, rings;
+uniform float holes;   // Number of holes in the grille
+uniform float radius;  // Ball size as a share of the canvas. Rings need room at .66
 
 const float PI = 3.14159265, PHI = 1.61803399;
-const float HOLES = 1500., RADIUS = .66; // RADIUS leaves room for the rings
 const vec3 METAL = vec3(.98, .235, .075), GLOW = vec3(1., .15, .018);
 
 // How much of a soft rectangular light is visible along d
@@ -38,18 +39,18 @@ vec3 room(vec3 d) {
 
 // Nearest point of a spherical Fibonacci lattice (Keinert et al. 2015)
 vec4 nearestHole(vec3 p) {
-  float k = max(2., floor(log2(HOLES * PI * sqrt(5.) * (1. - p.z * p.z)) / log2(PHI + 1.)));
+  float k = max(2., floor(log2(holes * PI * sqrt(5.) * (1. - p.z * p.z)) / log2(PHI + 1.)));
   float fk = pow(PHI, k) / sqrt(5.);
   vec2 f = vec2(floor(fk + .5), floor(fk * PHI + .5));
-  vec2 ka = 2. * f / HOLES, kb = 2. * PI * (fract((f + 1.) * PHI) - (PHI - 1.));
+  vec2 ka = 2. * f / holes, kb = 2. * PI * (fract((f + 1.) * PHI) - (PHI - 1.));
   mat2 inverse_basis = mat2(ka.y, -ka.x, kb.y, -kb.x) / (ka.y * kb.x - ka.x * kb.y);
-  vec2 c = floor(inverse_basis * vec2(atan(p.y, p.x), p.z - 1. + 1. / HOLES));
+  vec2 c = floor(inverse_basis * vec2(atan(p.y, p.x), p.z - 1. + 1. / holes));
   float best = 8.;
   vec3 hole = vec3(0, 0, 1);
   for (int s = 0; s < 4; s++) {
     vec2 uv = vec2(mod(float(s), 2.), floor(float(s) * .5));
-    float i = clamp(dot(f, uv + c), 0., HOLES - 1.);
-    float angle = 2. * PI * fract(i * PHI), z = 1. - (2. * i + 1.) / HOLES;
+    float i = clamp(dot(f, uv + c), 0., holes - 1.);
+    float angle = 2. * PI * fract(i * PHI), z = 1. - (2. * i + 1.) / holes;
     float r = sqrt(max(0., 1. - z * z));
     vec3 q = vec3(cos(angle) * r, sin(angle) * r, z);
     float d = dot(q - p, q - p);
@@ -83,21 +84,21 @@ vec3 metal(vec3 n, vec3 rd) {
   vec3 q = m * n, normal = q, inside = vec3(0);
   float hollow = 0.;
   if (open > .001) {
-    float spacing = 2. / sqrt(HOLES), radius = spacing * .60 * open;
+    float spacing = 2. / sqrt(holes), gap = spacing * .60 * open;
     float glow = (.02 + level * .42) * open;
     vec4 hole = nearestHole(q);
     vec3 t = q - hole.xyz;
     t -= q * dot(t, q);
     float dist = length(t);
-    normal = normalize(q - t / max(dist, 1e-4) * smoothstep(radius + spacing * .22, radius, dist) * .85 * open);
-    if (dist < radius) {
+    normal = normalize(q - t / max(dist, 1e-4) * smoothstep(gap + spacing * .22, gap, dist) * .85 * open);
+    if (dist < gap) {
       // Follow the ray down the hole to find its wall or the lit inside
       hollow = 1.;
       vec3 v = m * rd;
       vec3 end = t + (v - q * dot(v, q)) / max(-dot(v, q), .12) * spacing * .62;
       float reach = length(end);
-      if (reach < radius)
-        inside = vec3(.012, .005, .003) + GLOW * glow * pow(max(n.z, 0.), 1.5) * (1. - .6 * reach / radius);
+      if (reach < gap)
+        inside = vec3(.012, .005, .003) + GLOW * glow * pow(max(n.z, 0.), 1.5) * (1. - .6 * reach / gap);
       else
         inside = METAL * room(normalize((-end / reach) * m + n * .4)) * .16 + GLOW * glow * .5;
     }
@@ -116,7 +117,7 @@ vec3 metal(vec3 n, vec3 rd) {
 }
 
 vec4 shade(vec2 uv) {
-  vec3 ro = vec3(0, 0, 5), rd = normalize(vec3(uv * .2041 / RADIUS, -1.));
+  vec3 ro = vec3(0, 0, 5), rd = normalize(vec3(uv * .2041 / radius, -1.));
   float b = dot(ro, rd), h = b * b - 24., hit = 1e3;
   vec4 c = vec4(0);
   if (h > 0.) {

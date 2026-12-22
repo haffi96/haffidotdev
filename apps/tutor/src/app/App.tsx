@@ -11,7 +11,7 @@ import { setPlaybackLanguage, stop } from "./playback";
 import { Scenes } from "./ui";
 import { VoicePicker } from "./VoicePicker";
 import { enginesOpen, menu, openMenu, setEnginesOpen, view } from "./view";
-import { Welcome } from "./Welcome";
+import { Planet, Welcome } from "./Welcome";
 
 // Each menu and its button share a data-menu value. Anything outside closes it,
 // except the voice picker, which opens on top of the playback settings.
@@ -68,6 +68,9 @@ export function App() {
         <div id="workspace">
           <Sidebar />
           <main class="flex flex-col">
+            <Show when={!messages().length}>
+              <Planet />
+            </Show>
             <section
               id="thread"
               aria-label="Lesson"
