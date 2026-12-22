@@ -53,12 +53,16 @@ The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google
   and 30 combined speech requests, voice previews, narration clips, call sentences and transcriptions per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
   are approximate and local to a Cloudflare location. Total spend can still vary with traffic.
   Device and Basic playback run locally.
-- Each browser and language pair gets its own SQLite Durable Object with an
-  [OpenCode Workerd host](https://opencode.ai/docs/build/sdk/cloudflare/). The first lesson
-  request loads the SDK to keep script startup within the Worker CPU budget.
-  The object indexes session IDs, first-message titles and activity times. Existing
-  single-session histories are indexed on first access. Chat and calls use the selected
-  lesson ID within the current browser and language. The URL alone cannot grant access.
+- Each browser and language pair gets its own SQLite Durable Object running Cloudflare's
+  [OpenCode harness](https://developers.cloudflare.com/agents/harnesses/opencode/).
+  The harness opens the [Workerd host](https://opencode.ai/docs/build/sdk/cloudflare/)
+  on demand, schedules wake-ups for interrupted work and closes idle hosts.
+  History lists read a separate index of session IDs, first-message titles and activity times.
+  Switching to the harness starts a fresh index. Earlier lessons remain in the old objects
+  and no longer appear in the app.
+- Chat, voice notes and calls share the selected OpenCode session. Different lessons can
+  run concurrently. Each lesson accepts one turn at a time. Recording IDs deduplicate
+  submissions, and interrupting a call aborts only its current operation.
 - The SDK owns sessions, history and turn execution. The adapter sends the teaching prompt and
   up to 25 recent conversation messages to [GLM-5.3 on Workers AI](https://developers.cloudflare.com/ai/models/%40cf/zai-org/glm-5.3/).
   Model use can incur charges, including during local development. The UI shows the latest
@@ -70,12 +74,16 @@ The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google
 
 Run `pnpm install --frozen-lockfile` at the repository root. From this directory, authenticate
 with `pnpm wrangler login` if necessary. Deployment needs Workers, Workers AI and Containers
-access. Use Node 22.6+ and an active Docker daemon with BuildKit. Local development uses a
+access. Use Node 22.19+ and an active Docker daemon with BuildKit. Local development uses a
 local database and remote Workers AI.
 
 ```sh
 pnpm dev
 ```
+
+The tutor's `pnpm check` runs the harness in Miniflare with simulated model responses
+and no external inference. It checks lesson isolation, voice-note retries, call streaming,
+interruption and reopening the same SQLite storage after a restart.
 
 Run `node --test scripts/history.test.mjs` against the local dev server to check session
 isolation, reopening and deletion. This uses two Workers AI prompts with a fresh cookie.
@@ -229,9 +237,13 @@ You can also ask for an exercise. Captions follow the current audio clip.
 Use **CC** to hide them. When Lingua finishes, the example stays on screen and
 **Replay** plays the same audio again locally. Select **Slow** in chat before calling
 to slow down the lesson voice. Lingua leaves a pause on either side of examples.
+If the tutor generates a reply but sends no audio, you can read it in the captions.
+The call status also tells you when the model reaches its output limit.
 
-Each call uses the current lesson and the same GLM-5.3 tutor as chat. Lingua stores completed turns in OpenCode and does not
-save the audio or maintain a separate call history.
+Each call uses the current lesson and the same GLM-5.3 tutor as chat. Lingua stores completed
+turns in OpenCode and does not save the audio or maintain a separate call history.
+The lesson streams text to a separate voice agent, which selects the speech provider
+for each phrase independently of the harness.
 
 [Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
 connects the browser to a dedicated Durable Object over a same-origin WebSocket. Deepgram

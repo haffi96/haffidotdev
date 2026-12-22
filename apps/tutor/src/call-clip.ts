@@ -1,3 +1,26 @@
+import type { TranscriptMessage, VoiceTurnMetrics } from "agents/voice/client";
+
+// The SDK omits the first-audio timing when no clip was sent. A provider
+// returning no audio can still produce a "completed" turn with a transcript.
+export function turnFeedback(turn: VoiceTurnMetrics, last?: TranscriptMessage) {
+  const silent = turn.finalInputToFirstAudioMs === undefined;
+  const caption = silent && last?.role === "assistant" ? last.text : undefined;
+  switch (turn.outcome) {
+    case "completed":
+    case "tts_error":
+      if (silent) return { notice: "Audio unavailable", caption };
+      return { notice: turn.outcome === "tts_error" ? "Some audio unavailable" : "" };
+    case "output_limit":
+      return { notice: "Reply cut short", caption };
+    case "content_filtered":
+      return { notice: "Try rephrasing your question" };
+    case "model_error":
+    case "no_output":
+    case "error":
+      return { notice: "Couldn’t finish the reply. Try again." };
+  }
+}
+
 // Flux detects turn boundaries from 16 kHz mono PCM16, even when the
 // browser stops sending mic frames. Allow two extra 100 ms capture frames.
 export const endOfTurnMs = 1800;

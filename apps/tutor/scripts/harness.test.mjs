@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { build } from "esbuild";
+import { Miniflare } from "miniflare";
+import { spokenText } from "../src/call-audio.ts";
+import { notePrefix } from "../src/listen.ts";
+
+// Run the actual Worker, Lifecycle, SQLite and OpenCode host. Only the paid
+// inference and rate-limit bindings are simulated. Deny all outbound fetches.
+const fixture = `
+  import worker, { Lesson as TutorLesson } from "./tutor.js";
+  export class Lesson extends TutorLesson {
+    constructor(ctx, env) {
+      let requests = 0;
+      const AI = {
+        async run(model, input, { signal }) {
+          const messages = input.messages;
+          const text = messages.at(-1).content;
+          const call = messages[0].content.includes("on a live call");
+          const reply = (++requests) + (call ? " call " : " chat ") + text;
+          if (text === "hold") {
+            return new ReadableStream({
+              start(controller) {
+                signal.addEventListener("abort", () => controller.close());
+              },
+            });
+          }
+          const deltas = [{role:"assistant", reasoning_content:"private"}, {content:reply}, {}];
+          const events = deltas.map((delta, index) => "data: " + JSON.stringify({
+            id: "test", object: "chat.completion.chunk", model, created: 1,
+            choices: [{index: 0, delta, finish_reason: index === 2 ? "stop" : null}],
+          }) + "\\n\\n").join("");
+          return new Response(events + "data: [DONE]\\n\\n").body;
+        }
+      };
+      super(ctx, { ...env, AI });
+    }
+  }
+  export default {
+    fetch(request, env) {
+      return worker.fetch(request, { ...env, CHAT_LIMIT: {limit: async () => ({success:true})} });
+    }
+  };
+`;
+
+test(
+  "the harness shares chat, calls and voice notes without crossing lessons",
+  { timeout: 30000 },
+  async (t) => {
+    const bundle = await build({
+      entryPoints: ["src/index.ts"],
+      bundle: true,
+      write: false,
+      platform: "node",
+      format: "esm",
+      conditions: ["workerd", "worker", "browser"],
+      mainFields: ["module", "main"],
+      external: ["cloudflare:*"],
+      banner: {
+        js: 'import {createRequire as testRequire} from "node:module"; const require = testRequire(import.meta.url);',
+      },
+    });
+    const storage = await mkdtemp(join(tmpdir(), "lingua-test-"));
+    const start = () =>
+      new Miniflare({
+        resourcePersistencePath: storage,
+        workers: [
+          {
+            config: {
+              name: "tutor",
+              compatibilityDate: "2026-12-19",
+              compatibilityFlags: ["nodejs_compat"],
+              manifest: {
+                mainModule: "fixture.js",
+                modules: {
+                  "fixture.js": { type: "esm", contents: fixture },
+                  "tutor.js": { type: "esm", contents: bundle.outputFiles[0].text },
+                },
+              },
+              env: { LESSONS: { type: "durable-object", worker: "tutor", exportName: "Lesson" } },
+              exports: { Lesson: { type: "durable-object", storage: "sqlite" } },
+            },
+            dev: { outboundService: { type: "fetcher", handler: () => new Response(null, { status: 403 }) } },
+          },
+        ],
+      });
+    let mf = start();
+    t.after(async () => {
+      await mf.dispose();
+      await rm(storage, { recursive: true, force: true });
+    });
+    const origin = "https://lingua.haffi.dev";
+    const browser = randomUUID();
+    const headers = { origin, cookie: "__Host-lingua=" + browser };
+    const id = randomUUID();
+    const path = "/lesson/latin?session=" + id;
+    const request = async (url, method = "GET", body) => {
+      const res = await mf.dispatchFetch(origin + url, { headers, method, body });
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+    assert.deepEqual(await request("/history"), []);
+    const first = await request(path, "POST", "hello");
+    assert.deepEqual(first, [
+      { role: "user", text: "hello" },
+      { role: "assistant", text: "1 chat hello" },
+    ]);
+    assert.deepEqual(await request(path), first);
+    assert.deepEqual(await request("/lesson/farsi?session=" + id), []);
+    const other = await mf.dispatchFetch(origin + path, {
+      headers: { cookie: "__Host-lingua=" + randomUUID() },
+    });
+    assert.deepEqual(await other.json(), []);
+    const lessons = await mf.getDurableObjectNamespace("LESSONS", "tutor");
+    const lesson = lessons.getByName("latin:" + browser + ":harness");
+    const post = (route, body) =>
+      lesson.fetch("https://lesson.internal/" + route + "?session=" + id, { method: "POST", body });
+    const note =
+      notePrefix +
+      JSON.stringify({
+        voice: { id: randomUUID(), transcript: "Salvē", seconds: 1 },
+        text: "",
+        cues: "Clear.",
+      });
+    const exchange = await (await post("lesson", note)).json();
+    assert.equal(exchange[2].voice.transcript, "Salvē");
+    // A second transcription of the same audio can differ from the first.
+    assert.deepEqual(await (await post("lesson", note.replace("Salvē", "Salve"))).json(), exchange);
+    const response = await post("call/" + randomUUID(), "goodbye");
+    assert.equal(response.status, 200);
+    const parts = await Array.fromAsync(spokenText(response.body, new AbortController().signal));
+    assert.deepEqual(parts, [
+      { type: "text-delta", text: "3 call goodbye" },
+      { type: "finish", finishReason: "stop" },
+    ]);
+    // The call gets the stream before OpenCode finishes persisting the turn.
+    let history;
+    for (let i = 0; i < 100; i++) {
+      history = await request(path);
+      if (history.length === exchange.length + 2) break;
+      await delay(20);
+    }
+    assert.deepEqual(history.slice(-2), [
+      { role: "user", text: "goodbye" },
+      { role: "assistant", text: "3 call goodbye" },
+    ]);
+    // Leave the call in flight. Another lesson can run while a conflicting
+    // submission to this one is rejected, and barge-in stops the held turn.
+    const callId = randomUUID();
+    const held = await post("call/" + callId, "hold");
+    assert.equal(held.status, 200);
+    assert.equal((await post("lesson", "competing")).status, 409);
+    const next = await request("/lesson/latin?session=" + randomUUID(), "POST", "new");
+    assert.equal(next.at(-1).text, "5 chat new");
+    await lesson.interruptCall(callId);
+    assert.equal(await held.text(), "");
+    history = await request(path);
+    assert.deepEqual(history.at(-1), { role: "user", text: "hold" });
+    assert.equal(next.length, 2);
+    assert.equal((await request("/history")).length, 2);
+    // Restart workerd over the same SQLite files, including Lifecycle jobs.
+    await mf.dispose();
+    mf = start();
+    assert.deepEqual(await request(path), history);
+    const resumed = await request(path, "POST", "again");
+    assert.deepEqual(resumed.slice(0, -2), history);
+    assert.equal(resumed.at(-1).text, "1 chat again");
+    await request(path, "DELETE");
+    assert.deepEqual(await request(path), []);
+    assert.deepEqual(await request("/lesson/latin"), next);
+  },
+);
