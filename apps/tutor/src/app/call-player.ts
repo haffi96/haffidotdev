@@ -70,13 +70,21 @@ export function callPlayer(show: (caption: CallCaption) => void, update: () => v
     const { signal } = turn;
     pending++;
     update();
+    // Decode incoming clips immediately while the current clip plays so the
+    // next clip starts with zero decode delay.
+    const prepared: Promise<Clip> =
+      "caption" in input
+        ? Promise.resolve(input)
+        : (input instanceof Blob ? input.arrayBuffer() : Promise.resolve(input)).then(async (raw) => {
+            const { caption, audio } = unpackClip(raw);
+            const buffer = await context.decodeAudioData(audio);
+            return { caption, buffer };
+          });
+    prepared.catch(() => {});
     queue = queue
       .then(async () => {
         if (signal.aborted) return;
-        if ("caption" in input) return play(input, signal);
-        const { caption, audio } = unpackClip(input instanceof Blob ? await input.arrayBuffer() : input);
-        const buffer = await context.decodeAudioData(audio);
-        await play({ caption, buffer }, signal);
+        await play(await prepared, signal);
       })
       .catch(() => {
         if (!signal.aborted) error();

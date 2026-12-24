@@ -1,7 +1,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import type { VoiceNote as Note } from "../languages";
 import { stop } from "./playback";
-import { claimPlayback, findRecording, releasePlayback } from "./recordings";
+import { cachedPeaks, claimPlayback, findRecording, releasePlayback, savePeaks } from "./recordings";
 
 function clock(seconds: number) {
   return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
@@ -48,8 +48,14 @@ export function VoiceNote(props: { note: Note; session: string; pending?: Blob }
         if (!mounted) return;
         if (!blob) return setMissing(true);
         setReady(true);
-        const shape = await waveform(blob);
-        if (mounted) setBars(shape);
+        const existing = cachedPeaks(props.session, props.note.id);
+        if (existing) {
+          setBars(existing);
+        } else {
+          const shape = await waveform(blob);
+          savePeaks(props.session, props.note.id, shape);
+          if (mounted) setBars(shape);
+        }
       } catch {
         if (mounted) setMissing(true);
       }

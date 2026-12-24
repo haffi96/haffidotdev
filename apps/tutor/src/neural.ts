@@ -1,6 +1,6 @@
 import type * as Ort from "onnxruntime-web/wasm";
 import type { LinguaLanguage } from "./languages";
-import type { Engine } from "./synthesis";
+import { wasmOptions, type Engine, type WasmSource } from "./synthesis.ts";
 
 type Vocabulary = Record<string, number | number[]>;
 
@@ -40,21 +40,26 @@ export async function phonemes(
   engine: Engine,
   language: LinguaLanguage,
   words: string,
-  wasmBinary?: ArrayBuffer,
+  wasm?: WasmSource,
 ) {
-  const instance = await engine({
-    wasmBinary,
-    arguments: [
-      "-q",
-      "--ipa",
-      "--phonout",
-      "phones",
-      "-v",
-      language === "norse" ? "is" : "fa",
-      "--",
-      words,
-    ],
-  });
+  let fail!: (error: unknown) => void;
+  const aborted = new Promise<never>((_, reject) => (fail = reject));
+  const instance = await Promise.race([
+    engine({
+      ...wasmOptions(wasm, fail),
+      arguments: [
+        "-q",
+        "--ipa",
+        "--phonout",
+        "phones",
+        "-v",
+        language === "norse" ? "is" : "fa",
+        "--",
+        words,
+      ],
+    }),
+    aborted,
+  ]);
   return new TextDecoder().decode(instance.FS.readFile("phones")).trim().replace(/\s+/g, " ");
 }
 

@@ -1,4 +1,4 @@
-export function wav(samples, sampleRate = 22050) {
+export function wav(samples, sampleRate = 22050, scale = 1) {
   const bytes = Buffer.alloc(44 + samples.length * 2);
   bytes.write("RIFF");
   bytes.writeUInt32LE(bytes.length - 8, 4);
@@ -12,6 +12,9 @@ export function wav(samples, sampleRate = 22050) {
   bytes.writeUInt16LE(16, 34);
   bytes.write("data", 36);
   bytes.writeUInt32LE(bytes.length - 44, 40);
-  samples.forEach((x, i) => bytes.writeInt16LE(Math.round(x * 32767), 44 + i * 2));
+  const gain = 32767 * scale;
+  for (let i = 0; i < samples.length; i++) {
+    bytes.writeInt16LE(Math.round(samples[i] * gain), 44 + i * 2);
+  }
   return bytes;
 }

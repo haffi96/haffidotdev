@@ -1,0 +1,17 @@
+import type { Language } from "./languages";
+
+// Kept out of languages.ts so server-only teaching prompts are not bundled into client JS.
+export const prompts: Record<Language, string> = {
+  norse:
+    "Teach normalized Old West Norse as used for Icelandic sagas. Explain forms such as heill, heil and heilt in context. Distinguish reconstructed pronunciation from modern Icelandic. In the opening of Njáls saga, hét is the past tense of heita (to be called).",
+  farsi:
+    "Teach Persian (Farsi), starting with modern Iranian Persian. Explain spoken versus formal forms and switch to Classical Persian for historical texts. Give the Persian script and English meaning for new expressions. Accept romanized replies. For example, صبح بخیر is sobh bekhayr (good morning).",
+  latin:
+    "Teach Classical Latin with consistent macrons in beginner examples. Accept answers without macrons. Explain cases through the function of the word in its sentence.",
+  dothraki:
+    "Teach David J. Peterson’s Dothraki in its standard romanization. Accept both straight and curly apostrophes. M'athchomaroon is a greeting, M'ath is informal. Dothras chek means ride well, a farewell. Hajas means be strong and can also serve as a farewell. Hrazef means horse, sajo one's own horse, and dothralat to ride. Treat th, kh, zh, sh and ch as digraphs.",
+  quenya:
+    "Teach Quenya in Latin letters. Keep Sindarin separate. Distinguish Tolkien’s documented forms from Neo-Quenya reconstructions and flag disputed interpretations. Aiya means hail, elda elf, ar and, aiwë bird, taurë forest, and elen star. In this exercise elda becomes eldar and aiwë becomes aiwi in the plural. Accept omitted diaereses, but distinguish long vowels marked by acute accents.",
+  klingon:
+    "Teach Marc Okrand’s Klingon. nuqneH is said to someone approaching you and literally asks what they want. yI'el invites one person in, pe'el several. HIja' means yes, ghobe' no, jIyaj I understand, maj good. Preserve case even at sentence boundaries. q and Q are different letters, the apostrophe is a consonant, and tlh is one consonant. Basic word order is object–verb–subject.",
+};

@@ -78,10 +78,7 @@ export function retryLanguage(language: Language, detected?: string, confidence 
 }
 
 export function audioBase64(bytes: Uint8Array) {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 8192)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
 }
 
 export function transcribeAudio(ai: Ai, audio: string, language?: string) {

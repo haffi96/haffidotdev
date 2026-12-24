@@ -41,6 +41,25 @@
   --example: #422f26;
   --sun: #b55d3b;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    color-scheme: dark;
+    --paper: #142321;
+    --ink: #e9eee3;
+    --rust: #ffae82;
+    --line: #344744;
+    --field: #1b2e2b;
+    --panel: #243835;
+    --hover: #334b46;
+    --muted: #b2c2bb;
+    --border: #49605a;
+    --on-fill: #142321;
+    --send-hover: #c4d9cb;
+    --playing: #603b2c;
+    --example: #422f26;
+    --sun: #b55d3b;
+  }
+}
 /* Each language has its own sky, behind the welcome screen and on its lesson card. */
 [data-subject=norse], html[data-language=norse] { --dawn: #dfe9e4 }
 [data-subject=farsi], html[data-language=farsi] { --dawn: #f3dfd6 }
@@ -115,11 +134,15 @@ main {
   flex: 1; min-height: 0; position: relative;
   --bottom-gap: max(12px, env(safe-area-inset-bottom));
 }
+main::after {
+  content: ""; position: absolute; inset: auto 0 0; z-index: 1;
+  height: calc(var(--bottom-gap) + 32px); pointer-events: none;
+  background: linear-gradient(transparent, var(--paper) calc(100% - var(--bottom-gap)));
+}
 #thread {
   --clearance: calc(var(--composer-height, 52px) + var(--bottom-gap) + 12px);
   flex: 1; overflow: auto; display: flex; flex-direction: column;
   padding: 20px 16px var(--clearance); scroll-padding-bottom: var(--clearance);
-  mask-image: linear-gradient(black calc(100% - var(--bottom-gap) - 32px), transparent calc(100% - var(--bottom-gap)));
 }
 #welcome { margin: auto; width: min(100%, 650px) }
 .scene { position: relative; width: min(600px, 112%, 74vh); margin: 0 0 4px; left: 50%; transform: translateX(-50%) }
@@ -141,6 +164,13 @@ html[data-language=farsi] h1 { letter-spacing: normal }
 #ideas button:hover { background: none; color: var(--rust) }
 #messages { width: min(740px, 100%); margin: 0 auto; font: 19px/1.65 var(--serif); overflow-wrap: anywhere }
 article + article { margin-top: 14px }
+article.streaming p::after {
+  content: ""; display: inline-block; width: 2px; height: 1em; margin-inline-start: 3px;
+  vertical-align: -.12em; background: var(--rust); border-radius: 2px;
+  animation: caret-blink .8s ease-in-out infinite alternate;
+}
+@keyframes caret-blink { from { opacity: 1 } to { opacity: .2 } }
+@keyframes drift { to { transform: rotate(360deg) } }
 article.user {
   width: fit-content; max-width: 90%; margin-left: auto;
   padding: 7px 13px; border-radius: 16px 16px 4px 16px; background: var(--panel);
@@ -150,8 +180,8 @@ article.user + article.user { margin-top: 6px }
 article.assistant { padding-inline: 12px }
 article p { white-space: pre-wrap; unicode-bidi: plaintext }
 #composer {
-  position: absolute; inset: auto 0 var(--bottom-gap); margin-inline: auto;
-  width: min(740px, 100% - 24px);
+  position: absolute; inset: auto 0 var(--bottom-gap); z-index: 2; margin-inline: auto;
+  width: min(740px, 100% - 24px); contain: layout style;
   background: var(--field); border-radius: 30px; box-shadow: var(--lift);
 }
 #composer:focus-within { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--rust) 60%, transparent), 0 14px 34px -14px #10221f45 }
@@ -178,7 +208,7 @@ article p { white-space: pre-wrap; unicode-bidi: plaintext }
 #reader[data-state=paused] #pause svg:first-child,
 #reader:not([data-state=paused]) #pause svg:last-child { display:none }
 @media (prefers-reduced-motion:reduce) {
-  #reader[data-state=loading] #reader-status::before { animation:none }
+  #reader[data-state=loading] #reader-status::before, article.streaming p::after { animation:none }
 }
 form { padding: 7px }
 #typing:not([hidden]) { display:flex; flex-direction:column-reverse }
@@ -350,7 +380,7 @@ dialog h2 { font: 28px/1.25 var(--serif); letter-spacing: -.035em }
 #filters button { font-size: 12px; border-radius: 20px; color:var(--muted); padding:6px 10px }
 #filters button[aria-pressed=true] { background:var(--ink); color: var(--on-fill) }
 #entries { overflow:auto; scrollbar-width:thin; margin:0 -4px; padding:4px; min-height:0 }
-.entry { margin-bottom:6px; position:relative; border-radius:14px }
+.entry { margin-bottom:6px; position:relative; border-radius:14px; content-visibility:auto; contain-intrinsic-size:auto 74px }
 .entry:hover, .entry:focus-within { background:var(--hover) }
 .entry:has([aria-current=true]) { background: var(--field); box-shadow:0 1px 5px #18332d08,inset 0 0 0 1px var(--border) }
 .resume { text-align:left; width:100%; padding:12px 38px 13px 13px; border-radius:inherit }
@@ -503,9 +533,9 @@ dialog h2 { font: 28px/1.25 var(--serif); letter-spacing: -.035em }
   font: italic .9em var(--serif);
   color: var(--muted); unicode-bidi: isolate;
 }
-article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-radius: 4px }
+article.reading [data-part] { cursor: pointer; border-radius: 4px }
 @media (hover:hover) {
-  article:has(.read-aloud[data-playing]) [data-part]:not(.speaking, .seeking):hover {
+  article.reading [data-part]:not(.speaking, .seeking):hover {
     background: var(--playing); color: var(--rust); text-decoration: underline; text-underline-offset: 3px;
   }
 }
@@ -516,12 +546,13 @@ article:has(.read-aloud[data-playing]) [data-part] { cursor: pointer; border-rad
 [data-part]:is(.seeking, .speaking) { border-radius: 4px; box-decoration-break: clone }
 [data-part].seeking {
   background: #90909066; box-shadow: 0 0 0 2px #90909066; color: var(--ink);
+  will-change: opacity;
 }
 @media (prefers-reduced-motion:no-preference) {
   [data-part].seeking { animation: seek-pulse .65s ease-in-out infinite alternate }
   @keyframes seek-pulse {
-    from { background-color: #9090908c; box-shadow: 0 0 0 2px #9090908c }
-    to { background-color: #90909038; box-shadow: 0 0 0 2px #90909038 }
+    from { opacity: 1 }
+    to { opacity: .42 }
   }
 }
 [data-part].speaking {

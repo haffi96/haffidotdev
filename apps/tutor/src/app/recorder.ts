@@ -21,36 +21,77 @@ function waveform(
   const start = performance.now();
   let frame = 0;
   let last = 0;
-  const levels: number[] = [];
-  function draw(now: number) {
-    frame = requestAnimationFrame(draw);
-    if (now - last < 45) return;
-    last = now;
-    const seconds = Math.max(0, Math.floor((now - start) / 1000));
-    time(Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"));
-    const { clientWidth: width, clientHeight: height } = canvas;
+  let lastSeconds = -1;
+  let width = canvas.clientWidth;
+  let height = canvas.clientHeight;
+  let color = getComputedStyle(canvas).color;
+  let capacity = Math.max(1, Math.ceil(width / 5));
+  let ring = new Float32Array(capacity);
+  let head = 0;
+  let filled = 0;
+
+  function syncSize() {
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    color = getComputedStyle(canvas).color;
+    const nextCap = Math.max(1, Math.ceil(width / 5));
+    if (nextCap !== capacity) {
+      const next = new Float32Array(nextCap);
+      const keep = Math.min(filled, nextCap);
+      for (let i = 0; i < keep; i++) {
+        next[keep - 1 - i] = ring[(head - 1 - i + capacity) % capacity]!;
+      }
+      ring = next;
+      capacity = nextCap;
+      head = keep % capacity;
+      filled = keep;
+    }
     const w = Math.round(width * devicePixelRatio);
     const h = Math.round(height * devicePixelRatio);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
+  }
+  const resize = new ResizeObserver(syncSize);
+  resize.observe(canvas);
+  syncSize();
+
+  function draw(now: number) {
+    frame = requestAnimationFrame(draw);
+    if (now - last < 45) return;
+    last = now;
+    const seconds = Math.max(0, Math.floor((now - start) / 1000));
+    if (seconds !== lastSeconds) {
+      lastSeconds = seconds;
+      time(Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"));
+    }
+    if (!width || !height) return;
     pen.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     pen.clearRect(0, 0, width, height);
     analyser.getByteTimeDomainData(samples);
     let peak = 0;
-    for (const value of samples) peak = Math.max(peak, Math.abs(value - 128));
-    levels.unshift(Math.min(height - 4, 3 + peak * 0.65));
-    levels.length = Math.min(levels.length, Math.ceil(width / 5));
-    pen.fillStyle = getComputedStyle(canvas).color;
-    for (let i = 0; i < width / 5; i++) {
-      const bar = levels[i] ?? 3;
-      pen.globalAlpha = levels[i] ? 1 : 0.23;
+    for (let i = 0; i < samples.length; i++) {
+      const delta = Math.abs(samples[i]! - 128);
+      if (delta > peak) peak = delta;
+    }
+    ring[head] = Math.min(height - 4, 3 + peak * 0.65);
+    head = (head + 1) % capacity;
+    if (filled < capacity) filled++;
+    pen.fillStyle = color;
+    const bars = Math.floor(width / 5);
+    for (let i = 0; i < bars; i++) {
+      const hasSample = i < filled;
+      const bar = hasSample ? ring[(head - 1 - i + capacity) % capacity]! : 3;
+      pen.globalAlpha = hasSample ? 1 : 0.23;
       pen.fillRect(width - 3 - i * 5, (height - bar) / 2, 2.6, bar);
     }
   }
   frame = requestAnimationFrame(draw);
-  return () => cancelAnimationFrame(frame);
+  return () => {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+  };
 }
 
 // Call from a tap so the browser allows audio. Returns the send and cancel actions.

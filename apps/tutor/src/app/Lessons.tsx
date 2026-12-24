@@ -8,18 +8,31 @@ import { forget, lesson, locked, recording, select } from "./lesson";
 import { Dialog, Icon, SceneCard } from "./ui";
 import { view } from "./view";
 
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+const dateYearFmt = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
 function dateLabel(timestamp: number) {
-  const today = new Date();
+  const now = new Date();
   const date = new Date(timestamp);
-  if (date.toDateString() === today.toDateString())
-    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  today.setDate(today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return "Yesterday";
-  return date.toLocaleDateString([], {
-    day: "numeric",
-    month: "short",
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-  });
+  if (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  )
+    return timeFmt.format(date);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate()
+  )
+    return "Yesterday";
+  return (date.getFullYear() === now.getFullYear() ? dateFmt : dateYearFmt).format(date);
 }
 
 let create: HTMLDialogElement;
@@ -74,13 +87,19 @@ function closeSidebar() {
 
 export function Sidebar() {
   let panel!: HTMLDialogElement;
+  const indexed = createMemo(() =>
+    lessons().map((item) => ({ item, lower: item.title.toLocaleLowerCase() })),
+  );
   const matches = createMemo(() => {
     const query = search().trim().toLocaleLowerCase();
-    return lessons().filter(
-      (item) =>
-        (filter() === "all" || item.language === filter()) &&
-        item.title.toLocaleLowerCase().includes(query),
-    );
+    const activeFilter = filter();
+    return indexed()
+      .filter(
+        ({ item, lower }) =>
+          (activeFilter === "all" || item.language === activeFilter) &&
+          (!query || lower.includes(query)),
+      )
+      .map(({ item }) => item);
   });
   const missing = createMemo(() =>
     unavailable().filter((key) => filter() === "all" || filter() === key),

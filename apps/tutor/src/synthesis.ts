@@ -124,10 +124,36 @@ export function speechInput(language: Language, text: string) {
   return language === "norse" ? clean.toLowerCase().replace(/\p{L}+/gu, norseWord) : clean;
 }
 
+export type WasmSource = ArrayBuffer | WebAssembly.Module;
+
 export type Engine = (options: {
   arguments: string[];
   wasmBinary?: ArrayBuffer;
+  instantiateWasm?: (
+    imports: WebAssembly.Imports,
+    receive: (instance: WebAssembly.Instance, module?: WebAssembly.Module) => void,
+  ) => Record<string, never>;
+  preRun?: Array<(module: { FS: { writeFile(path: string, data: string): void } }) => void>;
 }) => Promise<{ FS: { readFile(path: string): Uint8Array } }>;
+
+export function wasmOptions(wasm?: WasmSource, onError?: (error: unknown) => void) {
+  if (!wasm) return {};
+  if (wasm instanceof WebAssembly.Module) {
+    return {
+      instantiateWasm(
+        imports: WebAssembly.Imports,
+        receive: (instance: WebAssembly.Instance, module?: WebAssembly.Module) => void,
+      ) {
+        WebAssembly.instantiate(wasm, imports).then(
+          (instance) => receive(instance, wasm),
+          (error) => onError?.(error),
+        );
+        return {} as Record<string, never>;
+      },
+    };
+  }
+  return { wasmBinary: wasm };
+}
 
 export const basicVoices = {
   norse: "is",
@@ -143,16 +169,21 @@ export async function synthesize(
   language: Language,
   text: string,
   slow: boolean,
-  wasmBinary?: ArrayBuffer,
+  wasm?: WasmSource,
 ) {
   // Only the mapper above may insert eSpeak's phoneme delimiters.
   const words = speechInput(language, text);
   if (!/\p{L}/u.test(text) || !words || text.trim().length > 300)
     throw new Error("Choose a word or short phrase of up to 300 characters.");
   const voice = basicVoices[language];
-  const instance = await engine({
-    wasmBinary,
-    arguments: ["-v", voice, "-s", slow ? "105" : "150", "-w", "phrase.wav", "--", words],
-  });
+  let fail!: (error: unknown) => void;
+  const aborted = new Promise<never>((_, reject) => (fail = reject));
+  const instance = await Promise.race([
+    engine({
+      ...wasmOptions(wasm, fail),
+      arguments: ["-v", voice, "-s", slow ? "105" : "150", "-w", "phrase.wav", "--", words],
+    }),
+    aborted,
+  ]);
   return instance.FS.readFile("phrase.wav");
 }

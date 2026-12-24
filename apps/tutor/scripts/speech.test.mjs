@@ -161,6 +161,19 @@ test("rejects empty and oversized phrases before invoking the engine", async () 
   }
 });
 
+test("wasmOptions propagates WebAssembly instantiation errors instead of hanging", async () => {
+  const { wasmOptions } = await import("../src/synthesis.ts");
+  const badModule = await WebAssembly.compile(
+    new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+  );
+  let caught;
+  const opts = wasmOptions(badModule, (err) => (caught = err));
+  // Passing a non-object imports table forces WebAssembly.instantiate to reject.
+  opts.instantiateWasm(null, () => {});
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(caught instanceof Error);
+});
+
 test("call recognition keeps the beginning of a phrase and isolates consecutive turns", async () => {
   const input = new CallInput();
   let start, closed = false;
@@ -213,6 +226,11 @@ test("calls recover short phrases, preserve English requests and fall back on un
   assert.equal(await listen("norse", "is", "Heill", "", "Hail"), "Heill");
   const offline = { async run() { throw new Error("unavailable"); } };
   assert.equal(await callTranscript(offline, "quenya", wav, "Aiya"), "Aiya");
+  // Fictional lessons use English mic input and skip the extra Whisper pass when Flux has text.
+  let called = false;
+  const spy = { async run() { called = true; return { text: "unused" }; } };
+  assert.equal(await callTranscript(spy, "klingon", wav, "Teach me a greeting"), "Teach me a greeting");
+  assert.equal(called, false);
 });
 
 test("muting supplies a full Flux turn boundary without any microphone samples", () => {
@@ -593,6 +611,8 @@ test("Kokoro uses English phonemes with punctuation and regional accents", async
   const uk = await englishPhones("Hello, how are you?", "emma");
   assert.match(us, /oʊ, .*\?$/);
   assert.match(uk, /əʊ, .*\?$/);
+  const multi = await englishPhones("Wait, listen carefully: try again!", "heart");
+  assert.match(multi, /, .*: .*!$/);
   await assert.rejects(englishPhones("Hi!", "luna"));
   await assert.rejects(englishPhones("a".repeat(kokoroTextLimit + 1), "heart"));
 });

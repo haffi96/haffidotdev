@@ -1,6 +1,7 @@
 import { getAgentByName } from "agents";
 import { alignWords } from "./word-timing";
 import { Call, englishVoice } from "./call-agent";
+import { spokenText } from "./call-audio";
 import { defaultSpeaker, isKokoroSpeaker, isSpeaker, kokoroTextLimit } from "./voices";
 import { DurableObject } from "cloudflare:workers";
 import { OpenCodeHarness, type OpenCodeSession } from "agents/harness/opencode";
@@ -14,8 +15,9 @@ import {
   type Language,
   type Message,
 } from "./languages";
-import { modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
+import { audioBase64, modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
 import { defaultVoices, isExampleVoice } from "./example-voices";
+import { prompts } from "./prompts";
 import { paidVoices, voiceSettings } from "./voice-settings";
 import { speak, Speech } from "./speech-container";
 export { Speech, Call };
@@ -45,14 +47,20 @@ function lessonTitle(text: string) {
   return Array.from(text.trim().replace(/\s+/g, " ")).slice(0, 100).join("") || "Language lesson";
 }
 
-// Persist the call ID with its input. A resumed turn needs its original prompt,
-// and only the matching live connection should receive the audio stream.
+// Persist the call or chat stream ID with its input so only the matching
+// live request receives the model stream while OpenCode persists the turn.
 const callPrefix = "[Lingua call ";
 const callMarker = /^\[Lingua call ([a-f0-9-]+)\] /;
+const streamPrefix = "[Lingua stream ";
+const streamMarker = /^\[Lingua stream ([a-f0-9-]+)\] /;
 interface LiveTurn {
   session?: OpenCodeSession;
   interrupted: boolean;
   respond: (response: Response) => void;
+}
+interface ChatStream {
+  controller: AbortController;
+  attach: (stream: ReadableStream<Uint8Array>) => void;
 }
 
 async function createTutor(
@@ -60,13 +68,14 @@ async function createTutor(
   ai: Ai,
   language: Language,
   calls: Map<string, LiveTurn>,
+  streams: Map<string, ChatStream>,
 ) {
   // The SDK is a separate module, loaded by the first lesson, to stay within Worker startup
   // CPU limits. See opencode/build.mjs.
   const { OpenCodeWorkerd } = await import("./opencode-sdk.mjs");
   const subject = languages[language];
   const fictional = collectionOf(language) === "Fictional";
-  const system = `You are Lingua, a conversational ${subject.name} tutor. ${subject.prompt}
+  const system = `You are Lingua, a conversational ${subject.name} tutor. ${prompts[language]}
 ${fictional ? "Prefer the supplied reference for quizzes and corrections. Separate original practice scenes from published material. Never invent vocabulary or claim a reconstruction is documented. If unsure, say so and offer a known alternative." : ""}
 Start at beginner level and adapt to the learner's replies. Explain in English unless asked otherwise.
 Quote only the text the learner supplies. Label invented practice passages. Never invent quotations or citations. Say when a reading is uncertain.
@@ -115,6 +124,7 @@ Stay focused on language, literature and historical context. You have no tools o
         .slice(-25);
       const last = recent.at(-1);
       const callId = last?.role === "user" && callMarker.exec(last.content)?.[1];
+      const streamId = last?.role === "user" && streamMarker.exec(last.content)?.[1];
       const prompt = system + (callId
         ? `
 You're a conversation partner on a live call about ${subject.name}. Let the caller lead. A broad opening like “I'd like to learn ${subject.name}” is an invitation to chat. Ask what interests them about the language, then wait. Reply in one or two short spoken sentences, usually under 25 words. Give more detail only when asked. No menus, lists or Markdown.
@@ -136,7 +146,10 @@ Put every line of a romanized passage in a single pair of square brackets. Never
 Do not combine a reading with its meaning in parentheses or after a dash. Wrap a whole passage in «…», preserving line breaks. Keep the meaning in normal English prose. For Farsi, include a reading guide for each new expression. For other languages, only include one if needed.`);
       const conversation = recent.map(({ role, content }) => ({
         role,
-        content: role === "user" ? modelInput(content).replace(callMarker, "") : content,
+        content:
+          role === "user"
+            ? modelInput(content.replace(streamMarker, "").replace(callMarker, ""))
+            : content,
       }));
       const stream = await ai.run(
         "@cf/zai-org/glm-5.3",
@@ -155,6 +168,12 @@ Do not combine a reading with its meaning in parentheses or after a dash. Wrap a
         turn.respond(new Response(speech));
         return new Response(history, { headers: { "Content-Type": "text/event-stream" } });
       }
+      const liveChat = streamId && streams.get(streamId);
+      if (liveChat && !liveChat.controller.signal.aborted) {
+        const [history, client] = stream.tee();
+        liveChat.attach(client);
+        return new Response(history, { headers: { "Content-Type": "text/event-stream" } });
+      }
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
     },
   });
@@ -162,13 +181,14 @@ Do not combine a reading with its meaning in parentheses or after a dash. Wrap a
 
 export class Lesson extends DurableObject<Env> {
   private readonly calls = new Map<string, LiveTurn>();
+  private readonly streams = new Map<string, ChatStream>();
   private readonly writing = new Set<string>();
   private readonly harness = new OpenCodeHarness({
     defaults: { agent: "tutor" },
     opencode: ({ storage }) => {
       const language = this.ctx.id.name?.split(":")[0];
       if (!language || !isLanguage(language)) throw new Error("Unknown language");
-      return createTutor(storage, this.env.AI, language, this.calls);
+      return createTutor(storage, this.env.AI, language, this.calls, this.streams);
     },
   });
   private readonly lifecycle = Lifecycle.install(this).use(this.harness);
@@ -202,11 +222,16 @@ export class Lesson extends DurableObject<Env> {
     // Only the Call object can use this internal route. Return the stream as
     // soon as it opens while OpenCode continues writing the same response.
     const callId = url.pathname.match(/^\/call\/([a-f0-9-]+)$/)?.[1];
+    const wantsStream =
+      !callId &&
+      request.method === "POST" &&
+      Boolean(request.headers.get("Accept")?.includes("text/event-stream"));
     const run = () =>
       this.write(request, id, entry, callId).finally(() => {
         this.writing.delete(id);
         if (callId) this.calls.delete(callId);
       });
+    if (wantsStream) return this.writeStream(request, id, entry);
     if (!callId) return run();
     return new Promise<Response>((respond) => {
       this.calls.set(callId, { respond, interrupted: false });
@@ -215,19 +240,19 @@ export class Lesson extends DurableObject<Env> {
     });
   }
 
-  private async history(entry?: Entry) {
-    if (!entry) return Response.json([]);
+  private async listHistory(entry: Entry, limit = 150) {
     // session.history() loads the entire transcript. Use the harness's
     // current host for a bounded page and never cache it across idle closes.
     const host = await this.harness.opencode();
-    const { data } = await host.message.list({ sessionID: entry.sessionID, limit: 150, order: "desc" });
+    const { data } = await host.message.list({ sessionID: entry.sessionID, limit, order: "desc" });
     const history: Message[] = [];
     for (const message of data.reverse()) {
       if (message.type === "user") {
+        const clean = message.text.replace(streamMarker, "");
         history.push(
-          callMarker.test(message.text)
-            ? { role: "user", text: message.text.replace(callMarker, "") }
-            : userMessage(message.text),
+          callMarker.test(clean)
+            ? { role: "user", text: clean.replace(callMarker, "") }
+            : userMessage(clean),
         );
       }
       if (message.type === "assistant" && !message.error) {
@@ -239,7 +264,147 @@ export class Lesson extends DurableObject<Env> {
         if (text) history.push({ role: "assistant", text });
       }
     }
-    return Response.json(history);
+    return history;
+  }
+
+  private async history(entry?: Entry) {
+    if (!entry) return Response.json([]);
+    return Response.json(await this.listHistory(entry));
+  }
+
+  private async writeStream(request: Request, id: string, entry?: Entry) {
+    const kv = this.ctx.storage.kv;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.writing.delete(id);
+    };
+    try {
+      const existing = entry && this.harness.session(entry.sessionID);
+      if (existing && (await existing.busy())) {
+        release();
+        return lessonBusy();
+      }
+      const text = await request.text();
+      const session = existing ?? (await this.harness.sessions.create());
+      const lesson: Entry = {
+        id,
+        sessionID: session.id,
+        title: entry?.title ?? lessonTitle(text),
+        updated: Date.now(),
+      };
+      kv.put<Entry>("lesson:" + id, lesson);
+      kv.put("latest", id);
+
+      const streamId = crypto.randomUUID();
+      const encoder = new TextEncoder();
+      const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+      const writer = writable.getWriter();
+      const send = (event: string, data: unknown) =>
+        writer.write(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+
+      const controller = new AbortController();
+      let pumpController: AbortController | undefined;
+      let pump: Promise<void> = Promise.resolve();
+      let attachCount = 0;
+      this.streams.set(streamId, {
+        controller,
+        attach: (modelStream) => {
+          // If OpenCode retries a dropped model stream, cancel the prior pump
+          // and tell the browser to clear any partial text before new deltas arrive.
+          pumpController?.abort();
+          const current = new AbortController();
+          pumpController = current;
+          const isRetry = ++attachCount > 1;
+          const prev = pump;
+          pump = (async () => {
+            await prev.catch(() => {});
+            if (controller.signal.aborted || current.signal.aborted) return;
+            if (isRetry) await send("reset", null).catch(() => {});
+            const signal = AbortSignal.any([controller.signal, current.signal]);
+            try {
+              for await (const part of spokenText(modelStream, signal)) {
+                if (part.type === "text-delta") {
+                  await send("delta", part.text);
+                }
+              }
+            } catch {
+              // The session wait result below reports final completion or error.
+            }
+          })();
+        },
+      });
+
+      const voiceId = voiceTurn(text)?.voice.id;
+      const input = streamPrefix + streamId + "] " + text;
+      let operationId: string;
+      try {
+        ({ operationId } = await session.submit(input, { operationId: voiceId }));
+      } catch (error) {
+        this.streams.delete(streamId);
+        await writer.close().catch(() => {});
+        throw error;
+      }
+
+      this.ctx.waitUntil(
+        (async () => {
+          try {
+            const result = await session.wait(operationId, AbortSignal.timeout(60000));
+            await Promise.race([pump, scheduler.wait(5000)]);
+            if (result.status !== "done") {
+              await send("error", "The tutor couldn't reply. Please try again.");
+              return;
+            }
+            // Build `done` from persisted OpenCode history so retries or dropped
+            // stream frames can never diverge from saved lesson history.
+            if (voiceId) {
+              const recent = await this.listHistory(lesson, 150);
+              const matchedIndex = recent.findIndex(
+                (m) => m.role === "user" && m.voice?.id === voiceId,
+              );
+              if (matchedIndex < 0 || recent[matchedIndex + 1]?.role !== "assistant") {
+                await send("error", "The tutor couldn't reply. Please try again.");
+                return;
+              }
+              await send("done", {
+                messages: recent.slice(matchedIndex, matchedIndex + 2),
+                title: lesson.title,
+                updated: lesson.updated,
+              });
+              return;
+            }
+            const recent = await this.listHistory(lesson, 4);
+            const pair = recent.slice(-2);
+            if (pair.length < 2 || pair.at(-1)?.role !== "assistant") {
+              await send("error", "The tutor couldn't reply. Please try again.");
+              return;
+            }
+            await send("done", {
+              messages: pair,
+              title: lesson.title,
+              updated: lesson.updated,
+            });
+          } catch {
+            controller.abort();
+            pumpController?.abort();
+            await session.abort(operationId).catch(() => {});
+            await send("error", "The tutor couldn't reply. Please try again.").catch(() => {});
+          } finally {
+            this.streams.delete(streamId);
+            release();
+            await writer.close().catch(() => {});
+          }
+        })(),
+      );
+
+      return new Response(readable, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
 
   private async write(request: Request, id: string, entry?: Entry, callId?: string) {
@@ -346,7 +511,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       url.pathname.startsWith("/speech/") ||
       url.pathname.startsWith("/fonts/") ||
       /^\/app(-[\w-]+)?\.(js|css)$/.test(url.pathname) ||
-      ["/icon.svg", "/lingua.svg", "/apple-touch-icon.png"].includes(url.pathname)
+      ["/boot.js", "/icon.svg", "/lingua.svg", "/apple-touch-icon.png"].includes(url.pathname)
     )
       return env.ASSETS.fetch(request);
   }
@@ -396,15 +561,19 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (!(await env.CALL_LIMIT.limit({ key })).success) return limited();
     const name = lessonName(call, id);
     const lesson = env.LESSONS.idFromName(name);
-    // Existing tabs still expect bare audio. Isolate them from captioned calls.
+    // Keep one Call DO per browser/language and pass voice/pace per connection
+    // so changing voice or speed avoids a cold Durable Object start.
     const pace = url.searchParams.get("pace");
-    const mode = pace === "slow" || pace === "normal" ? pace + "-" : "";
-    const agent = await getAgentByName(env.CALLS, `${call}-${lesson}-${mode}${example}-${speaker}`);
+    const mode = pace === "slow" || pace === "normal" ? pace : "";
+    const agent = await getAgentByName(env.CALLS, `${call}-${lesson}`);
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
     headers.set("X-Lingua-Session", session ?? "");
     headers.set("X-Lingua-IP", key);
     headers.set("X-Lingua-Lesson", name);
+    headers.set("X-Lingua-Speaker", speaker);
+    headers.set("X-Lingua-Example", example);
+    headers.set("X-Lingua-Pace", mode);
     return agent.fetch(url.origin + url.pathname, { headers });
   }
   if (
@@ -465,11 +634,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (!size || size > 2_000_000 || !request.headers.get("Content-Type")?.startsWith("audio/"))
       return new Response(null, { status: 400 });
     const bytes = new Uint8Array(await request.arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 8192)
-      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
     const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
-      audio: btoa(binary),
+      audio: audioBase64(bytes),
       language: spoken,
       task: "transcribe",
       vad_filter: true,
@@ -497,16 +663,47 @@ async function route(request: Request, env: Env): Promise<Response> {
       if (!body) return new Response("Couldn't make out that recording. Try again or record a clearer message.", { status: 400 });
     } else {
       body = (await request.text()).trim();
-      if (!body || body.length > 2000 || body.startsWith(notePrefix) || body.startsWith(callPrefix))
+      if (
+        !body ||
+        body.length > 2000 ||
+        body.startsWith(notePrefix) ||
+        body.startsWith(callPrefix) ||
+        body.startsWith(streamPrefix)
+      )
         return new Response("Use 1 to 2,000 characters.", { status: 400 });
     }
   }
   // Never route anonymous traffic to the original language-only objects.
   const lesson = env.LESSONS.getByName(lessonName(language, id));
+  const accept = request.headers.get("Accept");
   return lesson.fetch(url.origin + url.pathname + (session ? "?session=" + session : ""), {
     method: request.method,
+    headers: accept ? { Accept: accept } : undefined,
     body,
   });
+}
+
+function cacheControl(request: Request, response: Response) {
+  if (request.method !== "GET" || (!response.ok && response.status !== 304))
+    return "private, no-store";
+  const path = new URL(request.url).pathname;
+  // Content-hashed Vite entry/chunks/CSS, fonts, and versioned ONNX parts are immutable.
+  if (/^\/fonts\/|^\/speech\/model-|^\/app-[\w-]+\.(?:js|css)$/.test(path))
+    return "public, max-age=31536000, immutable";
+  if (
+    /^\/speech\/(?:espeak-ng\.|ort-wasm-|.*\.wav$|credits\.txt$|LICENSE\.txt$)|^\/(?:icon\.svg|lingua\.svg|apple-touch-icon\.png)$/.test(
+      path,
+    )
+  )
+    return "public, max-age=86400, stale-while-revalidate=604800";
+  // Unhashed assets revalidate via ETag so deploys never serve mismatched bundles.
+  if (
+    /^\/(?:boot\.js|app\.(?:js|css)|speech\/voice-worker\.js|settings\/voices\/(?:style\.css|client\.js))$/.test(
+      path,
+    )
+  )
+    return "public, no-cache";
+  return "private, no-store";
 }
 
 export default {
@@ -516,11 +713,7 @@ export default {
     );
     if (response.webSocket) return response;
     const result = new Response(response.body, response);
-    const largeAsset = /^\/(fonts\/|speech\/(espeak-ng\.|ort-wasm-|model-))/.test(new URL(request.url).pathname);
-    result.headers.set(
-      "Cache-Control",
-      largeAsset && response.ok ? "private, max-age=86400" : "private, no-store",
-    );
+    result.headers.set("Cache-Control", cacheControl(request, response));
     result.headers.set(
       "Content-Security-Policy",
       "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self' wss://lingua.haffi.dev; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",

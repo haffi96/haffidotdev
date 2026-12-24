@@ -2,13 +2,13 @@ import { createEffect, onSettled, Show } from "solid-js";
 import { call } from "./call";
 import { Call } from "./CallScreen";
 import { Composer } from "./Composer";
-import { Header } from "./Header";
+import { Header, syncTheme } from "./Header";
 import { fitSidebar, narrow, recover } from "./history";
 import { DeleteDialog, NewLesson, Sidebar } from "./Lessons";
 import { language, messages, openFirstLesson, recording } from "./lesson";
 import { Messages } from "./Messages";
-import { setPlaybackLanguage, stop } from "./playback";
-import { Scenes } from "./ui";
+import { setPlaybackLanguage, stop, syncPlaybackSettings } from "./playback";
+import { Scenes, stored } from "./ui";
 import { VoicePicker } from "./VoicePicker";
 import { enginesOpen, menu, openMenu, setEnginesOpen, view } from "./view";
 import { Welcome } from "./Welcome";
@@ -51,11 +51,24 @@ export function App() {
     narrow.addEventListener("change", () => openMenu(), { signal });
     window.addEventListener("online", recover, { signal });
     document.addEventListener("visibilitychange", () => document.hidden || recover(), { signal });
+    const ownerMark = stored("lingua-owner-changed");
     window.addEventListener("pagehide", stop, { signal });
-    // Browser Back can restore a snapshot from before a voice or access change.
-    window.addEventListener("pageshow", (event) => event.persisted && location.reload(), { signal });
+    // Sync preferences on bfcache restore without reloading unless owner access changed.
+    window.addEventListener(
+      "pageshow",
+      (event) => {
+        if (!event.persisted) return;
+        if (stored("lingua-owner-changed") !== ownerMark) {
+          location.reload();
+          return;
+        }
+        syncTheme();
+        syncPlaybackSettings();
+      },
+      { signal },
+    );
     setPlaybackLanguage(language());
-    void openFirstLesson();
+    openFirstLesson();
     return () => listening.abort();
   });
 
