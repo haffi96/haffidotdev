@@ -197,7 +197,7 @@ export function NewLesson() {
         {([label, group]) => (
           <>
             <h3 class="collection-title">{label}</h3>
-            <div class="cards">
+            <div class="cards" data-collection={label}>
               <For each={Object.keys(group) as Language[]}>
                 {(key) => (
                   <button class="card" data-subject={key} onClick={() => start(key)}>

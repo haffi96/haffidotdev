@@ -64,18 +64,49 @@ export const scenes = `
     <path d="M172 110q0 17-8 19m11-22-3 22m56-19q0 17 8 19m-11-22 3 22M229 17l2 6 5 2-5 1-2 6-1-6-5-1 5-2Z"/>
   </g>
   <g id="scene-chakobsa" fill="var(--paper)">
-    <circle cx="144" cy="40" r="13"/>
-    <path d="M132 35q21 7 23-2a13 13 0 0 1-23 12Z" fill="url(#hatch)"/>
-    <path d="M118 59h33m-24 4h8m124-22h22m5 0h6m-22-4h8M161 24h8m-4-4v8"/>
-    <path d="M17 126q55-8 99-39l21 3 19-13 21 6 11-4 44 24 31-21 25-2q39 34 96 46Z"/>
-    <path d="M54 126q52-26 62-39l-4 10 25-7-31 22 50-35-9 15 30-9-47 34m95-6 38-29-7 17 32-19-26 31" fill="url(#hatch)"/>
-    <path d="M218 100l7-22 6-2 4-18 12-5 10 1 2 15 7 2 5 26Z" fill="#be6939"/>
-    <path d="m231 76 4-18 8-3-3 27 7-21 1 27 11-19 3 19-42 12Z" fill="url(#hatch)"/>
-    <path d="M35 129q59-4 122-29t144 4l65 25Z"/>
-    <path d="M94 129q44-14 86-31t121 6q-71-8-117 25Z" fill="#d18a4b"/>
-    <path d="M85 129q79-5 155-35 32-13 72 12l69 23Z"/>
-    <path d="M182 129q54-11 86-40-7 10-5 14l22-11 52 37Z" fill="url(#hatch)"/>
-    <path d="M23 129h354m-312 7h73m7 0h156m7 0h24m-222 6h171m-97 6h38"/>
+    <g fill="none" stroke-width=".8">
+      <path d="M41 77h48m-29-5h38m-31-5h14m199-21h36m-26-5h38m-11 11h25"/>
+      <path d="M94 47h9m-4-4v8m77-32h6m-3-3v6m91 21h5m-2-3v6"/>
+    </g>
+    <path d="M19 126q41-9 76-33l20 5 29-11 26 3 15-8 14 2 13 10 31-7 36-15 15 5 14-3 25 26 50 26Z"/>
+    <path fill="url(#hatch)" d="M157 107l28-25-3 8 17-6-23 23m72-9 31-26-5 11 20-6-24 22m19-4 19-21-4 11 12 3Z"/>
+
+    <!-- A sandworm cresting the far ridge. -->
+    <g stroke-width="1">
+      <path fill="#d39a64" d="M64 118Q88 58 129 40l28 50q-21 2-32 26Z"/>
+      <path fill="#af6539" stroke="none" d="M71 116q28-33 58-44l23 17q-17 5-28 24Z"/>
+      <path fill="none" d="M121 44q-21 23 16 55M113 50q-20 20 17 55M105 56q-18 19 15 51M97 64q-14 16 16 45M90 72q-10 14 15 39M83 82q-5 14 13 29M76 93q-2 8 9 16"/>
+      <path stroke="#f4cb90" stroke-width=".8" d="M122 47q-7 10-4 17m-6-9q-4 6-2 15m-7-9q-4 7 0 17m-7-9q-2 5 1 11m-7-3q-1 5 3 11"/>
+      <g transform="translate(142 65) rotate(-32)">
+        <ellipse rx="23" ry="29" fill="#ce905b"/>
+        <ellipse rx="20.5" ry="26" fill="#283532" stroke="#73452b" stroke-width="2"/>
+        <g fill="#f7dfb8" stroke="none" transform="scale(1 1.28)">
+          ${Array.from({ length: 48 }, (_, i) => `<path transform="rotate(${i * 7.5})" d="M-1-20 1-20 .5-${[9, 12, 7, 11, 8][i % 5]}Z"/>`).join("")}
+        </g>
+      </g>
+    </g>
+    <path fill="none" d="M52 105q7-10 20-10m-14 8 19-4m59 0 20-6m-6 5 16-3m-81-2h3m-41 7h2"/>
+    <path d="M18 129q46-27 80-27t61-6q37-7 104 22l86 11Z"/>
+    <path fill="#d69a5a" d="M60 129q47-8 99-33 26-5 65 7-58-5-105 26Z"/>
+    <path d="M22 129q104-4 197-25 45-10 69 0 43 17 91 25Z"/>
+    <path fill="url(#hatch)" d="M141 129q56-5 110-29-14 11-25 15l64-10-43 16 57 8Z"/>
+
+    <!-- Hood, mask and breathing tube above a ribbed stillsuit. -->
+    <g transform="translate(257 99) scale(.74 .86)" stroke-width="1.05">
+      <path d="M-19 5l5-45 3-5-1 6-2 1" fill="none"/>
+      <path fill="#a15c38" d="M3-50q12 2 17 15t24 20l-17-1 7 6q-16-2-26-9l-11-14Z"/>
+      <path fill="none" d="M10-44q10 26 30 28m-26-16q6 12 16 17m-15-11 3 7"/>
+      <path fill="#243834" d="M-6-48l-5 5-1 9-5 3-1 4 4 1 7-6 1 5-2 12-4 12-4 2-1 2h9l6-13 3-6 4 7 2 11h9l-4-4-1-11-4-12 2-8 1 7-2 4 3 2 4-5-3-15-7-6Z"/>
+      <path stroke="#ebd6ad" stroke-width=".85" fill="none" d="M-9-40l-1 8-5 3m12-10q-2 7 8 5l2-4m-11 6 9 1m-9 2 9 1m-12 3 13 1m-13 9 4 2m8 0 5-2M-9-9l4 1m12-1 4-1m-2-29 3 10"/>
+      <path fill="#d29661" d="M-7-48q-2-11 3-14 8-3 10 5l4 10 7 9-14-5-9 2-6-3Z"/>
+      <path fill="#233834" d="M-8-53q1-5 7-5l2 4-2 5-5 1Z"/>
+      <path d="M-8-49q6 4 15-4m-15 6q8 2 12-2" fill="none"/>
+      <path stroke="#93d4ec" stroke-width="1.2" d="M-7-54l3-.6"/>
+      <path fill="none" d="M-7-52q-6 18 8 10" stroke="#243834" stroke-width="1.6"/>
+    </g>
+    <path d="M21 129q85 3 186-19l44-12 20 3q26 4 55 16l53 12Z"/>
+    <path fill="#ca8041" d="M148 129q43-4 103-31 9 1 20 3-30 2-70 28Z"/>
+    <path fill="none" d="M53 123q26-11 46-14m-16 10 16-6m118 14 34-17 8-2m-21 17 17-8m16-9 38 9M21 129h358m-315 7h73m7 0h156m7 0h24m-222 6h171m-97 6h38"/>
   </g>
   <g id="scene-klingon">
     <circle cx="146" cy="32" r="16" fill="var(--paper)"/>

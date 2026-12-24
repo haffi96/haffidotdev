@@ -46,7 +46,7 @@ const fictional = {
   dothraki: {
     name: "Dothraki",
     seal: "Kh",
-    hint: "Riders, greetings and travel",
+    hint: "Game of Thrones",
     tag: "art-x-dothraki",
     voice: "Dothraki · approximate",
     greeting: "M’athchomaroon!",
@@ -62,7 +62,7 @@ const fictional = {
   quenya: {
     name: "Elvish",
     seal: "Ë",
-    hint: "Quenya, the High Elven language",
+    hint: "Quenya · The Lord of the Rings",
     tag: "qya",
     voice: "Quenya · approximate",
     greeting: "Aiya!",
@@ -93,7 +93,7 @@ const fictional = {
   klingon: {
     name: "Klingon",
     seal: "Q",
-    hint: "Warrior etiquette and commands",
+    hint: "Star Trek",
     tag: "tlh",
     voice: "Klingon · approximate",
     greeting: "nuqneH",

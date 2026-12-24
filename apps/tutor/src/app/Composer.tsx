@@ -264,7 +264,7 @@ export function Composer() {
       const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
       if (!height) return;
       const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 2;
-      thread.style.setProperty("--composer-height", height + "px");
+      thread.parentElement!.style.setProperty("--composer-height", height + "px");
       if (atEnd) thread.scrollTop = thread.scrollHeight;
     });
     resized.observe(composer);
