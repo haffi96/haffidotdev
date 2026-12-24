@@ -1,7 +1,7 @@
 import { Errored, For } from "solid-js";
 import { languages, type Language } from "../languages";
 import { replyParts, speechRanges } from "../voices";
-import { locked, messages, type ShownMessage } from "./lesson";
+import { locked, messages, streamingText, type ShownMessage } from "./lesson";
 import { playClips, playing, speaker, stateOf, type Source } from "./playback";
 import { VoiceNote } from "./VoiceNote";
 
@@ -21,10 +21,9 @@ function guide(text: string) {
 
 // Messages never change once shown, so a reply is laid out once from plain values.
 // Word highlighting updates these spans directly while audio plays.
-function reply(message: string, language: Language) {
+function reply(message: string, language: Language, reading: Source) {
   const parts = replyParts(message, language);
   const spans = parts.map((): HTMLElement[] => []);
-  const reading: Source = { kind: "reading" };
   function clips(index = 0, offset = 0, single = false) {
     return speechRanges(single ? parts.slice(0, index + 1) : parts, index, offset, speaker()).map(
       ({ phrase, example, part, start }) => ({
@@ -102,33 +101,36 @@ function reply(message: string, language: Language) {
   );
 }
 
-function content({ role, text, voice, pending, session, language }: ShownMessage) {
+function Article(props: { message: ShownMessage }) {
+  const reading: Source = { kind: "reading" };
+  const isReading = () => Boolean(stateOf(reading));
+  const { role, text, voice, pending, session, language, streaming } = props.message;
   return (
-    <>
-      {voice && <VoiceNote note={voice} session={session} pending={pending} />}
-      {role === "assistant" ? reply(text, language) : text && <p dir="auto">{text}</p>}
-    </>
+    <article class={[role, { streaming: !!streaming, reading: isReading() }]}>
+      <span class="sr-only">{role === "user" ? "You" : "Lingua"}</span>
+      {/* A player or highlighting error must never hide a delivered message. */}
+      <Errored fallback={<p dir="auto">{[voice?.transcript, text].filter(Boolean).join("\n")}</p>}>
+        <>
+          {voice && <VoiceNote note={voice} session={session} pending={pending} />}
+          {role === "assistant" ? (
+            streaming ? (
+              <p dir="auto">{streamingText()}</p>
+            ) : (
+              reply(text, language, reading)
+            )
+          ) : (
+            text && <p dir="auto">{text}</p>
+          )}
+        </>
+      </Errored>
+    </article>
   );
 }
 
 export function Messages() {
   return (
     <div id="messages" role="log" aria-live="polite">
-      <For each={messages()}>
-        {(message) => (
-          <article class={message.role}>
-            <span class="sr-only">{message.role === "user" ? "You" : "Lingua"}</span>
-            {/* A player or highlighting error must never hide a delivered message. */}
-            <Errored
-              fallback={
-                <p dir="auto">{[message.voice?.transcript, message.text].filter(Boolean).join("\n")}</p>
-              }
-            >
-              {content(message)}
-            </Errored>
-          </article>
-        )}
-      </For>
+      <For each={messages()}>{(message) => <Article message={message} />}</For>
     </div>
   );
 }

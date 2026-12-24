@@ -16,6 +16,7 @@ let state: OrbState = "rest";
 let meter = () => 0;
 let frame = 0;
 let last = 0;
+let displayWidth = 0;
 // Lower the resolution if this device can't keep up.
 let quality = 1;
 let slowFrames = 0;
@@ -54,15 +55,23 @@ function fallback() {
 }
 
 function paint() {
-  if (!gl || !canvas.clientWidth) return;
-  const width = Math.round(Math.min(canvas.clientWidth * Math.min(devicePixelRatio, 2), 1100) * quality);
+  const cssWidth = displayWidth || canvas.clientWidth;
+  if (!gl || !cssWidth) return;
+  const active = state !== "rest" || now.open > 0.001 || now.rings > 0.001;
+  const maxDpr = active ? 1.75 : 2;
+  const maxDim = active ? 768 : 1024;
+  const width = Math.round(Math.min(cssWidth * Math.min(devicePixelRatio, maxDpr), maxDim) * quality);
   if (canvas.width !== width) {
     canvas.width = canvas.height = width;
     gl.viewport(0, 0, width, width);
   }
   gl.uniform2f(at.size, width, width);
   gl.uniform2f(at.turn, now.x, now.y);
-  for (const name of ["time", "spin", "level", "open", "rings"] as const) gl.uniform1f(at[name], now[name]);
+  gl.uniform1f(at.time, now.time);
+  gl.uniform1f(at.spin, now.spin);
+  gl.uniform1f(at.level, now.level);
+  gl.uniform1f(at.open, now.open);
+  gl.uniform1f(at.rings, now.rings);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -83,6 +92,10 @@ function advance(seconds: number) {
 }
 
 function tick(time: number) {
+  if (document.hidden) {
+    frame = 0;
+    return;
+  }
   const elapsed = time - last;
   last = time;
   // Ignore long gaps from a hidden tab.
@@ -100,11 +113,14 @@ function tick(time: number) {
 
 // The resting sun is a smooth ball, so one drawing is enough. Only a call animates.
 function wake() {
-  if (frame || !canvas.isConnected) return;
+  if (frame || !canvas.isConnected || document.hidden) return;
   last = performance.now();
   frame = requestAnimationFrame(tick);
 }
 
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && (state !== "rest" || now.open > 0.002)) wake();
+});
 canvas.addEventListener("webglcontextlost", (event) => {
   event.preventDefault();
   gl = null;
@@ -113,7 +129,8 @@ canvas.addEventListener("webglcontextrestored", () => {
   start();
   wake();
 });
-new ResizeObserver(() => {
+new ResizeObserver(([entry]) => {
+  if (entry) displayWidth = entry.contentRect.width;
   if (!frame) paint();
 }).observe(canvas);
 

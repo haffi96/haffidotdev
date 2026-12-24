@@ -6,7 +6,7 @@ import { defaultVoices, isExampleVoice } from "../src/example-voices.ts";
 import { isLanguage } from "../src/languages.ts";
 import { loadVoice, phonemes, renderPhrase } from "../src/neural.ts";
 import { speechInput } from "../src/synthesis.ts";
-import { englishAudio, exampleAudio, localAudio, pronunciation } from "../playground/local.mjs";
+import { englishAudio, espeakWasm, exampleAudio, localAudio, pronunciation, warmLocal } from "../playground/local.mjs";
 import { wav } from "./wav.mjs";
 
 const voices = new Map();
@@ -29,9 +29,10 @@ async function synthesize({ language, phrase, slow, voice: choice = defaultVoice
     voice = await loadVoice(language, model, vocab, ort, "cpu");
     voices.set(language, voice);
   }
+  const wasm = language === "latin" ? undefined : await espeakWasm();
   const { pcm, starts } = await renderPhrase(phrase, slow, async (text, speed) => {
     const input =
-      language === "latin" ? text : await phonemes(espeak, language, speechInput(language, text));
+      language === "latin" ? text : await phonemes(espeak, language, speechInput(language, text), wasm);
     return voice(input, speed);
   });
   return { audio: wav(pcm), starts };
@@ -39,8 +40,24 @@ async function synthesize({ language, phrase, slow, voice: choice = defaultVoice
 
 // Bound CPU and peak memory to one synthesis at a time for this single-learner app.
 let busy = false;
+let warmed = false;
 createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") return res.writeHead(204).end();
+  if (req.method === "POST" && req.url === "/warm") {
+    res.writeHead(204).end();
+    if (!warmed && !busy) {
+      warmed = true;
+      busy = true;
+      void warmLocal()
+        .catch(() => {
+          warmed = false;
+        })
+        .finally(() => {
+          busy = false;
+        });
+    }
+    return;
+  }
   if (req.method !== "POST" || !["/speak", "/audition", "/ipa"].includes(req.url)) return res.writeHead(404).end();
   if (busy) return res.writeHead(429).end();
   busy = true;

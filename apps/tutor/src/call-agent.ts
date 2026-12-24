@@ -35,28 +35,49 @@ export function englishVoice(env: Env, speaker: Speaker) {
 }
 
 const VoiceAgent = withVoice(Agent);
+interface ClientState {
+  key: string;
+  lesson: string;
+  session: string;
+  speaker: Speaker;
+  example: string;
+  pace: string;
+  input: CallInput;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const routeTag = /^\u0000([^\u0000]+)\u0000([\s\S]*)$/;
+
 export class Call extends VoiceAgent<Env> {
   static override options = { sendIdentityOnConnect: false };
-  private clients = new Map<
-    string,
-    {
-      key: string;
-      lesson: string;
-      session: string;
-      input: CallInput;
-      timer?: ReturnType<typeof setTimeout>;
-    }
-  >();
-  // Each voice has its own agent name. Concurrent tabs can use different
-  // speakers while reading and writing the same OpenCode lesson.
-  private get speaker() {
+  private clients = new Map<string, ClientState>();
+
+  private fallbackSpeaker(): Speaker {
     const speaker = this.name.split("-").at(-1);
     return isSpeaker(speaker) ? speaker : defaultSpeaker;
   }
 
-  private get exampleVoice() {
+  private fallbackExample(): string {
     const value = this.name.split("-").at(-2);
     return isExampleVoice(this.language, value) ? value : defaultVoices[this.language];
+  }
+
+  private fallbackPace(): string {
+    return this.name.split("-").at(-3) ?? "";
+  }
+
+  private clientOptions(connectionId?: string) {
+    const client = connectionId ? this.clients.get(connectionId) : undefined;
+    return {
+      speaker: client?.speaker ?? this.fallbackSpeaker(),
+      example: client?.example ?? this.fallbackExample(),
+      pace: client?.pace ?? this.fallbackPace(),
+    };
+  }
+
+  private unpackRoute(raw: string) {
+    const match = routeTag.exec(raw);
+    return match ? { id: match[1], text: match[2]! } : { id: undefined, text: raw };
   }
 
   override createTranscriber(connection: Connection) {
@@ -76,25 +97,25 @@ export class Call extends VoiceAgent<Env> {
     return callTranscript(this.env.AI, this.language, wav, text);
   }
 
-  private get pace() {
-    return this.name.split("-").at(-3);
-  }
-
-  private clip(caption: CallCaption, audio: ArrayBuffer) {
-    return this.pace === "normal" || this.pace === "slow" ? packClip(caption, audio) : audio;
+  private clip(pace: string, caption: CallCaption, audio: ArrayBuffer) {
+    return pace === "normal" || pace === "slow" ? packClip(caption, audio) : audio;
   }
 
   override tts = {
     // The welcome uses speak(), which goes through the non-streaming path.
-    synthesize: async (text: string, signal?: AbortSignal) => {
-      const audio = await englishVoice(this.env, this.speaker).synthesize(text, signal);
-      return audio && this.clip({ phrase: text, example: false }, audio);
+    synthesize: async (raw: string, signal?: AbortSignal) => {
+      const { id, text } = this.unpackRoute(raw);
+      const { speaker, pace } = this.clientOptions(id);
+      const audio = await englishVoice(this.env, speaker).synthesize(text, signal);
+      return audio && this.clip(pace, { phrase: text, example: false }, audio);
     },
-    synthesizeStream: (text: string, signal?: AbortSignal) => this.speakSentence(text, signal),
+    synthesizeStream: (raw: string, signal?: AbortSignal) => this.speakSentence(raw, signal),
   };
 
-  private async *speakSentence(text: string, signal?: AbortSignal) {
-    for (const caption of callPhrases(text, this.language, this.speaker)) {
+  private async *speakSentence(raw: string, signal?: AbortSignal) {
+    const { id, text } = this.unpackRoute(raw);
+    const { speaker, example: exampleVoice, pace } = this.clientOptions(id);
+    for (const caption of callPhrases(text, this.language, speaker)) {
       if (signal?.aborted) return;
       const { phrase, example } = caption;
       if (example) {
@@ -104,24 +125,28 @@ export class Call extends VoiceAgent<Env> {
             body: JSON.stringify({
               language: this.language,
               phrase,
-              slow: this.pace === "slow",
-              voice: this.exampleVoice,
+              slow: pace === "slow",
+              voice: exampleVoice,
             }),
             signal,
           })
           .catch(() => null);
         const audio = response?.ok ? await response.arrayBuffer() : null;
         if (audio?.byteLength) {
-          yield this.clip(caption, audio);
+          yield this.clip(pace, caption, audio);
           continue;
         }
       }
       // A failed example can be longer than one English clip.
-      for (const part of example ? narrationChunks(phrase, this.speaker) : [phrase]) {
+      for (const part of example ? narrationChunks(phrase, speaker) : [phrase]) {
         if (signal?.aborted) return;
-        const audio = await englishVoice(this.env, this.speaker).synthesize(part, signal);
+        const audio = await englishVoice(this.env, speaker).synthesize(part, signal);
         if (audio?.byteLength)
-          yield this.clip(example ? { ...caption, phrase: part, fallback: true } : caption, audio);
+          yield this.clip(
+            pace,
+            example ? { ...caption, phrase: part, fallback: true } : caption,
+            audio,
+          );
       }
     }
   }
@@ -132,7 +157,7 @@ export class Call extends VoiceAgent<Env> {
       connection.close(4001, "Voice limit");
       return null;
     }
-    return text;
+    return `\u0000${connection.id}\u0000${text}`;
   }
 
   private get language() {
@@ -148,11 +173,17 @@ export class Call extends VoiceAgent<Env> {
   }
 
   override onConnect(connection: Connection, context: ConnectionContext) {
+    const headerSpeaker = context.request.headers.get("X-Lingua-Speaker");
+    const headerExample = context.request.headers.get("X-Lingua-Example");
+    const headerPace = context.request.headers.get("X-Lingua-Pace");
     this.clients.set(connection.id, {
       input: new CallInput(),
       session: context.request.headers.get("X-Lingua-Session")!,
       lesson: context.request.headers.get("X-Lingua-Lesson")!,
       key: context.request.headers.get("X-Lingua-IP")!,
+      speaker: isSpeaker(headerSpeaker) ? headerSpeaker : this.fallbackSpeaker(),
+      example: isExampleVoice(this.language, headerExample) ? headerExample : this.fallbackExample(),
+      pace: headerPace ?? this.fallbackPace(),
     });
   }
 
@@ -167,9 +198,17 @@ export class Call extends VoiceAgent<Env> {
   }
 
   override onCallStart(connection: Connection) {
+    // Warm the speech container in the background while the prerecorded greeting plays.
+    this.ctx.waitUntil(
+      this.env.SPEECH.getByName("tutor")
+        .fetch("https://speech.internal/warm", { method: "POST" })
+        .then((res) => res.body?.cancel())
+        .catch(() => {}),
+    );
+    const { speaker } = this.clientOptions(connection.id);
     return this.speak(
       connection,
-      isKokoroSpeaker(this.speaker)
+      isKokoroSpeaker(speaker)
         ? englishSample
         : `Hi! Say a phrase or ask me anything about ${languages[this.language].name}.`,
     );

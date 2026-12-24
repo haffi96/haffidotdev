@@ -1,8 +1,9 @@
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { collectionOf, languages } from "../languages";
+import { loadCalls } from "./call";
 import {
-  callLingua, draft, finishRecording, language, locked, recording, setDraft, startRecording, subject,
-  submit,
+  callLingua, draft, finishRecording, language, locked, markInteracted, recording, setDraft,
+  startRecording, subject, submit,
 } from "./lesson";
 import { PlaybackSettings } from "./PlaybackSettings";
 import { play, reader, stateOf, stop, togglePause, type Source } from "./playback";
@@ -68,17 +69,37 @@ function Letters() {
 
 function Typing() {
   let typing!: HTMLDivElement;
+  let multiline = false;
   const preview: Source = { kind: "phrase" };
 
-  // Keep a short draft on one line, including after inserting a lesson prompt
-  // or restoring a draft. Longer messages scroll once the composer reaches its cap.
+  // Keep a short draft on one line without double-reflowing on every keystroke.
   function fit() {
     const { text } = view;
-    typing.classList.remove("multiline");
-    text.style.height = "auto";
-    // Give long drafts the full width instead of squeezing them between buttons.
-    if (text.value && text.scrollHeight > 64) typing.classList.add("multiline");
-    text.style.height = text.scrollHeight + "px";
+    if (!text.value) {
+      if (multiline) {
+        typing.classList.remove("multiline");
+        multiline = false;
+      }
+      text.style.height = "";
+      return;
+    }
+    text.style.height = "0px";
+    let height = text.scrollHeight;
+    if (!multiline && height > 64) {
+      typing.classList.add("multiline");
+      multiline = true;
+      height = text.scrollHeight;
+    } else if (multiline && height <= 44 && !text.value.includes("\n")) {
+      typing.classList.remove("multiline");
+      multiline = false;
+      height = text.scrollHeight;
+      if (height > 64) {
+        typing.classList.add("multiline");
+        multiline = true;
+        height = text.scrollHeight;
+      }
+    }
+    text.style.height = height + "px";
   }
   createEffect(draft, fit);
   onSettled(() => {
@@ -121,7 +142,10 @@ function Typing() {
           spellcheck={collectionOf(language()) === "Natural" ? "true" : "false"}
           readonly={locked()}
           value={draft()}
-          onInput={(event) => setDraft(event.currentTarget.value)}
+          onInput={(event) => {
+            markInteracted();
+            setDraft(event.currentTarget.value);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
               event.preventDefault();
@@ -163,6 +187,8 @@ function Typing() {
           aria-label="Call Lingua"
           title="Start a live voice lesson"
           disabled={locked()}
+          onPointerEnter={() => void loadCalls().catch(() => {})}
+          onFocus={() => void loadCalls().catch(() => {})}
           onClick={() => void callLingua()}
         >
           <i class="ball" aria-hidden="true" />
@@ -233,10 +259,12 @@ export function Composer() {
   // the end to clear playback controls, special characters and long drafts.
   onSettled(() => {
     const { composer, thread } = view;
-    const resized = new ResizeObserver(() => {
-      if (!composer.clientHeight) return;
+    const resized = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+      if (!height) return;
       const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 2;
-      thread.style.setProperty("--composer-height", composer.getBoundingClientRect().height + "px");
+      thread.style.setProperty("--composer-height", height + "px");
       if (atEnd) thread.scrollTop = thread.scrollHeight;
     });
     resized.observe(composer);

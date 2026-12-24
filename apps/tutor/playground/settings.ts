@@ -54,6 +54,7 @@ export function setupVoices(language: HTMLSelectElement, stopComparison: () => v
   };
 
   let active: AbortController | undefined;
+  const previewBlobs = new Map<string, Blob>();
   function stopSample() {
     active?.abort();
     active = undefined;
@@ -89,15 +90,19 @@ export function setupVoices(language: HTMLSelectElement, stopComparison: () => v
     try {
       if (file) audio.src = "/speech/" + file;
       else {
-        const response = await fetch("/narrate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ speaker, text: englishSample }),
-          signal,
-        });
-        if (response.status === 403) return location.reload();
-        if (!response.ok) throw Error();
-        const clip = await response.blob();
+        let clip = previewBlobs.get(speaker);
+        if (!clip) {
+          const response = await fetch("/narrate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ speaker, text: englishSample }),
+            signal,
+          });
+          if (response.status === 403) return location.reload();
+          if (!response.ok) throw Error();
+          clip = await response.blob();
+          previewBlobs.set(speaker, clip);
+        }
         if (signal.aborted) return;
         audio.src = URL.createObjectURL(clip);
       }

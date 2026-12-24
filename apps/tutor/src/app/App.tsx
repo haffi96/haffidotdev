@@ -2,12 +2,12 @@ import { createEffect, onSettled, Show } from "solid-js";
 import { call } from "./call";
 import { Call } from "./CallScreen";
 import { Composer } from "./Composer";
-import { Header } from "./Header";
+import { Header, syncTheme } from "./Header";
 import { fitSidebar, narrow, recover } from "./history";
 import { DeleteDialog, NewLesson, Sidebar } from "./Lessons";
 import { language, messages, openFirstLesson, recording } from "./lesson";
 import { Messages } from "./Messages";
-import { setPlaybackLanguage, stop } from "./playback";
+import { setPlaybackLanguage, stop, syncPlaybackSettings } from "./playback";
 import { Scenes } from "./ui";
 import { VoicePicker } from "./VoicePicker";
 import { enginesOpen, menu, openMenu, setEnginesOpen, view } from "./view";
@@ -52,10 +52,18 @@ export function App() {
     window.addEventListener("online", recover, { signal });
     document.addEventListener("visibilitychange", () => document.hidden || recover(), { signal });
     window.addEventListener("pagehide", stop, { signal });
-    // Browser Back can restore a snapshot from before a voice or access change.
-    window.addEventListener("pageshow", (event) => event.persisted && location.reload(), { signal });
+    // Sync browser-stored preferences on bfcache restore without forcing a reload.
+    window.addEventListener(
+      "pageshow",
+      (event) => {
+        if (!event.persisted) return;
+        syncTheme();
+        syncPlaybackSettings();
+      },
+      { signal },
+    );
     setPlaybackLanguage(language());
-    void openFirstLesson();
+    openFirstLesson();
     return () => listening.abort();
   });
 

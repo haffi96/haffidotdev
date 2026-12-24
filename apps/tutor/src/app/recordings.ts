@@ -1,8 +1,17 @@
 // The lesson stores the transcript and an opaque ID. Audio stays in the
 // browser's Cache Storage after processing and is never fetched by URL.
 const memory = new Map<string, Blob>();
+const peaks = new Map<string, string[]>();
 const key = (session: string, id: string) => "/voice-notes/" + session + "/" + id;
 const cache = () => caches.open("lingua-voice-notes");
+
+export function cachedPeaks(session: string, id: string) {
+  return peaks.get(key(session, id));
+}
+
+export function savePeaks(session: string, id: string, bars: string[]) {
+  peaks.set(key(session, id), bars);
+}
 
 export async function saveRecording(session: string, id: string, audio: Blob) {
   const path = key(session, id);
@@ -18,6 +27,7 @@ export async function saveRecording(session: string, id: string, audio: Blob) {
 export async function forgetRecordings(session: string) {
   const prefix = key(session, "");
   for (const path of memory.keys()) if (path.startsWith(prefix)) memory.delete(path);
+  for (const path of peaks.keys()) if (path.startsWith(prefix)) peaks.delete(path);
   try {
     const store = await cache();
     for (const request of await store.keys()) {

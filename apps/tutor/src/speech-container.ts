@@ -7,17 +7,27 @@ import { SpeechPool } from "./speech-pool";
 // object owns an independent process and receives only a validated speech request.
 export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speech> }> {
   private pool = new SpeechPool();
+  private ready = false;
+  private lastTouch = 0;
 
-  private async start() {
+  private async start(forceCheck = false) {
     const container = this.ctx.container!;
-    if (!container.running) {
+    const cold = !container.running;
+    if (cold) {
+      this.ready = false;
       container.start({
         image: container.images.voice!,
         instance: { vcpu: 1, memoryMib: 3072, diskMb: 2000 },
         enableInternet: false,
       });
     }
-    await container.setInactivityTimeout(120_000);
+    const now = Date.now();
+    if (cold || forceCheck || now - this.lastTouch > 30_000) {
+      this.lastTouch = now;
+      if (this.ready && !forceCheck) this.ctx.waitUntil(container.setInactivityTimeout(120_000));
+      else await container.setInactivityTimeout(120_000);
+    }
+    if (this.ready && !forceCheck) return;
     const port = container.getTcpPort(8080);
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
@@ -26,19 +36,36 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
           signal: AbortSignal.timeout(1000),
         });
         await health.body?.cancel();
-        if (health.ok) return;
+        if (health.ok) {
+          this.ready = true;
+          return;
+        }
       } catch {
         // A cold start can report running before the HTTP server is listening.
       }
-      await scheduler.wait(250);
+      await scheduler.wait(150);
     }
     throw new Error("Voice container unavailable");
   }
 
   override async fetch(request: Request): Promise<Response> {
-    const body = await request.text();
     // Only reachable through the private binding, never the public Worker router.
     const path = new URL(request.url).pathname;
+    if (path === "/warm") {
+      this.ctx.waitUntil(
+        this.start()
+          .then(() =>
+            this.ctx.container!.getTcpPort(8080).fetch("http://container/warm", {
+              method: "POST",
+              signal: AbortSignal.timeout(5000),
+            }),
+          )
+          .then((res) => res.body?.cancel())
+          .catch(() => {}),
+      );
+      return new Response(null, { status: 204 });
+    }
+    const body = await request.text();
     if (path === "/audition" || path === "/ipa") return this.render(body, path);
     if (path === "/render") return this.render(body);
     const job = this.pool.run(request.signal, (slot) => {
@@ -54,12 +81,21 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
   }
 
   private async render(body: string, path = "/speak") {
-    await this.start();
-    const reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container" + path, {
-      method: "POST",
-      body,
-      signal: AbortSignal.timeout(35_000),
-    });
+    let reply: Response;
+    for (let attempt = 0; ; attempt++) {
+      await this.start(attempt > 0);
+      try {
+        reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container" + path, {
+          method: "POST",
+          body,
+          signal: AbortSignal.timeout(35_000),
+        });
+        break;
+      } catch (error) {
+        this.ready = false;
+        if (attempt > 0) throw error;
+      }
+    }
     if (!reply.ok) return new Response(null, { status: reply.status });
     if (path === "/ipa") return new Response(reply.body);
     const headers = new Headers({ "Content-Type": "audio/wav" });

@@ -1,6 +1,6 @@
 import type * as Ort from "onnxruntime-web/wasm";
 import type { LinguaLanguage } from "./languages";
-import type { Engine } from "./synthesis";
+import { wasmOptions, type Engine, type WasmSource } from "./synthesis.ts";
 
 type Vocabulary = Record<string, number | number[]>;
 
@@ -40,10 +40,10 @@ export async function phonemes(
   engine: Engine,
   language: LinguaLanguage,
   words: string,
-  wasmBinary?: ArrayBuffer,
+  wasm?: WasmSource,
 ) {
   const instance = await engine({
-    wasmBinary,
+    ...wasmOptions(wasm),
     arguments: [
       "-q",
       "--ipa",

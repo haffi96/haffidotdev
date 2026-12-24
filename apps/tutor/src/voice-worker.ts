@@ -14,6 +14,16 @@ async function file(name: string) {
 }
 
 async function prepare(language: LinguaLanguage) {
+  const espeakUrl = "/speech/espeak-ng.js";
+  const espeakPromise =
+    language === "latin"
+      ? undefined
+      : Promise.all([
+          import(espeakUrl).then((mod) => mod.default as Engine),
+          file("espeak-ng.wasm")
+            .then((res) => res.arrayBuffer())
+            .then((buf) => WebAssembly.compile(buf)),
+        ]);
   const { parts, vocabulary } = await (await file(language + ".json")).json();
   const buffers = await Promise.all(parts.map(async (part: string) => (await file(part)).arrayBuffer()));
   const model = new Uint8Array(buffers.reduce((n, chunk) => n + chunk.byteLength, 0));
@@ -23,12 +33,10 @@ async function prepare(language: LinguaLanguage) {
     offset += chunk.byteLength;
   }
   const voice = await loadVoice(language, model, vocabulary, ort, "wasm");
-  if (language === "latin") return voice;
+  if (!espeakPromise) return voice;
 
   // eSpeak supplies pronunciation only. Piper generates the waveform.
-  const url = "/speech/espeak-ng.js";
-  const engine: Engine = (await import(url)).default;
-  const wasm = await (await file("espeak-ng.wasm")).arrayBuffer();
+  const [engine, wasm] = await espeakPromise;
   return async (text: string, slow: boolean) => {
     const input = await phonemes(engine, language, speechInput(language, text), wasm);
     return voice(input, slow);

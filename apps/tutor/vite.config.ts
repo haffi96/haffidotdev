@@ -22,16 +22,8 @@ const workerSession: Plugin = {
   },
 };
 
-// Wait for the app before the first paint, so a saved dark theme never flashes light.
-const blockingScript: Plugin = {
-  name: "lingua-blocking-script",
-  enforce: "post",
-  apply: "build",
-  transformIndexHtml: (html) => html.replace('<script type="module"', '<script type="module" blocking="render"'),
-};
-
 export default defineConfig({
-  plugins: [solid(), tailwindcss(), workerSession, blockingScript],
+  plugins: [solid(), tailwindcss(), workerSession],
   build: {
     // The speech and voice scripts add their own files to dist.
     emptyOutDir: false,
@@ -43,7 +35,7 @@ export default defineConfig({
       external: /^\/speech\//,
       output: {
         entryFileNames: "app.js",
-        chunkFileNames: "app-[name].js",
+        chunkFileNames: "app-[name]-[hash].js",
         assetFileNames: ({ names }) =>
           names[0]?.endsWith(".woff2") ? "fonts/[name]-[hash][extname]" : "app[extname]",
       },

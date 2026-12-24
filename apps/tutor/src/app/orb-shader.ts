@@ -58,12 +58,11 @@ vec4 nearestHole(vec3 p) {
   return vec4(hole, sqrt(best));
 }
 
-float ringLight(vec3 origin, vec3 d, float limit, float width) {
+float ringLight(vec3 origin, vec3 d, float limit, float width, vec3 n0, vec3 n1, vec3 n2) {
   float total = 0.;
   for (int i = 0; i < 3; i++) {
     float f = float(i);
-    vec3 n = normalize(vec3(sin(spin * (.5 + f * .13) + f * 2.1) * (.42 + f * .12),
-                            cos(spin * (.41 - f * .07) + f * 1.7) * .5, 1.));
+    vec3 n = i == 0 ? n0 : (i == 1 ? n1 : n2);
     float t = -dot(origin, n) / dot(d, n);
     if (t < .001 || t > limit) continue;
     vec3 h = origin + d * t;
@@ -78,8 +77,7 @@ float ringLight(vec3 origin, vec3 d, float limit, float width) {
 mat3 rotateX(float a) { float c = cos(a), s = sin(a); return mat3(1, 0, 0, 0, c, s, 0, -s, c); }
 mat3 rotateY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0, -s, 0, 1, 0, s, 0, c); }
 
-vec3 metal(vec3 n, vec3 rd) {
-  mat3 m = rotateX(turn.y) * rotateY(turn.x);
+vec3 metal(vec3 n, vec3 rd, mat3 m, vec3 n0, vec3 n1, vec3 n2) {
   vec3 q = m * n, normal = q, inside = vec3(0);
   float hollow = 0.;
   if (open > .001) {
@@ -106,7 +104,7 @@ vec3 metal(vec3 n, vec3 rd) {
   if (dot(r, n) < 0.) r = normalize(r - 1.6 * dot(r, n) * n);
   vec3 fresnel = METAL + (1. - METAL) * pow(1. - clamp(dot(-rd, nn), 0., 1.), 5.) * .85;
   vec3 c = fresnel * room(r) + METAL * .10 * (.5 + .5 * n.y);
-  if (rings > .001) c += fresnel * rings * ringLight(n * 1.001, r, 20., .03) * 2.4;
+  if (rings > .001) c += fresnel * rings * ringLight(n * 1.001, r, 20., .03, n0, n1, n2) * 2.4;
   c = mix(c, inside, hollow);
   // Tone map the brightest channel so highlights stay orange until they clip to warm white
   float peak = max(c.r, max(c.g, c.b));
@@ -115,25 +113,38 @@ vec3 metal(vec3 n, vec3 rd) {
   return pow(clamp(c, 0., 1.), vec3(1. / 2.2));
 }
 
-vec4 shade(vec2 uv) {
+vec4 shade(vec2 uv, mat3 m, vec3 n0, vec3 n1, vec3 n2, bool analyticalAA) {
   vec3 ro = vec3(0, 0, 5), rd = normalize(vec3(uv * .2041 / RADIUS, -1.));
   float b = dot(ro, rd), h = b * b - 24., hit = 1e3;
   vec4 c = vec4(0);
   if (h > 0.) {
     hit = -b - sqrt(h);
-    c = vec4(metal(normalize(ro + rd * hit), rd), 1.);
+    float edge = analyticalAA ? smoothstep(0., 8. / size.y, h) : 1.;
+    c = vec4(metal(normalize(ro + rd * hit), rd, m, n0, n1, n2), edge);
   }
   if (rings > .001) {
-    float ring = rings * ringLight(ro, rd, hit, .0085) * .75;
+    float ring = rings * ringLight(ro, rd, hit, .0085, n0, n1, n2) * .75;
     c = vec4(mix(c.rgb, vec3(.80, .36, .20), ring), max(c.a, ring));
   }
   return c;
 }
 
 void main() {
+  mat3 m = rotateX(turn.y) * rotateY(turn.x);
+  vec3 n0 = normalize(vec3(sin(spin * .5) * .42, cos(spin * .41) * .5, 1.));
+  vec3 n1 = normalize(vec3(sin(spin * .63 + 2.1) * .54, cos(spin * .34 + 1.7) * .5, 1.));
+  vec3 n2 = normalize(vec3(sin(spin * .76 + 4.2) * .66, cos(spin * .27 + 3.4) * .5, 1.));
+  // Static resting sun paints once with 2x2 SSAA; active calls use single-pass shading
+  // with analytical silhouette AA to keep 60-120fps without dropping canvas sharpness.
+  if (open > .001 || rings > .001) {
+    vec2 uv = (gl_FragCoord.xy * 2. - size) / size.y;
+    vec4 col = shade(uv, m, n0, n1, n2, true);
+    gl_FragColor = vec4(col.rgb * col.a, col.a);
+    return;
+  }
   vec4 total = vec4(0);
   for (int i = 0; i < 2; i++)
     for (int j = 0; j < 2; j++)
-      total += shade(((gl_FragCoord.xy + vec2(float(i), float(j)) * .5 - .25) * 2. - size) / size.y);
+      total += shade(((gl_FragCoord.xy + vec2(float(i), float(j)) * .5 - .25) * 2. - size) / size.y, m, n0, n1, n2, false);
   gl_FragColor = total * .25;
 }`;

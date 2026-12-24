@@ -51,10 +51,49 @@ let current:
       controls: boolean;
     }
   | undefined;
-let engine: Promise<{ speak: Engine; wasm: ArrayBuffer }> | undefined;
+let engine: Promise<{ speak: Engine; wasm: WebAssembly.Module | ArrayBuffer }> | undefined;
 let worker: Worker | undefined;
 let loaded: Language | undefined;
 let cancel: (() => void) | undefined;
+let activeLanguage: Language | undefined;
+
+// Bounded LRU cache of decoded clips so repeated taps, replays, and seeks are instant.
+const clipCache = new Map<string, Recording>();
+const maxCachedClips = 40;
+function getCachedClip(key: string) {
+  const hit = clipCache.get(key);
+  if (!hit) return;
+  clipCache.delete(key);
+  clipCache.set(key, hit);
+  return hit;
+}
+function setCachedClip(key: string, value: Recording) {
+  if (clipCache.has(key)) clipCache.delete(key);
+  clipCache.set(key, value);
+  if (clipCache.size > maxCachedClips) {
+    const oldest = clipCache.keys().next().value;
+    if (oldest !== undefined) clipCache.delete(oldest);
+  }
+}
+
+// Cache thread/composer vertical bounds so word highlighting doesn't read layout on every word.
+let threadTop = 0;
+let composerTop = 0;
+let boundsReady = false;
+function updateBounds() {
+  if (!view.thread || !view.composer) return;
+  threadTop = view.thread.getBoundingClientRect().top;
+  composerTop = view.composer.getBoundingClientRect().top;
+}
+function ensureBounds() {
+  updateBounds();
+  if (boundsReady || !view.thread || !view.composer) return;
+  boundsReady = true;
+  const observer = new ResizeObserver(updateBounds);
+  observer.observe(view.thread);
+  observer.observe(view.composer);
+  window.addEventListener("resize", updateBounds, { passive: true });
+}
 
 function unload() {
   worker?.terminate();
@@ -73,6 +112,7 @@ export function selectedExample(language: Language) {
 }
 
 export function setPlaybackLanguage(language: Language) {
+  activeLanguage = language;
   stop();
   unload();
   const voice = stored("lingua-example-" + language);
@@ -81,6 +121,12 @@ export function setPlaybackLanguage(language: Language) {
     stored("lingua-engine-" + language) ??
     (hasLinguaVoice(language) ? stored("lingua-engine") : null);
   setMode(engine === "basic" || (engine === "device" && hasLinguaVoice(language)) ? engine : "cloud");
+}
+
+export function syncPlaybackSettings() {
+  const saved = stored("lingua-speaker");
+  setSpeaker(isSpeaker(saved) && Object.hasOwn(availableSpeakers, saved) ? saved : defaultSpeaker);
+  if (activeLanguage) setPlaybackLanguage(activeLanguage);
 }
 
 export function chooseEngine(language: Language, choice: EngineMode) {
@@ -120,33 +166,37 @@ async function decode(ctx: AudioContext, response: Response): Promise<Recording>
   return { clip };
 }
 
-async function neuralVoice(ctx: AudioContext, language: Language, phrase: string, slow: boolean) {
+async function neuralVoice(
+  ctx: AudioContext,
+  language: Language,
+  phrase: string,
+  slow: boolean,
+  signal: AbortSignal,
+) {
   const voice = mode() === "device" ? "lingua" : selectedExample(language);
+  const cacheKey = `p|${mode()}|${voice}|${language}|${slow ? 1 : 0}|${phrase}`;
+  const cached = getCachedClip(cacheKey);
+  if (cached) return cached;
   const greeting = greetingFile(language, voice, slow);
   if (greeting && phrase === languages[language].greeting) {
-    const response = await fetch("/speech/" + greeting);
+    const response = await fetch("/speech/" + greeting, { signal });
     if (!response.ok) throw new Error("Missing neural greeting");
-    return decode(ctx, response);
+    const recording = await decode(ctx, response);
+    setCachedClip(cacheKey, recording);
+    return recording;
   }
   if (mode() === "cloud") {
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    cancel = abort;
-    const timer = window.setTimeout(abort, 55000);
     if (!current?.controls && !current?.source) setStatus("Preparing cloud voice… Tap again to cancel.");
-    try {
-      const response = await fetch("/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ language, phrase, slow, voice }),
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error("Cloud voice unavailable");
-      return await decode(ctx, response);
-    } finally {
-      clearTimeout(timer);
-      if (cancel === abort) cancel = undefined;
-    }
+    const response = await fetch("/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language, phrase, slow, voice }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
+    });
+    if (!response.ok) throw new Error("Cloud voice unavailable");
+    const recording = await decode(ctx, response);
+    setCachedClip(cacheKey, recording);
+    return recording;
   }
   if (!hasLinguaVoice(language)) throw new Error("Device voice unavailable");
   if (loaded !== language) {
@@ -180,14 +230,18 @@ async function neuralVoice(ctx: AudioContext, language: Language, phrase: string
   // The Latin author's demo uses 22.05 kHz, the same rate as both Piper voices.
   const clip = ctx.createBuffer(1, pcm.length, 22050);
   clip.copyToChannel(pcm, 0);
-  return { clip, starts };
+  const recording = { clip, starts };
+  setCachedClip(cacheKey, recording);
+  return recording;
 }
 
 async function loadEngine() {
   const url = "/speech/espeak-ng.js";
   const [module, response] = await Promise.all([import(/* @vite-ignore */ url), fetch("/speech/espeak-ng.wasm")]);
   if (!response.ok) throw new Error("Speech engine unavailable");
-  return { speak: module.default as Engine, wasm: await response.arrayBuffer() };
+  const bytes = await response.arrayBuffer();
+  const wasm = await WebAssembly.compile(bytes).catch(() => bytes);
+  return { speak: module.default as Engine, wasm };
 }
 
 async function audio(language: Language, phrase: string, slow: boolean) {
@@ -259,6 +313,9 @@ async function narration(
   signal: AbortSignal,
   timing: boolean,
 ) {
+  const cacheKey = `n|${speaker}|${timing ? 1 : 0}|${text}`;
+  const cached = getCachedClip(cacheKey);
+  if (cached) return cached;
   const response = await fetch("/narrate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -267,7 +324,9 @@ async function narration(
   });
   if (response.status === 429) throw new Error("limit");
   if (!response.ok) throw new Error("Narration unavailable");
-  return decode(ctx, response);
+  const recording = await decode(ctx, response);
+  setCachedClip(cacheKey, recording);
+  return recording;
 }
 
 async function pronunciation(
@@ -279,17 +338,21 @@ async function pronunciation(
   const neural = mode() !== "basic";
   if (neural) {
     try {
-      return { ...(await neuralVoice(ctx, language, phrase, slow())), fallback: false };
+      return { ...(await neuralVoice(ctx, language, phrase, slow(), signal)), fallback: false };
     } catch {
       signal.throwIfAborted();
       if (!current?.controls) setStatus("Neural voice unavailable. Loading basic voice…");
     }
   }
-  return {
+  const basicKey = `b|${language}|${slow() ? 1 : 0}|${phrase}`;
+  const cached = getCachedClip(basicKey);
+  if (cached) return { ...cached, fallback: neural };
+  const recording = {
     clip: await ctx.decodeAudioData(await audio(language, phrase, slow())),
     starts: undefined,
-    fallback: neural,
   };
+  setCachedClip(basicKey, recording);
+  return { ...recording, fallback: neural };
 }
 
 // Replays use the exact same recording. Previewing never changes the lesson voice.
@@ -329,6 +392,7 @@ function followWords(
   signal: AbortSignal,
   timing?: number[],
 ) {
+  ensureBounds();
   const began = source.context.currentTime;
   const clip = source.buffer!;
   const starts =
@@ -357,9 +421,7 @@ function followWords(
       word.classList.add("speaking");
       if (current?.follow) {
         const bounds = word.getBoundingClientRect();
-        const top = view.thread.getBoundingClientRect().top;
-        const bottom = view.composer.getBoundingClientRect().top;
-        if (bounds.top < top || bounds.bottom > bottom - 12)
+        if (bounds.top < threadTop || bounds.bottom > composerTop - 12)
           word.scrollIntoView({ block: "center", behavior: "instant" });
       }
     }
@@ -436,9 +498,30 @@ export async function playClips(
     // Unlock playback on the original tap, before downloading speech data on mobile.
     const ctx = (context ??= new AudioContext());
     await ctx.resume();
-    // Prepare one clip ahead. Only one device synthesis runs at a time.
+    // Pipeline up to 2 clips ahead in Cloud mode; Device mode synthesizes 1 at a time.
+    const prefetchAhead = mode() === "cloud" && !from.id ? 2 : 1;
+    const loadPart = ({ phrase, example, words }: Part) =>
+      from.id
+        ? preview(ctx, from.id, language, phrase, signal).then((r) => ({ ...r, fallback: false }))
+        : example && language
+          ? pronunciation(ctx, language, phrase, signal)
+          : narration(ctx, phrase, voice, signal, (words?.length ?? 0) > 1).then((r) => ({
+              ...r,
+              fallback: false,
+            }));
+    type Prepared = Promise<{ clip: AudioBuffer; starts?: number[]; fallback: boolean }>;
+    const prepared: Prepared[] = [];
+    const schedule = (index: number) => {
+      if (index < parts.length && !prepared[index] && !signal.aborted) {
+        const task = loadPart(parts[index]!);
+        task.catch(() => {});
+        prepared[index] = task;
+      }
+    };
+    schedule(0);
     let ended = Promise.resolve();
-    for (const { phrase, example, words } of parts) {
+    for (let i = 0; i < parts.length; i++) {
+      const { example, words } = parts[i]!;
       if (signal.aborted) return;
       // Preloading is silent. Show a wait only if the last clip finishes
       // before the next one is ready, including when switching back to English.
@@ -448,14 +531,9 @@ export async function playClips(
           if (pending && !signal.aborted) waiting(example);
         });
       }
-      const { clip, fallback, starts } = from.id
-        ? { ...(await preview(ctx, from.id, language, phrase, signal)), fallback: false }
-        : example && language
-          ? await pronunciation(ctx, language, phrase, signal)
-          : {
-              ...(await narration(ctx, phrase, voice, signal, (words?.length ?? 0) > 1)),
-              fallback: false,
-            };
+      schedule(i);
+      for (let ahead = 1; ahead <= prefetchAhead; ahead++) schedule(i + ahead);
+      const { clip, fallback, starts } = await prepared[i]!;
       pending = false;
       await ended;
       if (signal.aborted) return;

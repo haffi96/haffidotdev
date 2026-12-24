@@ -21,6 +21,15 @@ function setLessons(next: LessonSummary[]) {
   publish(next);
 }
 
+export function upsertLesson(item: LessonSummary) {
+  setLessons(
+    [item, ...current.filter((existing) => existing.id !== item.id)].sort(
+      (a, b) => b.updated - a.updated,
+    ),
+  );
+  setLoading(false);
+}
+
 export async function refresh() {
   // A retry or deletion must win over an older request finishing late.
   const request = ++revision;

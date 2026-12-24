@@ -1,5 +1,5 @@
 import type { Transcriber } from "agents/voice";
-import type { Language } from "./languages.ts";
+import { collectionOf, type Language } from "./languages.ts";
 import { audioBase64, retryLanguage, speechLanguage, transcribeAudio } from "./listen.ts";
 import { sampleRate, wavHeader } from "./voice-note.ts";
 
@@ -78,6 +78,8 @@ export class CallInput {
 // Use chat's multilingual recognizer on the completed utterance. The
 // streaming transcript remains available if the second pass is too slow.
 export async function callTranscript(ai: Ai, language: Language, wav: Uint8Array, fallback: string) {
+  // Fictional lessons use English microphone input; Flux already transcribed it.
+  if (collectionOf(language) === "Fictional" && fallback.trim()) return fallback;
   const audio = audioBase64(wav);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<undefined>((resolve) => {

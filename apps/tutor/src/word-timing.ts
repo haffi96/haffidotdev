@@ -3,16 +3,24 @@
 export function wordStarts(samples: Float32Array, sampleRate: number, words: string[]) {
   if (words.length < 2) return words.map(() => 0);
   const step = Math.max(1, Math.round(sampleRate / 100));
-  const energy: number[] = [];
+  const frameCount = Math.ceil(samples.length / step);
+  const energy = new Float64Array(frameCount);
   let peak = 0;
-  for (let i = 0; i < samples.length; i += step) {
+  for (let frame = 0, i = 0; i < samples.length; frame++, i += step) {
     let sum = 0;
     const end = Math.min(i + step, samples.length);
-    for (let j = i; j < end; j++) sum += samples[j]! ** 2;
-    peak = Math.max(peak, sum);
-    energy.push(sum);
+    for (let j = i; j < end; j++) {
+      const s = samples[j]!;
+      sum += s * s;
+    }
+    if (sum > peak) peak = sum;
+    energy[frame] = sum;
   }
-  const voiced = energy.flatMap((level, i) => (level >= peak * 0.0005 ? [i] : []));
+  const threshold = peak * 0.0005;
+  const voiced: number[] = [];
+  for (let i = 0; i < frameCount; i++) {
+    if (energy[i]! >= threshold) voiced.push(i);
+  }
   if (!voiced.length) return words.map(() => 0);
 
   // Short function words still take time. Longer words take progressively

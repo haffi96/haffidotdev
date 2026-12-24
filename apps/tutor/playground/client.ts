@@ -352,10 +352,28 @@ async function start() {
     };
   }
 }
-if (base)
+let started = false;
+function loadModels() {
+  if (started) return;
+  started = true;
+  start().catch(() => {
+    started = false;
+    status.textContent = "Could not load voice settings. Refresh the page.";
+  });
+}
+
+if (base) {
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) location.reload();
   });
-start().catch(() => {
-  status.textContent = "Could not load voice settings. Refresh the page.";
-});
+  const compare = get<HTMLDetailsElement>("compare");
+  if (document.documentElement.dataset.access === "owner" || compare.open) {
+    loadModels();
+  } else {
+    compare.addEventListener("toggle", () => {
+      if (compare.open) loadModels();
+    });
+  }
+} else {
+  loadModels();
+}

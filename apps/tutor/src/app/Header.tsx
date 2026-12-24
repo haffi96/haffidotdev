@@ -14,6 +14,17 @@ const [dark, setDark] = createSignal(chosen ? saved === "dark" : systemDark.matc
 document.documentElement.dataset.theme = (chosen ? saved === "dark" : systemDark.matches) ? "dark" : "light";
 if (!chosen) systemDark.onchange = () => setDark(systemDark.matches);
 
+export function syncTheme() {
+  const preference = stored("lingua-theme");
+  if (preference === "dark" || preference === "light") {
+    systemDark.onchange = null;
+    setDark(preference === "dark");
+  } else {
+    setDark(systemDark.matches);
+    systemDark.onchange = () => setDark(systemDark.matches);
+  }
+}
+
 function Theme() {
   const title = () => (dark() ? "Switch to light mode" : "Switch to dark mode");
   createEffect(dark, (dark) => {

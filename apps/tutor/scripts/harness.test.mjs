@@ -191,6 +191,35 @@ test(
     const resumed = await request(path, "POST", "again");
     assert.deepEqual(resumed.slice(0, -2), history);
     assert.equal(resumed.at(-1).text, "1 chat again");
+    // Streaming chat returns deltas and a final done event while persisting clean history.
+    const streamed = await mf.dispatchFetch(origin + path, {
+      method: "POST",
+      headers: { ...headers, Accept: "text/event-stream" },
+      body: "streamed hello",
+    });
+    assert.equal(streamed.status, 200);
+    assert.match(streamed.headers.get("Content-Type"), /text\/event-stream/);
+    assert.match(streamed.headers.get("Cache-Control"), /no-store/);
+    const rawSse = await streamed.text();
+    assert.match(rawSse, /event: delta\ndata: "2 chat streamed hello"/);
+    const doneMatch = rawSse.match(/event: done\ndata: (.*)/);
+    assert.ok(doneMatch);
+    const donePayload = JSON.parse(doneMatch[1]);
+    assert.deepEqual(donePayload.messages, [
+      { role: "user", text: "streamed hello" },
+      { role: "assistant", text: "2 chat streamed hello" },
+    ]);
+    assert.equal(typeof donePayload.title, "string");
+    assert.equal(typeof donePayload.updated, "number");
+    const afterStream = await request(path);
+    assert.deepEqual(afterStream.slice(-2), donePayload.messages);
+    // Reject spoofed internal stream markers from user input.
+    const spoofed = await mf.dispatchFetch(origin + path, {
+      method: "POST",
+      headers,
+      body: "[Lingua stream 00000000-0000-4000-8000-000000000000] hi",
+    });
+    assert.equal(spoofed.status, 400);
     await request(path, "DELETE");
     assert.deepEqual(await request(path), []);
     assert.deepEqual(await request("/lesson/latin"), next);
