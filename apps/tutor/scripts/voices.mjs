@@ -1,11 +1,12 @@
 import * as ort from "onnxruntime-web/wasm";
 import "../playground/download.mjs";
-import { englishAudio, exampleAudio, localAudio } from "../playground/local.mjs";
-import { defaultVoices, exampleVoices, greetingFile, sampleFile } from "../src/example-voices.ts";
-import { englishSample, englishSampleFile, kokoroSpeakers } from "../src/voices.ts";
+import { greetingFile } from "../src/example-voices.ts";
 import { wav } from "../voices/wav.mjs";
 import { copyFile, readFile, writeFile, readdir, unlink } from "node:fs/promises";
+import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { availableParallelism } from "node:os";
 import espeak from "espeak-ng";
 import { hasLinguaVoice, languages } from "../src/languages.ts";
 import { speechInput } from "../src/synthesis.ts";
@@ -19,11 +20,6 @@ for (const file of ["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs"]
 }
 
 for (const [language, { greeting }] of Object.entries(languages)) {
-  const preferred = defaultVoices[language];
-  for (const slow of [false, true]) {
-    const clip = await exampleAudio(language, greeting, preferred, slow);
-    await writeFile(out + greetingFile(language, preferred, slow), clip);
-  }
   if (!hasLinguaVoice(language)) continue;
   const base = ".wrangler/voices/" + language;
   const model = await readFile(base + ".onnx");
@@ -54,17 +50,14 @@ for (const [language, { greeting }] of Object.entries(languages)) {
     await writeFile(out + greetingFile(language, "lingua", slow), wav(samples));
   }
 }
-for (const speaker of Object.keys(kokoroSpeakers)) {
-  await writeFile(out + englishSampleFile(speaker), await englishAudio(englishSample, speaker));
-}
-// A shared phrase per language makes comparison fair and avoids a container cold start.
-for (const [language, { passage }] of Object.entries(languages)) {
-  const text = passage.split(" — ")[1];
-  for (const [voice] of exampleVoices(language)) {
-    const id = voice === "lingua" ? language : voice === "paola" ? "paola" : "kokoro";
-    const clip = await localAudio({ id, language, text, voice });
-    await writeFile(out + sampleFile(language, voice), clip);
-  }
-}
+// Each worker loads its own copy of the models and uses about 1.5 GB.
+const count = Math.min(4, availableParallelism());
+await Promise.all(
+  Array.from({ length: count }, async (_, index) => {
+    const worker = fork("scripts/clips.mjs", [String(index), String(count)]);
+    const [code, signal] = await once(worker, "exit");
+    if (code !== 0) throw new Error(`Voice clip worker ${index} failed (${signal ?? code})`);
+  }),
+);
 // Keep the current voice files available to a running dev server throughout a rebuild.
 for (const name of stale) await unlink(out + name);

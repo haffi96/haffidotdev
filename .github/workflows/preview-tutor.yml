@@ -6,6 +6,7 @@ on:
     paths:
       - apps/tutor/**
       - libraries/shared/**
+      - .github/actions/build-tutor/**
       - .github/workflows/preview-tutor.yml
 
 concurrency:
@@ -44,26 +45,10 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # The voice models come from a PyTorch export. Reuse them until their recipe changes.
-      - name: Restore voice models
-        id: voices
-        uses: actions/cache@v4
-        with:
-          path: apps/tutor/.wrangler/voices
-          key: tutor-voices-${{ hashFiles('apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
-
-      - name: Build voice models
-        if: steps.voices.outputs.cache-hit != 'true'
-        working-directory: apps/tutor
-        run: docker build --output type=local,dest=.wrangler/voices voices
+        run: pnpm install --frozen-lockfile --filter "@haffi/tutor..."
 
       - name: Build
-        working-directory: apps/tutor
-        run: |
-          pnpm build
-          node --experimental-strip-types scripts/voices.mjs
+        uses: ./.github/actions/build-tutor
 
       # env.preview has no routes, so lingua.haffi.dev is never touched.
       - name: Deploy preview Worker

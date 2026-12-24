@@ -42,7 +42,7 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --filter "@haffi/mywebsite..."
 
       # Builds against env.preview, which has no routes, so haffi.dev is never touched.
       - name: Build
