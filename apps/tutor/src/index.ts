@@ -17,6 +17,8 @@ import {
 } from "./languages";
 import { audioBase64, modelInput, notePrefix, processNote, userMessage, voiceTurn } from "./listen";
 import { defaultVoices, isExampleVoice } from "./example-voices";
+import { maxPracticeBytes, practiceTarget } from "./practice";
+import { validNote } from "./voice-note";
 import { prompts } from "./prompts";
 import { paidVoices, voiceSettings } from "./voice-settings";
 import { speak, Speech } from "./speech-container";
@@ -576,11 +578,35 @@ async function route(request: Request, env: Env): Promise<Response> {
     headers.set("X-Lingua-Pace", mode);
     return agent.fetch(url.origin + url.pathname, { headers });
   }
+  const practice = url.pathname === "/practice/chakobsa";
   if (
     request.method === "POST" &&
-    (spoken || url.pathname === "/speak" || url.pathname === "/narrate")
+    (practice || spoken || url.pathname === "/speak" || url.pathname === "/narrate")
   ) {
     if (!(await env.VOICE_LIMIT.limit({ key })).success) return limited();
+  }
+  if (practice) {
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    const target = practiceTarget(request.headers.get("X-Lingua-Expression") ?? "");
+    const size = Number(request.headers.get("Content-Length"));
+    if (
+      !browserId(request) || !target ||
+      request.headers.get("Content-Type") !== "audio/wav" ||
+      !Number.isInteger(size) || size <= 44 || size > maxPracticeBytes
+    ) return new Response(null, { status: 400 });
+    const audio = await request.arrayBuffer();
+    if (audio.byteLength !== size || !validNote(new Uint8Array(audio)))
+      return new Response(null, { status: 400 });
+
+    // Keep the target out of inference. Only a match decision returns to the browser.
+    const result = await env.SPEECH.getByName("tutor-practice").fetch("https://speech.internal/practice", {
+      method: "POST",
+      signal: request.signal,
+      body: audio,
+    });
+    if (!result.ok) return new Response(null, { status: 503 });
+    const { phrase } = await result.json<{ phrase: string | null }>();
+    return Response.json({ matched: phrase === target });
   }
   if (url.pathname === "/narrate" && request.method === "POST") {
     const size = Number(request.headers.get("Content-Length"));

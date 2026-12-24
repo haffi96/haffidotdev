@@ -10,13 +10,13 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
   private ready = false;
   private lastTouch = 0;
 
-  private async start(forceCheck = false) {
+  private async start(forceCheck = false, image: "voice" | "practice" = "voice") {
     const container = this.ctx.container!;
     const cold = !container.running;
     if (cold) {
       this.ready = false;
       container.start({
-        image: container.images.voice!,
+        image: container.images[image]!,
         instance: { vcpu: 1, memoryMib: 3072, diskMb: 2000 },
         enableInternet: false,
       });
@@ -51,6 +51,8 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
   override async fetch(request: Request): Promise<Response> {
     // Only reachable through the private binding, never the public Worker router.
     const path = new URL(request.url).pathname;
+    // A separate named object runs the recognizer outside the synthesis queue.
+    if (path === "/practice") return this.render(await request.arrayBuffer(), path);
     if (path === "/warm") {
       this.ctx.waitUntil(
         this.start()
@@ -80,10 +82,10 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
     return (await job) ?? new Response(null, { status: 503, headers: { "Retry-After": "2" } });
   }
 
-  private async render(body: string, path = "/speak") {
+  private async render(body: string | ArrayBuffer, path = "/speak") {
     let reply: Response;
     for (let attempt = 0; ; attempt++) {
-      await this.start(attempt > 0);
+      await this.start(attempt > 0, path === "/practice" ? "practice" : "voice");
       try {
         reply = await this.ctx.container!.getTcpPort(8080).fetch("http://container" + path, {
           method: "POST",
@@ -100,7 +102,7 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
       }
     }
     if (!reply.ok) return new Response(null, { status: reply.status });
-    if (path === "/ipa") return new Response(reply.body);
+    if (path === "/ipa" || path === "/practice") return new Response(reply.body);
     const headers = new Headers({ "Content-Type": "audio/wav" });
     if (path === "/audition") headers.set("X-USD", "0");
     const starts = reply.headers.get("X-Word-Starts");

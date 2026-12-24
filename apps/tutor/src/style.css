@@ -616,3 +616,17 @@ article.user:has(.voice-message) { padding: 3px; border-radius: 22px 22px 4px 22
 .voice-message details[open] summary, .voice-message summary:hover { background: var(--hover); color: var(--ink) }
 .voice-message p, .voice-message + p { color: var(--ink); font-size: 16px; padding: 4px 12px 8px }
 #status button { text-decoration: underline }
+
+.try-phrase, .practice-action { display: inline-flex; align-items: center; gap: 6px }
+.try-phrase svg { width: 16px; height: 16px }
+article .try-phrase { font: 500 13px system-ui, sans-serif; padding: 8px; color: var(--rust) }
+article .read-aloud:has(~ .try-phrase) { display: inline-block }
+#practice select {
+  flex: 1; min-width: 0; padding: 10px; background: var(--field);
+  border: 1px solid var(--border); border-radius: 12px; font: 22px var(--serif);
+}
+#practice .listen { padding: 10px; color: var(--rust) }
+.practice-result { display: flex; align-items: center; gap: 12px; min-height: 68px; font-size: 14px }
+.practice-result canvas { flex: 1; min-width: 0; width: 0; height: 28px; color: var(--rust) }
+.practice-action { padding: 10px 16px; border-radius: 30px; background: var(--ink); color: var(--on-fill) }
+.practice-action:hover { background: var(--send-hover) }

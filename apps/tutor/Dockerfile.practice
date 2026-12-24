@@ -1,0 +1,24 @@
+FROM node:24-bookworm-slim AS runtime
+WORKDIR /app
+RUN corepack pnpm@9.15.4 add --ignore-scripts onnxruntime-node@1.23.2 \
+    && rm -rf node_modules/onnxruntime-node/bin/napi-v6/win32 node_modules/onnxruntime-node/bin/napi-v6/darwin node_modules/onnxruntime-node/bin/napi-v6/linux/arm64
+
+FROM node:24-bookworm-slim AS weights
+WORKDIR /model
+# Q4 export of facebook/wav2vec2-xlsr-53-espeak-cv-ft (Apache 2.0).
+ADD --checksum=sha256:d732ab2456c0c017930001dc9af0b41b3b93d25b2eb9740bf9d925508d7d87d0 https://huggingface.co/qnighy/wav2vec2-xlsr-53-espeak-cv-ft-ONNX/resolve/d2987af7ae07d53eafee15dc7190479062faa1e8/vocab.json vocab.json
+ADD --checksum=sha256:d6268189f919b7eeecff55512d433fc704c12247537318d906a07698ff77cf70 https://huggingface.co/qnighy/wav2vec2-xlsr-53-espeak-cv-ft-ONNX/resolve/d2987af7ae07d53eafee15dc7190479062faa1e8/onnx/model_q4.onnx model.onnx
+RUN chmod 644 vocab.json && split -b 80M model.onnx model-
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY --from=weights /model/model-aa ./
+COPY --from=weights /model/model-ab ./
+COPY --from=weights /model/model-ac ./
+COPY --from=weights /model/vocab.json ./
+COPY --from=runtime /app/node_modules node_modules
+COPY src/chakobsa.ts src/voice-note.ts src/practice.ts src/
+COPY voices/practice.mjs voices/
+USER node
+EXPOSE 8080
+CMD ["node", "voices/practice.mjs"]

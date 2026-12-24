@@ -1,7 +1,8 @@
-import { onSettled } from "solid-js";
+import { onSettled, Show } from "solid-js";
 import { callLingua, language, locked, setDraft, subject } from "./lesson";
 import { play, stateOf, type Source } from "./playback";
 import { placeOrb } from "./orb";
+import { TryPhrase } from "./Practice";
 import { Landscape } from "./ui";
 import { view } from "./view";
 
@@ -46,6 +47,9 @@ export function Welcome() {
         />
       </div>
       <div id="ideas" class="flex justify-center flex-wrap">
+        <Show when={language() === "chakobsa"}>
+          <TryPhrase phrase={subject().greeting} />
+        </Show>
         <button disabled={locked()} onClick={() => suggest(scenario())}>
           {starter()}
         </button>

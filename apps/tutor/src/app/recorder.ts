@@ -95,7 +95,11 @@ function waveform(
 }
 
 // Call from a tap so the browser allows audio. Returns the send and cancel actions.
-export function record(view: RecorderView, done: (message?: Recording, error?: string) => void) {
+export function record(
+  view: RecorderView,
+  done: (message?: Recording, error?: string) => void,
+  seconds = 90,
+) {
   const attempt = new AbortController();
   const { signal } = attempt;
   let audio: AudioContext | undefined;
@@ -140,7 +144,8 @@ export function record(view: RecorderView, done: (message?: Recording, error?: s
     try {
       const decoder = new OfflineAudioContext(1, 1, sampleRate);
       const decoded = await decoder.decodeAudioData(await body.arrayBuffer());
-      const wav = encodeNote(decoded.getChannelData(0));
+      // A delayed timer in a background tab must not extend the upload.
+      const wav = encodeNote(decoded.getChannelData(0).subarray(0, seconds * sampleRate));
       finish({
         id: crypto.randomUUID(),
         audio: new Blob([wav], { type: "audio/wav" }),
@@ -171,7 +176,7 @@ export function record(view: RecorderView, done: (message?: Recording, error?: s
       recorder.start();
       view.state("Listening");
       // At the upload limit, pause for an explicit send or cancel.
-      timeout = window.setTimeout(stop, 90000);
+      timeout = window.setTimeout(stop, seconds * 1000);
     } catch {
       finish(undefined, "Microphone unavailable. Check your browser permissions.");
     }
