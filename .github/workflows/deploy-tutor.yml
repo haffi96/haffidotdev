@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - apps/tutor/**
+      - .github/actions/build-tutor/**
       - .github/workflows/deploy-tutor.yml
   workflow_dispatch:
 
@@ -36,26 +37,10 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # Same cache as preview-tutor.yml. Keep the key and build command in step with it.
-      - name: Restore voice models
-        id: voices
-        uses: actions/cache@v4
-        with:
-          path: apps/tutor/.wrangler/voices
-          key: tutor-voices-${{ hashFiles('apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
-
-      - name: Build voice models
-        if: steps.voices.outputs.cache-hit != 'true'
-        working-directory: apps/tutor
-        run: docker build --output type=local,dest=.wrangler/voices voices
+        run: pnpm install --frozen-lockfile --filter "@haffi/tutor..."
 
       - name: Build
-        working-directory: apps/tutor
-        run: |
-          pnpm build
-          node --experimental-strip-types scripts/voices.mjs
+        uses: ./.github/actions/build-tutor
 
       - name: Check
         run: pnpm --filter @haffi/tutor check

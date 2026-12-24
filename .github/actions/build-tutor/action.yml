@@ -1,0 +1,56 @@
+name: Build tutor
+description: Builds apps/tutor, reusing the voice models and prerecorded clips until their inputs change.
+
+# PR caches are only visible to that PR. Caches saved on main are visible to every PR. The save
+# steps run straight after generation so a cancelled or failed deploy still keeps the result.
+runs:
+  using: composite
+  steps:
+    # The voice models come from a PyTorch export. The speech image needs them on every deploy.
+    - name: Restore voice models
+      id: voices
+      uses: actions/cache/restore@v4
+      with:
+        path: apps/tutor/.wrangler/voices
+        key: tutor-voices-${{ hashFiles('apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
+
+    - name: Build voice models
+      if: steps.voices.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: apps/tutor
+      run: docker build --output type=local,dest=.wrangler/voices voices
+
+    - name: Save voice models
+      if: steps.voices.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: apps/tutor/.wrangler/voices
+        key: ${{ steps.voices.outputs.cache-primary-key }}
+
+    # Everything scripts/voices.mjs writes. The key must cover every file it and scripts/clips.mjs
+    # import, plus the model recipe above. package.json pins the ONNX and eSpeak versions.
+    - name: Restore voice clips
+      id: clips
+      uses: actions/cache/restore@v4
+      with:
+        path: apps/tutor/dist/speech
+        key: tutor-clips-${{ hashFiles('apps/tutor/package.json', 'apps/tutor/scripts/voices.mjs', 'apps/tutor/scripts/clips.mjs', 'apps/tutor/playground/download.mjs', 'apps/tutor/playground/local.mjs', 'apps/tutor/playground/models.mjs', 'apps/tutor/src/chakobsa.ts', 'apps/tutor/src/example-voices.ts', 'apps/tutor/src/languages.ts', 'apps/tutor/src/neural.ts', 'apps/tutor/src/synthesis.ts', 'apps/tutor/src/voices.ts', 'apps/tutor/voices/wav.mjs', 'apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
+
+    # Runs after the restore, so the other files it writes to dist/speech are always fresh.
+    - name: Build app
+      shell: bash
+      working-directory: apps/tutor
+      run: pnpm build
+
+    - name: Generate voice clips
+      if: steps.clips.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: apps/tutor
+      run: node --experimental-strip-types scripts/voices.mjs
+
+    - name: Save voice clips
+      if: steps.clips.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: apps/tutor/dist/speech
+        key: ${{ steps.clips.outputs.cache-primary-key }}

@@ -31,14 +31,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The Next.js deploy runs its own OpenNext build.
       - name: Build
-        run: pnpm build
+        run: pnpm build --filter='!@haffi/next'
 
       - name: Deploy Next.js app
         run: pnpm deploy:next
 
       - name: Deploy TanStack app
-        run: pnpm deploy:tanstack
+        working-directory: apps/tanstack
+        run: pnpm wrangler deploy
 
       - name: Deploy mywebsite app
-        run: pnpm deploy:mywebsite
+        working-directory: apps/mywebsite
+        run: pnpm wrangler deploy

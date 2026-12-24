@@ -131,8 +131,12 @@ Worker, run `TUTOR_LIVE=1 pnpm test:container`. This uses paid compute and leave
 Pull requests that touch this app get a preview at `tutor-pr-<N>.preview.haffi.dev` from
 `.github/workflows/preview-tutor.yml`. It deploys `env.preview` from `wrangler.jsonc`, which
 has no routes, with its own lessons and speech container. `.github/workflows/cloudflare-cleanup.yml`
-deletes the Worker, its container application and its registry images when the PR closes. CI caches the Lingua Neural models until
-`voices/Dockerfile`, `export.py` or `timing.py` changes.
+deletes the Worker, its container application and its registry images when the PR closes.
+
+Both workflows build with `.github/actions/build-tutor`. It caches the Lingua Neural models until
+`voices/Dockerfile`, `export.py` or `timing.py` changes, and the prerecorded clips until anything
+that affects their audio changes. If `scripts/voices.mjs` or `scripts/clips.mjs` starts importing
+another file, add that file to the clip cache key in the action.
 
 The custom domain and account are configured in `wrangler.jsonc`. Use a Workers
 Paid plan with [Cloudflare Containers](https://developers.cloudflare.com/containers/platform/pricing/).
