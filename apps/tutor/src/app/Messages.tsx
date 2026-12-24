@@ -3,6 +3,7 @@ import { languages, type Language } from "../languages";
 import { replyParts, speechRanges } from "../voices";
 import { locked, messages, streamingText, type ShownMessage } from "./lesson";
 import { playClips, playing, speaker, stateOf, type Source } from "./playback";
+import { TryPhrase } from "./Practice";
 import { VoiceNote } from "./VoiceNote";
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
@@ -23,6 +24,9 @@ function guide(text: string) {
 // Word highlighting updates these spans directly while audio plays.
 function reply(message: string, language: Language, reading: Source) {
   const parts = replyParts(message, language);
+  const examples = language === "chakobsa"
+    ? [...new Set(parts.filter((part) => part.example).map((part) => part.phrase))]
+    : [];
   const spans = parts.map((): HTMLElement[] => []);
   function clips(index = 0, offset = 0, single = false) {
     return speechRanges(single ? parts.slice(0, index + 1) : parts, index, offset, speaker()).map(
@@ -97,6 +101,7 @@ function reply(message: string, language: Language, reading: Source) {
       >
         {stateOf(reading) ? "Stop reading" : "Read aloud"}
       </button>
+      {examples.map((phrase) => <TryPhrase phrase={phrase} labelPhrase={examples.length > 1} />)}
     </>
   );
 }

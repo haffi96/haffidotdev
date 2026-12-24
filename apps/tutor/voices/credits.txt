@@ -65,3 +65,8 @@ SOFTWARE.
 Chakobsa pronunciation references · David J. Peterson and Jessie Sams
 https://dedalvs.com/work/dune/misc/chakobsa_pronunciation.pdf
 https://dedalvs.com/work/dune-part-two/misc/common_chakobsa_expressions.pdf
+
+Chakobsa practice · Wav2Vec2 XLSR-53 eSpeak Common Voice, Q4 ONNX · Apache 2.0
+https://huggingface.co/facebook/wav2vec2-xlsr-53-espeak-cv-ft
+https://huggingface.co/qnighy/wav2vec2-xlsr-53-espeak-cv-ft-ONNX/tree/d2987af7ae07d53eafee15dc7190479062faa1e8
+https://www.apache.org/licenses/LICENSE-2.0

@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { spokenText } from "../src/call-audio.ts";
+import { encodeNote } from "../src/voice-note.ts";
 import { notePrefix } from "../src/listen.ts";
 
 // Run the actual Worker, Lifecycle, SQLite and OpenCode host. Only the paid
@@ -65,7 +66,19 @@ const fixture = `
           return new Response("asset:" + url.pathname);
         },
       };
-      return worker.fetch(request, { ...env, ASSETS, CHAT_LIMIT: limit, VOICE_LIMIT: limit, CALL_LIMIT: limit });
+      const SPEECH = {
+        getByName(name) {
+          if (name !== "tutor-practice") throw Error("Incorrect practice container");
+          return {
+            async fetch(url, init) {
+              if (url !== "https://speech.internal/practice" || init.method !== "POST" ||
+                  init.body.byteLength !== 32044 || init.headers) throw Error("Invalid practice request");
+              return Response.json({phrase: "Sa fadla"});
+            }
+          };
+        }
+      };
+      return worker.fetch(request, { ...env, ASSETS, SPEECH, CHAT_LIMIT: limit, VOICE_LIMIT: limit, CALL_LIMIT: limit });
     }
   };
 `;
@@ -129,6 +142,22 @@ test(
     const origin = "https://lingua.haffi.dev";
     const browser = randomUUID();
     const headers = { origin, cookie: "__Host-lingua=" + browser };
+    const clip = encodeNote(new Float32Array(16000));
+    const practice = (extra = {}, body = clip) => mf.dispatchFetch(origin + "/practice/chakobsa", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "audio/wav", "X-Lingua-Expression": "Sa fadla", ...extra },
+      body,
+    });
+    assert.equal((await practice({ origin: "https://elsewhere.test" })).status, 403);
+    assert.equal((await practice({ cookie: "" })).status, 400);
+    assert.equal((await practice({ "X-Lingua-Expression": "unknown" })).status, 400);
+    assert.equal((await practice({ "Content-Type": "audio/mpeg" })).status, 400);
+    assert.equal((await practice({}, new Uint8Array(32044))).status, 400);
+    assert.equal((await practice({}, encodeNote(new Float32Array(16000 * 8)))).status, 400);
+    const match = await practice();
+    assert.equal(match.headers.get("Cache-Control"), "private, no-store");
+    assert.deepEqual(await match.json(), { matched: true });
+    assert.deepEqual(await (await practice({ "X-Lingua-Expression": "Shi" })).json(), { matched: false });
     const narration = await mf.dispatchFetch(origin + "/narrate", {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },

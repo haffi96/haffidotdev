@@ -24,7 +24,10 @@
     {
       "class_name": "Speech",
       "scheduling_policy": "durable_object",
-      "images": { "voice": { "dockerfile": "./Dockerfile" } }
+      "images": {
+        "voice": { "dockerfile": "./Dockerfile" },
+        "practice": { "dockerfile": "./Dockerfile.practice" }
+      }
     }
   ],
   "durable_objects": {
@@ -59,7 +62,10 @@
           "name": "haffi-tutor-pr-speech",
           "class_name": "Speech",
           "scheduling_policy": "durable_object",
-          "images": { "voice": { "dockerfile": "./Dockerfile" } }
+          "images": {
+            "voice": { "dockerfile": "./Dockerfile" },
+            "practice": { "dockerfile": "./Dockerfile.practice" }
+          }
         }
       ],
       "durable_objects": {

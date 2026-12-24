@@ -48,7 +48,7 @@ The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google
   the sidebar before clearing cookies. The old shared sessions are retained separately
   and cannot be reached through the public routes.
 - Each IP address can make up to five call connections, 12 combined chat and call turns,
-  and 30 combined speech requests, voice previews, narration clips, call sentences and transcriptions per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+  and 30 combined speech requests, voice previews, narration clips, call sentences, practice checks and transcriptions per minute. [Workers rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
   are approximate and local to a Cloudflare location. Total spend can still vary with traffic.
   Device and Basic playback run locally.
 - Each browser and language pair gets its own SQLite Durable Object running Cloudflare's
@@ -249,6 +249,33 @@ The three natural languages also offer **Lingua Neural** in the picker and in De
   and consonants can differ. Compare against [spoken readings from Cambridge](https://www.asnc.cam.ac.uk/spokenword/texts_on.php).
 
 [Voice credits](voices/credits.txt) are available from the language label under the composer.
+
+## Chakobsa speaking practice
+
+Choose **Try saying it** under the greeting or a supported example in a reply. Select any
+of the 20 expressions, listen and tap **Record**. After six seconds recording stops and waits for
+your decision. **Check** uploads this take for phrase matching. **Cancel** or Escape
+discards a take before upload. Closing during a check cancels the browser request.
+The app keeps no practice audio, transcript or result in history or browser storage.
+Ordinary voice notes and calls keep their existing English input for Chakobsa.
+
+The recognizer sometimes misses a phrase or picks the wrong one. It checks for a
+recognizable expression and cannot judge pronunciation or transcribe free conversation.
+If a take does not match, try again in a quiet room. A cold container can delay the
+first check.
+
+- `POST /practice/chakobsa` accepts same-origin, cookie-bound mono 16 kHz PCM WAVs
+  for known expressions. The Worker sends the audio alone to the named
+  `tutor-practice` Speech object. A match returns a boolean to the browser.
+- `Dockerfile.practice` builds a separate CPU image with a pinned
+  [Q4 Wav2Vec2 model](https://huggingface.co/qnighy/wav2vec2-xlsr-53-espeak-cv-ft-ONNX).
+  It starts only for practice, runs one inference at a time with no internet access
+  and stops after two idle minutes. It uses the same resource limits as synthesis.
+- After trimming silence, the model produces sound tokens. The matcher compares them
+  to the 20 IPA readings without word breaks or stress. It declines ties and distances
+  above 60% of the longer string. This provisional cutoff was selected using reference
+  recordings and synthetic controls. Test with separate groups of learners before
+  extending recognition to live calls.
 
 ## Voice practice
 

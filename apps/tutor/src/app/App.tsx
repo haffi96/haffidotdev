@@ -6,6 +6,7 @@ import { Header, syncTheme } from "./Header";
 import { fitSidebar, narrow, recover } from "./history";
 import { DeleteDialog, NewLesson, Sidebar } from "./Lessons";
 import { language, messages, openFirstLesson, recording } from "./lesson";
+import { Practice } from "./Practice";
 import { Messages } from "./Messages";
 import { setPlaybackLanguage, stop, syncPlaybackSettings } from "./playback";
 import { Landscape, Scenes, stored } from "./ui";
@@ -100,6 +101,7 @@ export function App() {
           </main>
         </div>
       </div>
+      <Practice />
       <VoicePicker />
       <NewLesson />
       <DeleteDialog />

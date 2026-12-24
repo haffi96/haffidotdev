@@ -712,3 +712,32 @@ test("Chakobsa uses the same reviewed readings for examples and voice comparison
   assert.equal(speechInput("chakobsa", "[[Sa]] fadla!"), "[[sa]] [['fadla]]");
   assert.equal(speechInput("chakobsa", "Chivrassha"), "[[tSiv'raSSa]]");
 });
+
+test("practice accepts only a known expression and distinguishes the two forms of thanks", async () => {
+  const { practiceTarget, matchExpression } = await import("../src/practice.ts");
+  const { expressions } = await import("../src/chakobsa.ts");
+  assert.equal(practiceTarget("  TULI   Che? "), "Tuli che");
+  assert.equal(practiceTarget("Please say Sa fadla"), undefined);
+  for (const [text, ipa] of Object.entries(expressions))
+    assert.equal(matchExpression(ipa.replace(/[ˈ ]/g, "")), text);
+  assert.equal(matchExpression("vadeleruʃ"), "Fadilii rush");
+  assert.equal(matchExpression("fadiliruːk"), "Fadilii ruk");
+  assert.equal(matchExpression("dʒesi"), null); // tie
+  assert.equal(matchExpression("obi"), null); // weak match
+  assert.equal(matchExpression("haɪaɪmlɪŋɡiːə"), null);
+  assert.equal(matchExpression(""), null);
+});
+
+test("practice rejects silence and invalid WAVs, trims, normalizes and decodes CTC", async () => {
+  const { practiceSamples, decodePhones } = await import("../src/practice.ts");
+  const samples = new Float32Array(sampleRate * 6);
+  assert.equal(practiceSamples(encodeNote(samples)), undefined);
+  assert.equal(practiceSamples(new Uint8Array(100)), undefined);
+  assert.equal(practiceSamples(encodeNote(new Float32Array(sampleRate * 7))), undefined);
+  samples.fill(0.3, sampleRate * 3, sampleRate * 4);
+  const input = practiceSamples(encodeNote(samples));
+  assert.equal(input.length, 1.8 * sampleRate);
+  assert.ok(Math.abs(input.reduce((sum, x) => sum + x, 0) / input.length) < 0.001);
+  const logits = new Float32Array([0, 1, 0, 1, 1, 0, 0, 1]);
+  assert.equal(decodePhones(logits, 2, ["", "a"]), "aa");
+});

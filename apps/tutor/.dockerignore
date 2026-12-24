@@ -12,3 +12,6 @@
 !playground/download.mjs
 !src/example-voices.ts
 !src/voices.ts
+!src/voice-note.ts
+!src/practice.ts
+!voices/practice.mjs
