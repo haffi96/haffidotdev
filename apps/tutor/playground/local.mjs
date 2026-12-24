@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 const native = process.env.LINGUA_ORT === "cpu";
 const ort = native ? await import("onnxruntime-node") : await import("onnxruntime-web/wasm");
 const backend = native ? "cpu" : "wasm";
+import { chakobsaIPA } from "../src/chakobsa.ts";
 import espeak from "espeak-ng";
 import { basicVoices, speechInput, synthesize, wasmOptions } from "../src/synthesis.ts";
 import { loadVoice, renderPhrase } from "../src/neural.ts";
@@ -26,7 +27,8 @@ export function espeakWasm() {
     }));
 }
 
-export function pronunciation(language, text) {
+export async function pronunciation(language, text) {
+  if (language === "chakobsa") return chakobsaIPA(text);
   return phonemes(basicVoices[language], speechInput(language, text));
 }
 

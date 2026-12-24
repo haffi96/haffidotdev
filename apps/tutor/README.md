@@ -1,7 +1,7 @@
 # Lingua
 
 A conversational language tutor at [lingua.haffi.dev](https://lingua.haffi.dev). Choose **Natural**
-for Old Norse, Farsi or Latin and **Fictional** for Dothraki, Elvish (Quenya) or Klingon.
+for Old Norse, Farsi or Latin and **Fictional** for Dothraki, Elvish (Quenya), Chakobsa (Fremen) or Klingon.
 Farsi starts with modern Iranian Persian and switches to Classical Persian for historical texts.
 
 The conversation, reading and quiz buttons fill in an editable first message.
@@ -152,6 +152,12 @@ exercises. Explanations and corrections are generated and can contain errors.
   The greeting and practice vocabulary draw on Paul Strack’s [Eldamo lexicon](https://eldamo.org/)
   ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and
   [introductory grammar](https://eldamo.org/intro-quenya/eldamo-intro-quenya-01.html).
+- Chakobsa teaches the Fremen language of the Dune films. The tutor uses the 20 spoken forms in
+  David J. Peterson and Jessie Sams’ [common expressions](https://dedalvs.com/work/dune-part-two/misc/common_chakobsa_expressions.pdf).
+  The approximate IPA readings follow their stress cues and Peterson’s
+  [pronunciation guide](https://dedalvs.com/work/dune/misc/chakobsa_pronunciation.pdf).
+  Compare with the [reference audio](https://dedalvs.com/work/dune-part-two/misc/audio/).
+  Lingua synthesizes its own examples. Other words have estimated stress. Basic uses k for q.
 - Klingon follows the Klingon Language Institute’s [phrases](https://www.kli.org/about-klingon/klingon-phrases/)
   and [spelling and grammar notes](https://www.kli.org/duolingo/express-an-action/).
   Capitalization and apostrophes matter.
@@ -220,7 +226,7 @@ still incur Cloudflare charges.
 
 **Piper · Paola** is the default Cloud voice for every lesson language in chat
 and calls. The eight **Kokoro 82M** voices follow Paola in the picker. Lingua remembers
-your choice for each language in this browser. Both models use approximate eSpeak NG
+your choice for each language in this browser. For Chakobsa both models receive IPA directly. Other languages use approximate eSpeak NG
 phonemes. Quenya uses `qya`, Klingon preserves letter case using `piqd`, and Dothraki
 uses a custom spelling and stress transformation with Spanish phonemes. Use English
 for microphone input in fictional lessons.

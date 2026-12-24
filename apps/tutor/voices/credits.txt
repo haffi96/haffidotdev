@@ -61,3 +61,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Chakobsa pronunciation references · David J. Peterson and Jessie Sams
+https://dedalvs.com/work/dune/misc/chakobsa_pronunciation.pdf
+https://dedalvs.com/work/dune-part-two/misc/common_chakobsa_expressions.pdf

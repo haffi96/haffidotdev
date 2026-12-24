@@ -66,6 +66,7 @@
 [data-subject=latin], html[data-language=latin] { --dawn: #f1e6c8 }
 [data-subject=dothraki], html[data-language=dothraki] { --dawn: #ece3b9 }
 [data-subject=quenya], html[data-language=quenya] { --dawn: #dfe0ee }
+[data-subject=chakobsa], html[data-language=chakobsa] { --dawn: #f3d4a7 }
 [data-subject=klingon], html[data-language=klingon] { --dawn: #ead2c9 }
 
 /* Clip, not hidden: focusing the Call button while it slides back would scroll a hidden box. */
@@ -399,6 +400,7 @@ dialog h2 { font: 28px/1.25 var(--serif); letter-spacing: -.035em }
 [data-subject=farsi] { --accent:var(--rust) }
 [data-subject=dothraki] { --accent:light-dark(#8a5a15,#f1c778) }
 [data-subject=quenya] { --accent:light-dark(#3a703e,#a6d69e) }
+[data-subject=chakobsa] { --accent: light-dark(#914715,#ffc483) }
 [data-subject=klingon] { --accent:light-dark(#9a3748,#ff9ca1) }
 [data-subject=latin] { --accent:light-dark(#76569a,#cab0e8) }
 .storage-hint { margin-top:auto; padding:17px 4px max(20px,env(safe-area-inset-bottom)); color:var(--muted); font-size:12px; border-top:1px solid var(--line) }
@@ -422,6 +424,10 @@ dialog h2 { font: 28px/1.25 var(--serif); letter-spacing: -.035em }
 #new-lesson { width: min(580px, 100% - 28px); scrollbar-width: none }
 #new-lesson p { margin-bottom: 0 }
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+.cards:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+@media (max-width: 540px) {
+  .cards:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
 .card {
   --paper: var(--dawn);
   overflow: hidden; border-radius: 16px; background: var(--dawn); text-align: start;

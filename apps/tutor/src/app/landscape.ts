@@ -63,6 +63,20 @@ export const scenes = `
     <path fill="currentColor" d="M108 128q26-7 36-25l7 25m141 0q-26-7-36-25l-7 25"/>
     <path d="M172 110q0 17-8 19m11-22-3 22m56-19q0 17 8 19m-11-22 3 22M229 17l2 6 5 2-5 1-2 6-1-6-5-1 5-2Z"/>
   </g>
+  <g id="scene-chakobsa" fill="var(--paper)">
+    <circle cx="144" cy="40" r="13"/>
+    <path d="M132 35q21 7 23-2a13 13 0 0 1-23 12Z" fill="url(#hatch)"/>
+    <path d="M118 59h33m-24 4h8m124-22h22m5 0h6m-22-4h8M161 24h8m-4-4v8"/>
+    <path d="M17 126q55-8 99-39l21 3 19-13 21 6 11-4 44 24 31-21 25-2q39 34 96 46Z"/>
+    <path d="M54 126q52-26 62-39l-4 10 25-7-31 22 50-35-9 15 30-9-47 34m95-6 38-29-7 17 32-19-26 31" fill="url(#hatch)"/>
+    <path d="M218 100l7-22 6-2 4-18 12-5 10 1 2 15 7 2 5 26Z" fill="#be6939"/>
+    <path d="m231 76 4-18 8-3-3 27 7-21 1 27 11-19 3 19-42 12Z" fill="url(#hatch)"/>
+    <path d="M35 129q59-4 122-29t144 4l65 25Z"/>
+    <path d="M94 129q44-14 86-31t121 6q-71-8-117 25Z" fill="#d18a4b"/>
+    <path d="M85 129q79-5 155-35 32-13 72 12l69 23Z"/>
+    <path d="M182 129q54-11 86-40-7 10-5 14l22-11 52 37Z" fill="url(#hatch)"/>
+    <path d="M23 129h354m-312 7h73m7 0h156m7 0h24m-222 6h171m-97 6h38"/>
+  </g>
   <g id="scene-klingon">
     <circle cx="146" cy="32" r="16" fill="var(--paper)"/>
     <path d="M131 37q25 2 26-16-6-6-14-5-15 4-12 21Z" fill="url(#hatch)"/>

@@ -68,7 +68,7 @@ for (const [language, { greeting, passage }] of Object.entries(languages)) {
 }
 
 test("fictional lessons have distinct keys and use cloud neural voices", () => {
-  for (const language of ["dothraki", "quenya", "klingon"]) {
+  for (const language of ["dothraki", "quenya", "chakobsa", "klingon"]) {
     assert.ok(isLanguage(language));
     assert.equal(collectionOf(language), "Fictional");
     assert.equal(hasLinguaVoice(language), false);
@@ -128,7 +128,7 @@ test("the language picker puts the default first and gives each voice a distinct
       files.add(file);
     }
   }
-  assert.equal(files.size, 57);
+  assert.equal(files.size, 66);
 });
 
 test("Klingon preserves q/Q, apostrophes and multiletter consonants in eSpeak", () => {
@@ -696,4 +696,19 @@ test("recover only a reply to the same voice message, even after later turns", (
   assert.equal(hasVoiceReply([voice, typed, reply], voice.voice.id), false);
   assert.equal(hasVoiceReply([voice, reply], crypto.randomUUID()), false);
   assert.equal(hasVoiceReply([voice, reply, typed, reply], voice.voice.id), true);
+});
+
+test("Chakobsa uses the same reviewed readings for examples and voice comparisons", async () => {
+  const { expressions, chakobsaIPA } = await import("../src/chakobsa.ts");
+  const { pronunciation } = await import("../playground/local.mjs");
+  const { prompts } = await import("../src/prompts.ts");
+  assert.equal(Object.keys(expressions).length, 20);
+  for (const [phrase, ipa] of Object.entries(expressions)) {
+    assert.ok(prompts.chakobsa.includes(phrase));
+    assert.equal(await pronunciation("chakobsa", phrase.toUpperCase() + "!"), ipa);
+  }
+  assert.equal(chakobsaIPA("Fadilii rush. Fadilii ruk."), "ˈfadiliː ˈɾuʃ ˈfadiliː ˈɾuk");
+  assert.equal(chakobsaIPA("Qaa’ith sshuu"), "ˈqaːʔiθ ˈʃʃuː");
+  assert.equal(speechInput("chakobsa", "[[Sa]] fadla!"), "[[sa]] [['fadla]]");
+  assert.equal(speechInput("chakobsa", "Chivrassha"), "[[tSiv'raSSa]]");
 });
