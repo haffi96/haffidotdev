@@ -34,7 +34,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: apps/tutor/dist/speech
-        key: tutor-clips-${{ hashFiles('apps/tutor/package.json', 'apps/tutor/scripts/voices.mjs', 'apps/tutor/scripts/clips.mjs', 'apps/tutor/playground/download.mjs', 'apps/tutor/playground/local.mjs', 'apps/tutor/playground/models.mjs', 'apps/tutor/src/example-voices.ts', 'apps/tutor/src/languages.ts', 'apps/tutor/src/neural.ts', 'apps/tutor/src/synthesis.ts', 'apps/tutor/src/voices.ts', 'apps/tutor/voices/wav.mjs', 'apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
+        key: tutor-clips-${{ hashFiles('apps/tutor/package.json', 'apps/tutor/scripts/voices.mjs', 'apps/tutor/scripts/clips.mjs', 'apps/tutor/playground/download.mjs', 'apps/tutor/playground/local.mjs', 'apps/tutor/playground/models.mjs', 'apps/tutor/src/chakobsa.ts', 'apps/tutor/src/example-voices.ts', 'apps/tutor/src/languages.ts', 'apps/tutor/src/neural.ts', 'apps/tutor/src/synthesis.ts', 'apps/tutor/src/voices.ts', 'apps/tutor/voices/wav.mjs', 'apps/tutor/voices/Dockerfile', 'apps/tutor/voices/export.py', 'apps/tutor/voices/timing.py') }}
 
     # Runs after the restore, so the other files it writes to dist/speech are always fresh.
     - name: Build app

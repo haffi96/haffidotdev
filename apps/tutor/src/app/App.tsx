@@ -8,7 +8,7 @@ import { DeleteDialog, NewLesson, Sidebar } from "./Lessons";
 import { language, messages, openFirstLesson, recording } from "./lesson";
 import { Messages } from "./Messages";
 import { setPlaybackLanguage, stop, syncPlaybackSettings } from "./playback";
-import { Scenes, stored } from "./ui";
+import { Landscape, Scenes, stored } from "./ui";
 import { VoicePicker } from "./VoicePicker";
 import { enginesOpen, menu, openMenu, setEnginesOpen, view } from "./view";
 import { Welcome } from "./Welcome";
@@ -81,6 +81,9 @@ export function App() {
         <div id="workspace">
           <Sidebar />
           <main class="flex flex-col">
+            <Show when={language() === "chakobsa" && messages().length > 0}>
+              <Landscape language="chakobsa" />
+            </Show>
             <section
               id="thread"
               aria-label="Lesson"

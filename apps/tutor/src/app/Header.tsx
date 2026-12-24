@@ -88,7 +88,10 @@ function Languages() {
                     <i class="seal" aria-hidden="true">
                       {languages[key].seal}
                     </i>
-                    {languages[key].name}
+                    <span>
+                      {languages[key].name}
+                      {label === "Fictional" && <small>{languages[key].hint}</small>}
+                    </span>
                     <Icon name="tick" />
                   </button>
                 )}

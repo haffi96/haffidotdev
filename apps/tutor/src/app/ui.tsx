@@ -63,11 +63,12 @@ export function Scenes() {
 }
 
 export function Landscape(props: { language: Language }) {
-  const open = () => props.language === "dothraki" || props.language === "klingon";
+  const desert = () => props.language === "chakobsa";
+  const open = () => desert() || props.language === "dothraki" || props.language === "klingon";
   return (
     <svg class="landscape" viewBox="0 0 400 164" stroke-width="1" {...print}>
-      <use href="#land" />
-      <use href="#birds" class={{ hidden: props.language === "klingon" }} />
+      <use href="#land" class={{ hidden: desert() }} />
+      <use href="#birds" class={{ hidden: desert() || props.language === "klingon" }} />
       <use href={"#scene-" + props.language} />
       <use href="#pines" class={{ hidden: open() }} />
     </svg>

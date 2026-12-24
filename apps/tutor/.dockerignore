@@ -1,6 +1,7 @@
 **
 !src/languages.ts
 !src/synthesis.ts
+!src/chakobsa.ts
 !src/neural.ts
 !voices/server.mjs
 !voices/wav.mjs

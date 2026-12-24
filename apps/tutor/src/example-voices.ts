@@ -18,6 +18,7 @@ export const defaultVoices = {
   dothraki: "paola",
   quenya: "paola",
   klingon: "paola",
+  chakobsa: "paola",
   norse: "paola",
   farsi: "paola",
   latin: "paola",

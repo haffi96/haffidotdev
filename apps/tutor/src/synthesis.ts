@@ -1,3 +1,4 @@
+import { chakobsaBasic } from "./chakobsa.ts";
 import type { Language } from "./languages";
 
 // Approximate normalized Old West Norse with the Icelandic phoneme inventory.
@@ -117,6 +118,7 @@ export function speechInput(language: Language, text: string) {
     .normalize("NFC")
     .replace(/[\[\]\x00-\x1f]/g, " ")
     .trim();
+  if (language === "chakobsa") return chakobsaBasic(clean);
   if (language === "klingon")
     return clean.replace(/[’‘ʼ]/g, "'").replace(/tlh|ch|gh|ng|[a-zA-Z']/g, klingonLetter);
   if (language === "dothraki")
@@ -162,6 +164,7 @@ export const basicVoices = {
   dothraki: "es",
   quenya: "qya",
   klingon: "piqd",
+  chakobsa: "es",
 } as const;
 
 export async function synthesize(
