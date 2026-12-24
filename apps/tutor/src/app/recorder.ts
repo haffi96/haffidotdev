@@ -39,7 +39,7 @@ function waveform(
       const next = new Float32Array(nextCap);
       const keep = Math.min(filled, nextCap);
       for (let i = 0; i < keep; i++) {
-        next[i] = ring[(head - 1 - i + capacity) % capacity]!;
+        next[keep - 1 - i] = ring[(head - 1 - i + capacity) % capacity]!;
       }
       ring = next;
       capacity = nextCap;

@@ -305,18 +305,27 @@ export class Lesson extends DurableObject<Env> {
         writer.write(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
 
       const controller = new AbortController();
-      let streamed = "";
+      let pumpController: AbortController | undefined;
       let pump: Promise<void> = Promise.resolve();
-      let attached = false;
+      let attachCount = 0;
       this.streams.set(streamId, {
         controller,
         attach: (modelStream) => {
-          attached = true;
+          // If OpenCode retries a dropped model stream, cancel the prior pump
+          // and tell the browser to clear any partial text before new deltas arrive.
+          pumpController?.abort();
+          const current = new AbortController();
+          pumpController = current;
+          const isRetry = ++attachCount > 1;
+          const prev = pump;
           pump = (async () => {
+            await prev.catch(() => {});
+            if (controller.signal.aborted || current.signal.aborted) return;
+            if (isRetry) await send("reset", null).catch(() => {});
+            const signal = AbortSignal.any([controller.signal, current.signal]);
             try {
-              for await (const part of spokenText(modelStream, controller.signal)) {
+              for await (const part of spokenText(modelStream, signal)) {
                 if (part.type === "text-delta") {
-                  streamed += part.text;
                   await send("delta", part.text);
                 }
               }
@@ -329,32 +338,48 @@ export class Lesson extends DurableObject<Env> {
 
       const voiceId = voiceTurn(text)?.voice.id;
       const input = streamPrefix + streamId + "] " + text;
-      const { operationId } = await session.submit(input, { operationId: voiceId });
+      let operationId: string;
+      try {
+        ({ operationId } = await session.submit(input, { operationId: voiceId }));
+      } catch (error) {
+        this.streams.delete(streamId);
+        await writer.close().catch(() => {});
+        throw error;
+      }
 
       this.ctx.waitUntil(
         (async () => {
           try {
             const result = await session.wait(operationId, AbortSignal.timeout(60000));
-            await pump;
+            await Promise.race([pump, scheduler.wait(5000)]);
             if (result.status !== "done") {
               await send("error", "The tutor couldn't reply. Please try again.");
               return;
             }
-            if (attached && streamed.trim()) {
+            // Build `done` from persisted OpenCode history so retries or dropped
+            // stream frames can never diverge from saved lesson history.
+            if (voiceId) {
+              const recent = await this.listHistory(lesson, 150);
+              const matchedIndex = recent.findIndex(
+                (m) => m.role === "user" && m.voice?.id === voiceId,
+              );
+              if (matchedIndex < 0 || recent[matchedIndex + 1]?.role !== "assistant") {
+                await send("error", "The tutor couldn't reply. Please try again.");
+                return;
+              }
               await send("done", {
-                messages: [userMessage(text), { role: "assistant", text: streamed.trim() }],
+                messages: recent.slice(matchedIndex, matchedIndex + 2),
                 title: lesson.title,
                 updated: lesson.updated,
               });
               return;
             }
-            // Deduplicated voice note retries complete without re-invoking the model.
-            const recent = await this.listHistory(lesson, 8);
-            const matchedIndex = voiceId
-              ? recent.findIndex((m) => m.role === "user" && m.voice?.id === voiceId)
-              : recent.length - 2;
-            const pair =
-              matchedIndex >= 0 ? recent.slice(matchedIndex, matchedIndex + 2) : recent.slice(-2);
+            const recent = await this.listHistory(lesson, 4);
+            const pair = recent.slice(-2);
+            if (pair.length < 2 || pair.at(-1)?.role !== "assistant") {
+              await send("error", "The tutor couldn't reply. Please try again.");
+              return;
+            }
             await send("done", {
               messages: pair,
               title: lesson.title,
@@ -362,6 +387,7 @@ export class Lesson extends DurableObject<Env> {
             });
           } catch {
             controller.abort();
+            pumpController?.abort();
             await session.abort(operationId).catch(() => {});
             await send("error", "The tutor couldn't reply. Please try again.").catch(() => {});
           } finally {
@@ -661,7 +687,8 @@ function cacheControl(request: Request, response: Response) {
   if (request.method !== "GET" || (!response.ok && response.status !== 304))
     return "private, no-store";
   const path = new URL(request.url).pathname;
-  if (/^\/fonts\/|^\/speech\/model-|^\/app-[\w-]+-[A-Za-z0-9_-]{8,}\.js$/.test(path))
+  // Content-hashed Vite entry/chunks/CSS, fonts, and versioned ONNX parts are immutable.
+  if (/^\/fonts\/|^\/speech\/model-|^\/app-[\w-]+\.(?:js|css)$/.test(path))
     return "public, max-age=31536000, immutable";
   if (
     /^\/speech\/(?:espeak-ng\.|ort-wasm-|.*\.wav$|credits\.txt$|LICENSE\.txt$)|^\/(?:icon\.svg|lingua\.svg|apple-touch-icon\.png)$/.test(
@@ -669,12 +696,13 @@ function cacheControl(request: Request, response: Response) {
     )
   )
     return "public, max-age=86400, stale-while-revalidate=604800";
+  // Unhashed assets revalidate via ETag so deploys never serve mismatched bundles.
   if (
-    /^\/(?:boot\.js|app(?:-[\w-]+)?\.(?:js|css)|speech\/voice-worker\.js|settings\/voices\/(?:style\.css|client\.js))$/.test(
+    /^\/(?:boot\.js|app\.(?:js|css)|speech\/voice-worker\.js|settings\/voices\/(?:style\.css|client\.js))$/.test(
       path,
     )
   )
-    return "public, max-age=300, stale-while-revalidate=86400";
+    return "public, no-cache";
   return "private, no-store";
 }
 

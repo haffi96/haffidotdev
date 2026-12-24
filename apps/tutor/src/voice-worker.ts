@@ -47,13 +47,14 @@ async function prepare(language: LinguaLanguage) {
 let ready: ReturnType<typeof prepare> | undefined;
 worker.onmessage = async ({
   data,
-}: MessageEvent<{ language: LinguaLanguage; phrase: string; slow: boolean }>) => {
+}: MessageEvent<{ id?: number; language: LinguaLanguage; phrase: string; slow: boolean }>) => {
+  const { id, language, phrase, slow } = data;
   try {
-    ready ??= prepare(data.language);
+    ready ??= prepare(language);
     const voice = await ready;
-    const result = await renderPhrase(data.phrase, data.slow, voice);
-    worker.postMessage(result, [result.pcm.buffer]);
+    const result = await renderPhrase(phrase, slow, voice);
+    worker.postMessage({ id, ...result }, [result.pcm.buffer]);
   } catch {
-    worker.postMessage(null);
+    worker.postMessage({ id, error: true });
   }
 };

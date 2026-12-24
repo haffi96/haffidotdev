@@ -101,6 +101,12 @@ function reply(message: string, language: Language, reading: Source) {
   );
 }
 
+// Lightly clean «…» markers while streaming so raw guillemets don't flash before
+// the finalized interactive buttons and reading guides render.
+function previewStreaming(raw: string) {
+  return raw.replace(/[«»]/g, "");
+}
+
 function Article(props: { message: ShownMessage }) {
   const reading: Source = { kind: "reading" };
   const isReading = () => Boolean(stateOf(reading));
@@ -114,7 +120,7 @@ function Article(props: { message: ShownMessage }) {
           {voice && <VoiceNote note={voice} session={session} pending={pending} />}
           {role === "assistant" ? (
             streaming ? (
-              <p dir="auto">{streamingText()}</p>
+              <p dir="auto">{previewStreaming(streamingText())}</p>
             ) : (
               reply(text, language, reading)
             )
@@ -128,8 +134,9 @@ function Article(props: { message: ShownMessage }) {
 }
 
 export function Messages() {
+  const isStreaming = () => messages().some((message) => message.streaming);
   return (
-    <div id="messages" role="log" aria-live="polite">
+    <div id="messages" role="log" aria-live="polite" aria-busy={isStreaming() ? "true" : undefined}>
       <For each={messages()}>{(message) => <Article message={message} />}</For>
     </div>
   );

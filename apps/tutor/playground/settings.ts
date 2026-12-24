@@ -35,6 +35,12 @@ export function setupVoices(language: HTMLSelectElement, stopComparison: () => v
   const logout = document.querySelector<HTMLFormElement>("#logout")!;
   logout.hidden = !owner;
   logout.action += location.hash;
+  const markOwnerChange = () => {
+    try {
+      localStorage.setItem("lingua-owner-changed", String(Date.now()));
+    } catch {}
+  };
+  logout.onsubmit = markOwnerChange;
   login.onsubmit = async (event) => {
     event.preventDefault();
     const error = login.querySelector("p")!;
@@ -44,7 +50,10 @@ export function setupVoices(language: HTMLSelectElement, stopComparison: () => v
         method: "POST",
         body: new URLSearchParams({ password: password.value }),
       });
-      if (response.ok && response.redirected) return location.reload();
+      if (response.ok && response.redirected) {
+        markOwnerChange();
+        return location.reload();
+      }
       error.textContent =
         response.status === 429 ? "Try again in a minute." : "Check your password.";
       password.select();

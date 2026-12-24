@@ -164,7 +164,6 @@ html[data-language=farsi] h1 { letter-spacing: normal }
 #ideas button:hover { background: none; color: var(--rust) }
 #messages { width: min(740px, 100%); margin: 0 auto; font: 19px/1.65 var(--serif); overflow-wrap: anywhere }
 article + article { margin-top: 14px }
-article:not(.reading):not(.streaming) { content-visibility: auto; contain-intrinsic-size: auto 96px }
 article.streaming p::after {
   content: ""; display: inline-block; width: 2px; height: 1em; margin-inline-start: 3px;
   vertical-align: -.12em; background: var(--rust); border-radius: 2px;

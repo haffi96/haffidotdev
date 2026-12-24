@@ -88,9 +88,10 @@ vec3 metal(vec3 n, vec3 rd, mat3 m, vec3 n0, vec3 n1, vec3 n2) {
     t -= q * dot(t, q);
     float dist = length(t);
     normal = normalize(q - t / max(dist, 1e-4) * smoothstep(radius + spacing * .22, radius, dist) * .85 * open);
-    if (dist < radius) {
-      // Follow the ray down the hole to find its wall or the lit inside
-      hollow = 1.;
+    float holeAA = 2.8 / size.y;
+    if (dist < radius + holeAA) {
+      // Follow the ray down the hole to find its wall or the lit inside, with smooth edge AA
+      hollow = smoothstep(radius + holeAA, radius - holeAA, dist);
       vec3 v = m * rd;
       vec3 end = t + (v - q * dot(v, q)) / max(-dot(v, q), .12) * spacing * .62;
       float reach = length(end);
@@ -120,11 +121,11 @@ vec4 shade(vec2 uv, mat3 m, vec3 n0, vec3 n1, vec3 n2, bool analyticalAA) {
   if (h > 0.) {
     hit = -b - sqrt(h);
     float edge = analyticalAA ? smoothstep(0., 8. / size.y, h) : 1.;
-    c = vec4(metal(normalize(ro + rd * hit), rd, m, n0, n1, n2), edge);
+    c = vec4(metal(normalize(ro + rd * hit), rd, m, n0, n1, n2) * edge, edge);
   }
   if (rings > .001) {
     float ring = rings * ringLight(ro, rd, hit, .0085, n0, n1, n2) * .75;
-    c = vec4(mix(c.rgb, vec3(.80, .36, .20), ring), max(c.a, ring));
+    c = vec4(vec3(.80, .36, .20) * ring + c.rgb * (1. - ring), ring + c.a * (1. - ring));
   }
   return c;
 }
@@ -135,11 +136,10 @@ void main() {
   vec3 n1 = normalize(vec3(sin(spin * .63 + 2.1) * .54, cos(spin * .34 + 1.7) * .5, 1.));
   vec3 n2 = normalize(vec3(sin(spin * .76 + 4.2) * .66, cos(spin * .27 + 3.4) * .5, 1.));
   // Static resting sun paints once with 2x2 SSAA; active calls use single-pass shading
-  // with analytical silhouette AA to keep 60-120fps without dropping canvas sharpness.
+  // with analytical silhouette + hole AA to keep 60-120fps without dropping canvas sharpness.
   if (open > .001 || rings > .001) {
     vec2 uv = (gl_FragCoord.xy * 2. - size) / size.y;
-    vec4 col = shade(uv, m, n0, n1, n2, true);
-    gl_FragColor = vec4(col.rgb * col.a, col.a);
+    gl_FragColor = shade(uv, m, n0, n1, n2, true);
     return;
   }
   vec4 total = vec4(0);

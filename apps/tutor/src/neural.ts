@@ -42,19 +42,24 @@ export async function phonemes(
   words: string,
   wasm?: WasmSource,
 ) {
-  const instance = await engine({
-    ...wasmOptions(wasm),
-    arguments: [
-      "-q",
-      "--ipa",
-      "--phonout",
-      "phones",
-      "-v",
-      language === "norse" ? "is" : "fa",
-      "--",
-      words,
-    ],
-  });
+  let fail!: (error: unknown) => void;
+  const aborted = new Promise<never>((_, reject) => (fail = reject));
+  const instance = await Promise.race([
+    engine({
+      ...wasmOptions(wasm, fail),
+      arguments: [
+        "-q",
+        "--ipa",
+        "--phonout",
+        "phones",
+        "-v",
+        language === "norse" ? "is" : "fa",
+        "--",
+        words,
+      ],
+    }),
+    aborted,
+  ]);
   return new TextDecoder().decode(instance.FS.readFile("phones")).trim().replace(/\s+/g, " ");
 }
 

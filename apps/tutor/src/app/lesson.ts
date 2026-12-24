@@ -47,9 +47,9 @@ function lock(on: boolean) {
 }
 
 // Reuse existing ShownMessage objects so Solid's <For> never rebuilds prior articles.
-function show(history: Message[]) {
+function show(history: Message[], target = lesson()) {
   stop();
-  const { language, session } = lesson();
+  const { language, session } = target;
   const shown = messages();
   setMessages(
     history.map((message, i) => {
@@ -84,6 +84,7 @@ type StreamDone = { messages: Message[]; title: string; updated: number };
 async function readStream(
   response: Response,
   onDelta: (delta: string) => void,
+  onReset: () => void,
 ): Promise<StreamDone> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error();
@@ -107,6 +108,7 @@ async function readStream(
         else if (line.startsWith("data:")) {
           const payload = JSON.parse(line.slice(5).trim());
           if (event === "delta" && typeof payload === "string") onDelta(payload);
+          else if (event === "reset") onReset();
           else if (event === "done") done = payload as StreamDone;
           else if (event === "error") throw new Error(typeof payload === "string" ? payload : "");
         }
@@ -119,11 +121,14 @@ async function readStream(
   return done;
 }
 
+type LessonTarget = { language: Language; session: string };
+
 export async function send(
   method: "GET" | "POST",
   body?: string,
   recording?: Recording,
   retry = false,
+  target?: LessonTarget,
 ) {
   if (busy) return;
   stop();
@@ -131,7 +136,7 @@ export async function send(
   lock(true);
   let updatedLocally = false;
   try {
-    updatedLocally = await request(method, body, recording, retry);
+    updatedLocally = await request(method, body, recording, retry, target ?? lesson());
   } finally {
     lock(false);
     if (method === "POST") {
@@ -147,9 +152,10 @@ async function request(
   body: string | undefined,
   recording: Recording | undefined,
   retry: boolean,
+  target: LessonTarget,
 ): Promise<boolean> {
   setStatus(recording ? "Lingua is listening…" : method === "POST" ? "Lingua is writing…" : "");
-  const { language, session } = lesson();
+  const { language, session } = target;
   const before = messages();
   let sent: ShownMessage | undefined;
   let payload: string | FormData | undefined = body;
@@ -191,22 +197,30 @@ async function request(
       if (response.status === 400) failure = await response.text();
       if (!response.ok) throw new Error();
       if (response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
-        streamedTurn = await readStream(response, (delta) => {
-          const atEnd = view.thread.scrollHeight - view.thread.scrollTop - view.thread.clientHeight < 48;
-          if (!streamBubble) {
-            setStatus("");
-            streamBubble = { role: "assistant", text: "", language, session, streaming: true };
-            setStreamingText(delta);
-            setMessages([...withUser, streamBubble]);
-          } else {
-            setStreamingText(streamText + delta);
-          }
-          streamText += delta;
-          if (atEnd) {
-            flush();
-            view.thread.scrollTop = view.thread.scrollHeight;
-          }
-        });
+        streamedTurn = await readStream(
+          response,
+          (delta) => {
+            const atEnd =
+              view.thread.scrollHeight - view.thread.scrollTop - view.thread.clientHeight < 48;
+            if (!streamBubble) {
+              setStatus("");
+              streamBubble = { role: "assistant", text: "", language, session, streaming: true };
+              setStreamingText(delta);
+              setMessages([...withUser, streamBubble]);
+            } else {
+              setStreamingText(streamText + delta);
+            }
+            streamText += delta;
+            if (atEnd) {
+              flush();
+              view.thread.scrollTop = view.thread.scrollHeight;
+            }
+          },
+          () => {
+            streamText = "";
+            setStreamingText("");
+          },
+        );
       } else {
         const result: Message[] = await response.json();
         if (
@@ -289,7 +303,7 @@ async function request(
       }
       saved = await saveRecording(session, user?.voice?.id ?? recording.id, recording.audio);
     }
-    show(history);
+    show(history, target);
     setStatus(saved ? "" : "Recording available until you close or reload this tab.");
     return false;
   }
@@ -328,9 +342,9 @@ export function select(
   setPlaybackLanguage(next);
   setDraft(drafts.get(id) ?? "");
   flush();
-  show([]);
+  show([], { language: next, session: id });
   const load = shouldFetch ?? (hasLesson(next, id) || id === savedId);
-  if (load) void send("GET");
+  if (load) void send("GET", undefined, undefined, false, { language: next, session: id });
 }
 
 export function forget(item: { id: string; language: Language }) {
@@ -394,13 +408,23 @@ export async function callLingua() {
 }
 
 export function openFirstLesson() {
+  const initialLanguage = language();
   const hasSavedSession = lessonId.test(savedId);
   const initialSession = hasSavedSession ? savedId : crypto.randomUUID();
-  select(language(), initialSession, hasSavedSession);
+  select(initialLanguage, initialSession, hasSavedSession);
   void refresh().then(() => {
-    if (hasSavedSession || userTouched || busy || messages().length > 0 || draft()) return;
-    const latest = latestLesson(language());
-    if (latest && latest !== lesson().session) select(language(), latest, true);
+    if (
+      hasSavedSession ||
+      userTouched ||
+      busy ||
+      lesson().session !== initialSession ||
+      lesson().language !== initialLanguage ||
+      messages().length > 0 ||
+      draft()
+    )
+      return;
+    const latest = latestLesson(initialLanguage);
+    if (latest && latest !== initialSession) select(initialLanguage, latest, true);
   });
   // Safari has no requestIdleCallback.
   window.setTimeout(() => void loadCalls().catch(() => {}), 500);

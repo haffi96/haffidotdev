@@ -56,23 +56,45 @@ let worker: Worker | undefined;
 let loaded: Language | undefined;
 let cancel: (() => void) | undefined;
 let activeLanguage: Language | undefined;
+let workerSeq = 0;
+let deviceQueue: Promise<unknown> = Promise.resolve();
+const pendingWorker = new Map<
+  number,
+  { resolve: (value: { pcm: Float32Array<ArrayBuffer>; starts?: number[] }) => void; reject: (err: Error) => void }
+>();
 
-// Bounded LRU cache of decoded clips so repeated taps, replays, and seeks are instant.
-const clipCache = new Map<string, Recording>();
-const maxCachedClips = 40;
+// Byte-capped LRU cache of decoded clips (24 MiB) so repeated taps, replays,
+// and seeks are instant without risking memory pressure on mobile devices.
+type CachedRecording = { recording: Recording; bytes: number };
+const clipCache = new Map<string, CachedRecording>();
+const maxCachedBytes = 24 * 1024 * 1024;
+let cachedBytes = 0;
+
+function clipSize(clip: AudioBuffer) {
+  return clip.length * clip.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
+}
 function getCachedClip(key: string) {
   const hit = clipCache.get(key);
   if (!hit) return;
   clipCache.delete(key);
   clipCache.set(key, hit);
-  return hit;
+  return hit.recording;
 }
-function setCachedClip(key: string, value: Recording) {
-  if (clipCache.has(key)) clipCache.delete(key);
-  clipCache.set(key, value);
-  if (clipCache.size > maxCachedClips) {
-    const oldest = clipCache.keys().next().value;
-    if (oldest !== undefined) clipCache.delete(oldest);
+function setCachedClip(key: string, recording: Recording) {
+  const bytes = clipSize(recording.clip);
+  if (bytes > maxCachedBytes) return;
+  const existing = clipCache.get(key);
+  if (existing) {
+    cachedBytes -= existing.bytes;
+    clipCache.delete(key);
+  }
+  clipCache.set(key, { recording, bytes });
+  cachedBytes += bytes;
+  while (cachedBytes > maxCachedBytes) {
+    const oldest = clipCache.entries().next().value;
+    if (!oldest) break;
+    clipCache.delete(oldest[0]);
+    cachedBytes -= oldest[1].bytes;
   }
 }
 
@@ -99,6 +121,8 @@ function unload() {
   worker?.terminate();
   worker = undefined;
   loaded = undefined;
+  for (const job of pendingWorker.values()) job.reject(new Error("Voice unavailable"));
+  pendingWorker.clear();
 }
 
 export const examplePace = () => (slow() ? "slow" : "normal");
@@ -199,34 +223,62 @@ async function neuralVoice(
     return recording;
   }
   if (!hasLinguaVoice(language)) throw new Error("Device voice unavailable");
-  if (loaded !== language) {
-    unload();
-    if (!current?.controls && !current?.source)
-      setStatus("Loading voice (up to 75 MiB)… Tap again to cancel.");
-    worker = new Worker("/speech/voice-worker.js", { type: "module" });
-    loaded = language;
-  }
-  const instance = worker!;
-  const { pcm, starts } = await new Promise<{ pcm: Float32Array<ArrayBuffer>; starts?: number[] }>(
-    (resolve, reject) => {
-      const timer = window.setTimeout(fail, 60000);
-      function fail() {
+  // Serialize Device worker requests and match replies by request ID so adjacent
+  // clips never overwrite each other's handlers or resolve out of order.
+  const runDevice = async () => {
+    signal.throwIfAborted();
+    if (loaded !== language) {
+      unload();
+      if (!current?.controls && !current?.source)
+        setStatus("Loading voice (up to 75 MiB)… Tap again to cancel.");
+      const nextWorker = new Worker("/speech/voice-worker.js", { type: "module" });
+      nextWorker.onerror = () => unload();
+      nextWorker.onmessage = ({ data }) => {
+        if (!data || typeof data.id !== "number") return;
+        const job = pendingWorker.get(data.id);
+        if (!job) return;
+        pendingWorker.delete(data.id);
+        if (data.error || !data.pcm) job.reject(new Error("Voice unavailable"));
+        else job.resolve({ pcm: data.pcm, starts: data.starts });
+      };
+      worker = nextWorker;
+      loaded = language;
+    }
+    const instance = worker!;
+    const id = ++workerSeq;
+    return new Promise<{ pcm: Float32Array<ArrayBuffer>; starts?: number[] }>((resolve, reject) => {
+      const fail = () => {
+        if (!pendingWorker.delete(id)) return;
         clearTimeout(timer);
-        cancel = undefined;
+        signal.removeEventListener("abort", onAbort);
+        if (cancel === onAbort) cancel = undefined;
         unload();
         reject(new Error("Voice unavailable"));
-      }
-      cancel = fail;
-      instance.onerror = fail;
-      instance.onmessage = ({ data }) => {
-        if (!data) return fail();
-        clearTimeout(timer);
-        cancel = undefined;
-        resolve(data instanceof Float32Array ? { pcm: data } : data);
       };
-      instance.postMessage({ language, phrase, slow });
-    },
-  );
+      const onAbort = () => fail();
+      const timer = window.setTimeout(fail, 60000);
+      cancel = onAbort;
+      signal.addEventListener("abort", onAbort, { once: true });
+      pendingWorker.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", onAbort);
+          if (cancel === onAbort) cancel = undefined;
+          resolve(value);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", onAbort);
+          if (cancel === onAbort) cancel = undefined;
+          reject(err);
+        },
+      });
+      instance.postMessage({ id, language, phrase, slow });
+    });
+  };
+  const task = deviceQueue.catch(() => {}).then(runDevice);
+  deviceQueue = task;
+  const { pcm, starts } = await task;
   // The Latin author's demo uses 22.05 kHz, the same rate as both Piper voices.
   const clip = ctx.createBuffer(1, pcm.length, 22050);
   clip.copyToChannel(pcm, 0);
@@ -498,8 +550,11 @@ export async function playClips(
     // Unlock playback on the original tap, before downloading speech data on mobile.
     const ctx = (context ??= new AudioContext());
     await ctx.resume();
-    // Pipeline up to 2 clips ahead in Cloud mode; Device mode synthesizes 1 at a time.
-    const prefetchAhead = mode() === "cloud" && !from.id ? 2 : 1;
+    // Keep at most 1 self-hosted container request in flight at a time so ordinary
+    // Read Aloud doesn't wake the cold overflow container; allow 2-clip prefetch
+    // for paid Aura-2 (Workers AI) narration.
+    const usesContainer = (part: Part) =>
+      !from.id && (part.example ? mode() === "cloud" : isKokoroSpeaker(voice));
     const loadPart = ({ phrase, example, words }: Part) =>
       from.id
         ? preview(ctx, from.id, language, phrase, signal).then((r) => ({ ...r, fallback: false }))
@@ -532,8 +587,15 @@ export async function playClips(
         });
       }
       schedule(i);
-      for (let ahead = 1; ahead <= prefetchAhead; ahead++) schedule(i + ahead);
       const { clip, fallback, starts } = await prepared[i]!;
+      // Once clip i is ready (freeing the container slot / Device worker), kick off
+      // the next clip immediately while clip i plays.
+      if (i + 1 < parts.length) {
+        schedule(i + 1);
+        if (i + 2 < parts.length && !usesContainer(parts[i + 1]!) && !usesContainer(parts[i + 2]!)) {
+          schedule(i + 2);
+        }
+      }
       pending = false;
       await ended;
       if (signal.aborted) return;

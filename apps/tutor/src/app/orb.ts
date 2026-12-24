@@ -119,7 +119,7 @@ function wake() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && (state !== "rest" || now.open > 0.002)) wake();
+  if (!document.hidden) wake();
 });
 canvas.addEventListener("webglcontextlost", (event) => {
   event.preventDefault();

@@ -17,6 +17,7 @@ const fixture = `
   export class Lesson extends TutorLesson {
     constructor(ctx, env) {
       let requests = 0;
+      let flakyFailed = false;
       const AI = {
         async run(model, input, { signal }) {
           const messages = input.messages;
@@ -27,6 +28,19 @@ const fixture = `
             return new ReadableStream({
               start(controller) {
                 signal.addEventListener("abort", () => controller.close());
+              },
+            });
+          }
+          if (text === "flaky" && !flakyFailed) {
+            flakyFailed = true;
+            const partial = "data: " + JSON.stringify({
+              id: "test", object: "chat.completion.chunk", model, created: 1,
+              choices: [{index: 0, delta: {role: "assistant", content: "PARTIAL "}, finish_reason: null}],
+            }) + "\\n\\n";
+            return new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(partial));
+                controller.error(new Error("dropped mid-stream"));
               },
             });
           }
@@ -44,7 +58,14 @@ const fixture = `
   export default {
     fetch(request, env) {
       const limit = {limit: async () => ({success:true})};
-      return worker.fetch(request, { ...env, CHAT_LIMIT: limit, VOICE_LIMIT: limit, CALL_LIMIT: limit });
+      const ASSETS = {
+        fetch: async (req) => {
+          const url = req instanceof URL ? req : new URL(typeof req === "string" ? req : req.url);
+          if (url.pathname === "/") return new Response("<!doctype html><html lang='en'></html>", { headers: { "Content-Type": "text/html" } });
+          return new Response("asset:" + url.pathname);
+        },
+      };
+      return worker.fetch(request, { ...env, ASSETS, CHAT_LIMIT: limit, VOICE_LIMIT: limit, CALL_LIMIT: limit });
     }
   };
 `;
@@ -213,6 +234,33 @@ test(
     assert.equal(typeof donePayload.updated, "number");
     const afterStream = await request(path);
     assert.deepEqual(afterStream.slice(-2), donePayload.messages);
+    // A dropped model stream retried by OpenCode emits a reset and never duplicates partial text.
+    const retried = await mf.dispatchFetch(origin + path, {
+      method: "POST",
+      headers: { ...headers, Accept: "text/event-stream" },
+      body: "flaky",
+    });
+    assert.equal(retried.status, 200);
+    const flakySse = await retried.text();
+    assert.match(flakySse, /event: reset\ndata: null/);
+    const flakyDoneMatch = flakySse.match(/event: done\ndata: (.*)/);
+    assert.ok(flakyDoneMatch);
+    const flakyDone = JSON.parse(flakyDoneMatch[1]);
+    assert.equal(flakyDone.messages.at(-1).text.includes("PARTIAL"), false);
+    assert.deepEqual((await request(path)).slice(-2), flakyDone.messages);
+    // Static asset cache headers: immutable for hashed files, no-cache for unhashed boot, no-store for HTML.
+    const checkCache = async (assetPath, expected) => {
+      const res = await mf.dispatchFetch(origin + assetPath, { headers });
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get("Cache-Control"), expected);
+      await res.body?.cancel();
+    };
+    await checkCache("/app-AbCd1234.js", /immutable/);
+    await checkCache("/app-AbCd1234.css", /immutable/);
+    await checkCache("/app-call-session-Bcx-KDWe.js", /immutable/);
+    await checkCache("/boot.js", /no-cache/);
+    await checkCache("/speech/sample-english-fable.wav", /max-age=86400/);
+    await checkCache("/", /no-store/);
     // Reject spoofed internal stream markers from user input.
     const spoofed = await mf.dispatchFetch(origin + path, {
       method: "POST",

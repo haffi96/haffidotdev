@@ -41,24 +41,26 @@ async function synthesize({ language, phrase, slow, voice: choice = defaultVoice
 // Bound CPU and peak memory to one synthesis at a time for this single-learner app.
 let busy = false;
 let warmed = false;
+let warming = null;
 createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") return res.writeHead(204).end();
   if (req.method === "POST" && req.url === "/warm") {
     res.writeHead(204).end();
-    if (!warmed && !busy) {
-      warmed = true;
-      busy = true;
-      void warmLocal()
-        .catch(() => {
-          warmed = false;
+    if (!warmed && !warming && !busy) {
+      warming = warmLocal()
+        .then(() => {
+          warmed = true;
         })
+        .catch(() => {})
         .finally(() => {
-          busy = false;
+          warming = null;
         });
     }
     return;
   }
   if (req.method !== "POST" || !["/speak", "/audition", "/ipa"].includes(req.url)) return res.writeHead(404).end();
+  // Wait for an in-flight warm-up instead of rejecting the first real speech request with 429.
+  if (warming) await warming;
   if (busy) return res.writeHead(429).end();
   busy = true;
   try {

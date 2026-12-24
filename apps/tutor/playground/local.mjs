@@ -18,18 +18,26 @@ import { directory, paola, styles } from "./models.mjs";
 const require = createRequire(import.meta.url);
 let espeakModule;
 export function espeakWasm() {
-  return (espeakModule ??= readFile(require.resolve("espeak-ng/dist/espeak-ng.wasm")).then((bytes) =>
-    WebAssembly.compile(bytes),
-  ));
+  return (espeakModule ??= readFile(require.resolve("espeak-ng/dist/espeak-ng.wasm"))
+    .then((bytes) => WebAssembly.compile(bytes))
+    .catch((error) => {
+      espeakModule = undefined;
+      throw error;
+    }));
 }
 
 export function pronunciation(language, text) {
   return phonemes(basicVoices[language], speechInput(language, text));
 }
 
+async function runEspeak(options) {
+  let fail;
+  const aborted = new Promise((_, reject) => (fail = reject));
+  return Promise.race([espeak({ ...wasmOptions(await espeakWasm(), fail), ...options }), aborted]);
+}
+
 async function phonemes(voice, text) {
-  const { FS } = await espeak({
-    ...wasmOptions(await espeakWasm()),
+  const { FS } = await runEspeak({
     arguments: ["-q", "--ipa", "--phonout", "phones", "-v", voice, "--", text],
   });
   return new TextDecoder().decode(FS.readFile("phones")).trim().replace(/\s+/g, " ");
@@ -39,8 +47,7 @@ async function phonemes(voice, text) {
 // sentences don't pay multiple 18 MB WASM startups.
 async function phonemeBatch(voice, clauses) {
   if (clauses.length <= 1) return clauses.length ? [await phonemes(voice, clauses[0])] : [];
-  const { FS } = await espeak({
-    ...wasmOptions(await espeakWasm()),
+  const { FS } = await runEspeak({
     preRun: [(module) => module.FS.writeFile("in.txt", clauses.join("\n\n"))],
     arguments: ["-q", "--ipa", "--phonout", "phones", "-v", voice, "-f", "in.txt"],
   });
@@ -51,7 +58,9 @@ async function phonemeBatch(voice, clauses) {
     .map((line) => line.trim().replace(/\s+/g, " "))
     .filter(Boolean);
   if (lines.length === clauses.length) return lines;
-  return Promise.all(clauses.map((clause) => phonemes(voice, clause)));
+  const out = [];
+  for (const clause of clauses) out.push(await phonemes(voice, clause));
+  return out;
 }
 
 // eSpeak drops punctuation from IPA. Restore it for pauses and question intonation.

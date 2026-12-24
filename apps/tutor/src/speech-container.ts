@@ -92,8 +92,11 @@ export class Speech extends DurableObject<{ SPEECH: DurableObjectNamespace<Speec
         });
         break;
       } catch (error) {
+        const timedOut =
+          error instanceof DOMException &&
+          (error.name === "TimeoutError" || error.name === "AbortError");
+        if (timedOut || attempt > 0) throw error;
         this.ready = false;
-        if (attempt > 0) throw error;
       }
     }
     if (!reply.ok) return new Response(null, { status: reply.status });
