@@ -238,8 +238,10 @@ async function neuralVoice(
         const job = pendingWorker.get(data.id);
         if (!job) return;
         pendingWorker.delete(data.id);
-        if (data.error || !data.pcm) job.reject(new Error("Voice unavailable"));
-        else job.resolve({ pcm: data.pcm, starts: data.starts });
+        if (data.error || !data.pcm) {
+          unload();
+          job.reject(new Error("Voice unavailable"));
+        } else job.resolve({ pcm: data.pcm, starts: data.starts });
       };
       worker = nextWorker;
       loaded = language;

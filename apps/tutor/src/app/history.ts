@@ -16,14 +16,14 @@ const [filter, setFilter] = createSignal<Language | "all">("all");
 export { deleteFailed, filter, lessons, loading, search, setFilter, setSearch, unavailable };
 
 let revision = 0;
-const optimistic = new Map<string, LessonSummary>();
+const optimistic = new Map<string, { item: LessonSummary; at: number }>();
 function setLessons(next: LessonSummary[]) {
   current = next;
   publish(next);
 }
 
 export function upsertLesson(item: LessonSummary) {
-  optimistic.set(item.id, item);
+  optimistic.set(item.id, { item, at: Date.now() });
   setLessons(
     [item, ...current.filter((existing) => existing.id !== item.id)].sort(
       (a, b) => b.updated - a.updated,
@@ -49,15 +49,15 @@ export async function refresh() {
       if (request !== revision) return;
       missing = (response.headers.get("X-Lingua-Unavailable") ?? "").split(",").filter(isLanguage);
       // Keep the last good rows for failed languages, plus any optimistic upsert
-      // newer than this request so a late /history response never drops a fresh turn.
+      // newer than this request (using local clock to avoid client/server clock skew).
       const merged = new Map<string, LessonSummary>();
       for (const item of current) {
         if (missing.includes(item.language)) merged.set(item.id, item);
       }
       for (const item of data) merged.set(item.id, item);
-      for (const [id, item] of optimistic) {
+      for (const [id, { item, at }] of optimistic) {
         const server = merged.get(id);
-        if (item.updated >= startedAt && (!server || server.updated < item.updated)) {
+        if (at >= startedAt && (!server || server.updated < item.updated)) {
           merged.set(id, item);
         } else {
           optimistic.delete(id);
