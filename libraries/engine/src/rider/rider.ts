@@ -6,7 +6,7 @@ import { boardMesh } from "./board.ts";
 import { jointIndex, JOINTS, Pose, skeletonFor } from "./skeleton.ts";
 import type { Character } from "./cast.ts";
 import { BOARDS, DEFAULT_GEAR, OUTFITS, palette, type Gear } from "./gear.ts";
-import { BROW, edgesWgsl, EYE, EYE_RADIUS, FACE, HAIR, LID, OUTFIT } from "./landmarks.ts";
+import { BROW, edgesWgsl, EYE, EYE_RADIUS, FACE, HAIR, LID, OUTFIT, PART } from "./landmarks.ts";
 import type { RiderMesh } from "./sculpt.ts";
 import { KIND, POINTS, PRECISION, type Strands } from "./strands.ts";
 
@@ -725,6 +725,12 @@ const upload = (device: GPUDevice, meshes: RiderMesh[]): Buffers => {
 
 type Pipelines = Record<"solid" | "strands" | "solidShadow" | "strandsShadow", GPURenderPipeline>;
 
+type RiderOptions = {
+  board?: boolean;
+  /** Tuck hair under headgear while retaining brows and lashes. */
+  hair?: boolean;
+};
+
 export class Rider implements Actor {
   static #pipelineCache = new WeakMap<ActorContext, Promise<Pipelines>>();
   readonly pose: Pose;
@@ -741,7 +747,7 @@ export class Rider implements Actor {
   #pipelines: Pipelines;
   #group: Record<keyof Pipelines, GPUBindGroup>;
 
-  private constructor(c: ActorContext, who: Character, mesh: RiderMesh, pipelines: Pipelines) {
+  private constructor(c: ActorContext, who: Character, mesh: RiderMesh, pipelines: Pipelines, options: RiderOptions) {
     const { device } = c.gpu;
     this.character = who;
     this.pose = new Pose(skeletonFor(who.build), who.style);
@@ -752,8 +758,13 @@ export class Rider implements Actor {
       ...k.hair, Number(who.hair === "knot"), ...k.hairTips, 1, ...k.iris, 1,
     ], BONES * 8 + 4);
     this.equip();
-    this.#mesh = upload(device, [mesh, boardMesh(JOINTS.length)]);
-    if (mesh.strands) this.#strands = ribbons(device, mesh.strands, c.detail);
+    if (options.hair === false) {
+      // Each triangle uses one material. Leave the shared source mesh intact.
+      const indices = mesh.indices.filter((_, i) => mesh.paint[mesh.indices[i - i % 3]! * 4] !== PART.hair);
+      mesh = { ...mesh, indices };
+    }
+    this.#mesh = upload(device, options.board === false ? [mesh] : [mesh, boardMesh(JOINTS.length)]);
+    if (mesh.strands) this.#strands = ribbons(device, mesh.strands, options.hair === false ? 0 : c.detail);
     this.#bones = device.createBuffer({ size: FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.#pipelines = pipelines;
     const shared = [{ binding: 0, resource: { buffer: c.frame } }, { binding: 1, resource: { buffer: this.#bones } }];
@@ -777,13 +788,13 @@ export class Rider implements Actor {
     ], FLOATS - 16);
   }
 
-  static async create(c: ActorContext, who: Character, mesh: RiderMesh) {
+  static async create(c: ActorContext, who: Character, mesh: RiderMesh, options: RiderOptions = {}) {
     let pipelines = this.#pipelineCache.get(c);
     if (!pipelines) {
       pipelines = this.#compile(c);
       this.#pipelineCache.set(c, pipelines);
     }
-    return new Rider(c, who, mesh, await pipelines);
+    return new Rider(c, who, mesh, await pipelines, options);
   }
 
   static async #compile(c: ActorContext): Promise<Pipelines> {

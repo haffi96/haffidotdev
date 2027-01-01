@@ -111,9 +111,8 @@ body {
   padding: max(0.75rem, env(safe-area-inset-top)) max(clamp(1rem, 4vw, 4rem), env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(clamp(1rem, 4vw, 4rem), env(safe-area-inset-left));
 }
 .hub-cover {
-  margin-top: 0.75rem;
-  min-height: clamp(22rem, 53svh, 46rem);
-  padding: clamp(1.25rem, 3.5vw, 3rem);
+  min-height: clamp(15rem, 39svh, 32rem);
+  padding: clamp(1.25rem, 2.8vw, 2.4rem);
 }
 .award {
   top: calc(max(1rem, env(safe-area-inset-top)) + 3.4rem);

@@ -1,14 +1,8 @@
-import { emptyCareer, restore, update, type Career, type Goal, type Result } from "@haffi/engine/progress";
+import { emptyCareer, update, type Career, type Goal, type Result } from "@haffi/engine/progress";
 import type { GameEvent } from "../play/messages.ts";
 import { BREAKS, type BreakName } from "./location.ts";
 
-const key = "games.career.v1";
-export const readCareer = () => {
-  try { return restore(localStorage.getItem(key)); } catch { return emptyCareer(); }
-};
-export const saveCareer = (career: Career) => {
-  try { localStorage.setItem(key, JSON.stringify(career)); } catch { /* Continue in memory. */ }
-};
+import { saveCareer } from "../career.ts";
 
 const goal = (id: string, title: string, objective: string, metric: string, target: number): Goal =>
   ({ id: "surf." + id, title, objective, metric: "surf." + metric, target });

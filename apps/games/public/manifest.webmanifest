@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Haffi Games",
   "short_name": "Games",
-  "description": "Pick a surf break, chase a barrel and land your next trick.",
+  "description": "Surf a barrel or race the rapids at Cascade Gorge.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -13,5 +13,5 @@
     { "src": "/games-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/games-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "shortcuts": [{ "name": "Surf", "url": "/surf" }]
+  "shortcuts": [{ "name": "Surf", "url": "/surf" }, { "name": "Kayak", "url": "/kayak" }]
 }

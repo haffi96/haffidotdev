@@ -1,7 +1,8 @@
+import { readCareer } from "../career.ts";
 import { haffiDomain } from "@haffi/shared";
 import { createSignal, For, Show } from "solid-js";
 import { BREAK_INFO, BREAKS } from "../surf/location.ts";
-import { challenges, completed, readCareer } from "../surf/career.ts";
+import { challenges, completed } from "../surf/career.ts";
 import { Logbook, Rank } from "./Logbook.tsx";
 import { Install } from "./Install.tsx";
 
@@ -24,17 +25,23 @@ export const Hub = () => {
           <Install />
         </div>
       </header>
-      <section class="hub-cover relative isolate flex flex-col justify-end overflow-hidden">
-        <img src="/surf.jpg" alt="" class="absolute inset-0 -z-20 size-full object-cover object-[38%_50%]" />
-        <div class="shade absolute inset-0 -z-10" />
-        <div class="flex flex-wrap items-end justify-between gap-5">
-          <div>
-            <h2 class="display text-[clamp(5rem,17vw,12rem)]">Surf</h2>
-            <p class="mt-3 font-medium">Three breaks. Nine challenges.</p>
-          </div>
-          <a href="/surf" class="display inline-flex items-center gap-6 bg-coral px-7 py-4 text-2xl text-deep hover:bg-marigold">Play Surf <Arrow /></a>
-        </div>
-      </section>
+      <div class="mt-4 grid gap-3 md:grid-cols-2">
+        <For each={[
+          { title: "Surf", path: "surf", text: "Three breaks · Nine challenges" },
+          { title: "Kayak", path: "kayak", text: "Cascade Gorge · 480 m time trial" },
+        ]}>{game =>
+          <a href={"/" + game.path} aria-label={"Play " + game.title}
+            class="hub-cover group relative isolate flex flex-col justify-end overflow-hidden">
+            <img src={"/" + game.path + ".jpg"} alt="" class="absolute inset-0 -z-20 size-full object-cover" />
+            <div class="shade absolute inset-0 -z-10" />
+            <div class="flex items-end justify-between gap-2">
+              <h2 class="display text-[clamp(4rem,9vw,8rem)]">{game.title}</h2>
+              <span class="mb-1 bg-coral p-4 text-deep group-hover:bg-marigold"><Arrow /></span>
+            </div>
+            <p class="mt-3 font-medium">{game.text}</p>
+          </a>
+        }</For>
+      </div>
       <section aria-label="Surf breaks" class="py-6">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 class="display text-3xl">Choose a break</h2>
@@ -58,7 +65,7 @@ export const Hub = () => {
         </div>
       </section>
       <footer class="flex flex-wrap justify-between gap-2 border-t border-cream/20 pt-4 text-sm text-cream/75">
-        <p>On deck · Kayak, Paddle board, Snowboard</p>
+        <p>On deck · Paddle board, Snowboard</p>
         <span>games.{haffiDomain}</span>
       </footer>
       <Show when={log()}><Logbook career={career} close={() => setLog(false)} /></Show>

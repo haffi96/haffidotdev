@@ -1,4 +1,5 @@
-import { readCareer, SurfLog, challenges, completed } from "../surf/career.ts";
+import { readCareer } from "../career.ts";
+import { SurfLog, challenges, completed } from "../surf/career.ts";
 import { Logbook } from "./Logbook.tsx";
 import { SPACING } from "@haffi/engine/surface/swell";
 import { audioSession } from "@haffi/engine/audio/sound";

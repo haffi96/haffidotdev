@@ -43,17 +43,23 @@ jobs:
             --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}"
 
       # A new custom domain can still be waiting for its TLS certificate after deploy.
-      - name: Verify Surf is live on the preview domain
+      - name: Verify Surf and Kayak are live on the preview domain
         working-directory: apps/games/dist
         timeout-minutes: 10
         run: |
           entry=$(basename assets/index-*.js)
+          kayak=$(basename assets/Kayak-*.js)
           while true; do
             if curl -fsS --max-time 15 -H 'Accept: text/html' -H 'Sec-Fetch-Mode: navigate' \
                  "https://$PREVIEW_DOMAIN/surf" -o "$RUNNER_TEMP/surf.html" &&
                grep -Fq "/assets/$entry" "$RUNNER_TEMP/surf.html" &&
                curl -fsS --max-time 15 "https://$PREVIEW_DOMAIN/assets/$entry" -o "$RUNNER_TEMP/surf.js" &&
-               cmp -s "assets/$entry" "$RUNNER_TEMP/surf.js"; then
+               cmp -s "assets/$entry" "$RUNNER_TEMP/surf.js" &&
+               curl -fsS --max-time 15 -H 'Accept: text/html' -H 'Sec-Fetch-Mode: navigate' \
+                 "https://$PREVIEW_DOMAIN/kayak" -o "$RUNNER_TEMP/kayak.html" &&
+               grep -Fq "/assets/$entry" "$RUNNER_TEMP/kayak.html" &&
+               curl -fsS --max-time 15 "https://$PREVIEW_DOMAIN/assets/$kayak" -o "$RUNNER_TEMP/kayak.js" &&
+               cmp -s "assets/$kayak" "$RUNNER_TEMP/kayak.js"; then
               break
             fi
             echo "Waiting for https://$PREVIEW_DOMAIN/surf to serve $entry"
@@ -65,6 +71,6 @@ jobs:
         with:
           header: preview-games
           message: |
-            **[Play Surf](https://${{ env.PREVIEW_DOMAIN }}/surf)** · [Games home](https://${{ env.PREVIEW_DOMAIN }}/)
+            **[Play Kayak](https://${{ env.PREVIEW_DOMAIN }}/kayak)** · **[Play Surf](https://${{ env.PREVIEW_DOMAIN }}/surf)** · [Games home](https://${{ env.PREVIEW_DOMAIN }}/)
 
             Deployed `${{ github.event.pull_request.head.sha }}`

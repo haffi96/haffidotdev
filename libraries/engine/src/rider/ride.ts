@@ -99,7 +99,7 @@ export const limb = (pose: Pose, upper: number, lower: number, end: number, midd
 };
 
 /** Bends a two-bone limb so that its end reaches `target`, with the middle joint pushed towards `pole`. */
-const reach = (pose: Pose, upper: number, lower: number, end: number, target: Vec3, pole: Vec3, bindPole: Vec3) => {
+export const reach = (pose: Pose, upper: number, lower: number, end: number, target: Vec3, pole: Vec3, bindPole: Vec3) => {
   const { offset: OFFSET } = pose.skeleton;
   const root = pose.position[upper]!;
   const a = length(OFFSET[lower]!);
