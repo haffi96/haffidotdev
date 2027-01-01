@@ -1,3 +1,4 @@
+import { sunlightWgsl, materialWgsl } from "../gpu/light.wgsl.ts";
 /** Draws a rider and the board under them, skinned on the GPU. */
 import { frameWgsl, skyLookupWgsl } from "../gpu/device.ts";
 import type { Actor, ActorContext } from "../renderer.ts";
@@ -12,7 +13,7 @@ import { KIND, POINTS, PRECISION, type Strands } from "./strands.ts";
 
 const BONES = JOINTS.length + 1;
 /** Half width of a strand whose look says 1, metres. */
-const WIDEST = 0.00128;
+const WIDEST = 0.00093;
 const FLOATS = BONES * 8 + 11 * 4;
 
 const skinWgsl = /* wgsl */ `
@@ -42,6 +43,14 @@ struct Hair {
   @location(4) weights: vec4f,
   @location(5) look: vec4f,     // kind, random, width, way along
 }
+fn flutter(v: In) -> vec3f {
+  if (v.paint.x != 0u) { return v.position; }
+  let p = v.position / bones.build.x;
+  let hem = select(${OUTFIT.springsuit.hem}, ${OUTFIT.boardshorts.hem}, bones.build.z > .5);
+  let band = smoothstep(.072, .006, abs(p.y-hem)) * smoothstep(.26,.18,abs(p.x));
+  let ripple = sin(p.x*72. + p.z*47. + frame.wave.w*11.) + .5*sin(p.y*90. - frame.wave.w*17.);
+  return v.position + v.normal.xyz * band * ripple * select(.0015,.005,bones.build.z>.5) * frame.optics.y;
+}
 fn turn(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 // Blending dual quaternions keeps elbows and knees from collapsing the way blended matrices do.
 fn posed(joints: vec4u, weights: vec4f, position: vec3f, normal: vec3f) -> Posed {
@@ -60,7 +69,7 @@ fn posed(joints: vec4u, weights: vec4f, position: vec3f, normal: vec3f) -> Posed
 `;
 
 const shadowWgsl = frameWgsl + skinWgsl + /* wgsl */ `
-@vertex fn vs(v: In) -> @builtin(position) vec4f { return frame.shadow * vec4f(posed(v.joints, v.weights, v.position, v.normal.xyz).position, 1.0); }
+@vertex fn vs(v: In) -> @builtin(position) vec4f { return frame.shadow * vec4f(posed(v.joints, v.weights, flutter(v), v.normal.xyz).position, 1.0); }
 @vertex fn hair(v: Hair) -> @builtin(position) vec4f {
   let p = posed(v.joints, v.weights, v.position, v.normal.xyz);
   let side = normalize(cross(turn(p.turn, v.tangent.xyz), frame.sun.xyz) + vec3f(1e-5));
@@ -70,7 +79,7 @@ const shadowWgsl = frameWgsl + skinWgsl + /* wgsl */ `
 const f = (n: number) => n.toFixed(5);
 const v = (p: readonly number[]) => `vec3f(${p.map(f).join(", ")})`;
 
-const riderWgsl = frameWgsl + skinWgsl + /* wgsl */ `
+const riderWgsl = frameWgsl + sunlightWgsl + materialWgsl + skinWgsl + /* wgsl */ `
 @group(0) @binding(2) var skyMap: texture_2d<f32>;
 @group(0) @binding(3) var skySampler: sampler;
 @group(0) @binding(4) var shadowMap: texture_depth_2d;
@@ -134,7 +143,7 @@ fn blink(position: vec3f) -> vec3f {
   return position + vec3f(0.0, shift, arc) * bones.build.x;
 }
 @vertex fn vs(v: In) -> Out {
-  var bind = v.position;
+  var bind = flutter(v);
   if (v.paint.x == 1u) { bind = blink(bind); }
   let p = posed(v.joints, v.weights, bind, v.normal.xyz);
   var o: Out;
@@ -161,7 +170,7 @@ fn strandLight(position: vec3f, N: vec3f, open: f32) -> vec4f {
   let V = normalize(frame.eye.xyz - position); let L = frame.sun.xyz;
   let skyVis = bones.light.x; let sunVis = bones.light.y;
   let nl = dot(N, L); let nv = max(dot(N, V), 0.0);
-  let shadow = shadowAt(position, N, true) * sunVis;
+  let shadow = shadowAt(position, N, true) * sunlight(position) * sunVis;
   let sun = frame.sunColor.rgb * 0.3 * max((nl + 0.3) / 1.3, 0.0) * shadow * (0.56 + 0.44 * open);
   let water = mix(vec3f(0.03, 0.2, 0.24), vec3f(0.05, 0.3, 0.34), sunVis) * (0.5 + 0.5 * skyVis);
   let hemi = mix(water, frame.ambient.rgb * (0.25 + 0.75 * skyVis), N.y * 0.5 + 0.5);
@@ -261,7 +270,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
   let out = max(max(sleeve, hem), collar);
   let suit = edge(out);
   // Skin, redder over knees and elbows where bone sits close, paler inside the arms.
-  let rough = 0.52;
+  let rough = 0.58 + .065 * noise(p * 47.);
   let blood = falloff((p.y - 0.497) / 0.035) * step(0.0, p.z) + 0.6 * falloff((p.y - 0.09) / 0.03) + falloff((x - 0.35 - bones.build.y) / 0.028) * step(0.9, p.y) * smoothstep(0.0, -0.03, p.z);
   if (suit <= 0.0) { return Paint(flesh(p, blood), rough, 1.0, 0.62, pores(p)); }
   let yoke = 1.386 - 0.034 * smoothstep(0.02, 0.14, x) - p.y;
@@ -490,14 +499,6 @@ fn boardPaint(p: vec3f, n: vec3f) -> Paint {
   return Paint(c, rough, 0.0, mix(1.0, 0.2, pad), vec3f());
 }
 
-/** One highlight: how much of a light comes back off a surface this rough. */
-fn glint(nh: f32, nl: f32, nv: f32, vh: f32, rough: f32) -> f32 {
-  let a2 = pow(rough, 4.0);
-  let d = nh * nh * (a2 - 1.0) + 1.0;
-  let k = a2 * 0.5 + rough * 0.25;
-  return a2 / (PI * d * d) * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k)) * nl;
-}
-
 struct Surface { position: vec3f, flat: vec3f, grain: vec3f, bind: vec3f, open: f32, strand: f32, cloth: f32, eye: f32, board: f32 }
 
 fn shade(m: Paint, s: Surface) -> vec3f {
@@ -522,7 +523,7 @@ fn shade(m: Paint, s: Surface) -> vec3f {
   if (dot(N, V) < 0.0) { N = normalize(N - V * dot(N, V) * 1.02); }
   let L = frame.sun.xyz;
   let open = s.open * s.open;
-  let shadow = shadowAt(s.position, s.flat, s.strand > 0.5) * sunVis;
+  let shadow = shadowAt(s.position, s.flat, s.strand > 0.5) * sunlight(s.position) * sunVis;
   let nl = dot(N, L);
   // Wetness darkens cloth and hair.
   let albedo = m.color * mix(vec3f(1.0), vec3f(0.74, 0.76, 0.79), wet * (1.0 - m.skin * 0.8) * soft);
@@ -559,7 +560,7 @@ fn shade(m: Paint, s: Surface) -> vec3f {
     color += frame.sunColor.rgb * band * lit * (0.6 + wet * 0.6);
   } else {
     color += frame.sunColor.rgb * min(glint(nh, front, nv, vh, rough) * m.shine, 5.0) * shadow;
-    let gloss = max(film * 0.5, bead);
+    let gloss = max(film * mix(.45,.17,m.skin), bead);
     color += frame.sunColor.rgb * min(glint(nh, front, nv, vh, 0.2) * gloss, 3.0) * shadow;
   }
   let R = reflect(-V, N);
@@ -771,6 +772,7 @@ export class Rider implements Actor {
     const lit = [
       ...shared, { binding: 2, resource: c.sky.createView() }, { binding: 3, resource: c.skySampler },
       { binding: 4, resource: c.shadow.createView() }, { binding: 5, resource: c.shadowSampler },
+      { binding: 9, resource: c.landscape.createView() }, { binding: 10, resource: c.shadowSampler },
     ];
     const group = (name: keyof Pipelines, entries: GPUBindGroupEntry[]) => device.createBindGroup({ layout: pipelines[name].getBindGroupLayout(0), entries });
     this.#group = { solid: group("solid", lit), strands: group("strands", lit.filter(({ binding }) => binding !== 2 && binding !== 3)), solidShadow: group("solidShadow", shared), strandsShadow: group("strandsShadow", shared) };

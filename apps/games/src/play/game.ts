@@ -84,6 +84,7 @@ export class Game {
 
   private constructor(o: { renderer: Renderer; wave: ReturnType<typeof waveFor>; reducedMotion?: boolean; wake: Wake; id: RiderId; rider: Rider; emit: (event: GameEvent) => void }) {
     this.#renderer = o.renderer;
+    o.renderer.motion = !o.reducedMotion;
     this.#motion = !o.reducedMotion;
     this.#wave = o.wave;
     this.#wake = o.wake;

@@ -6,7 +6,7 @@ const sun = normalize([1, 0.145, 0.055]);
 
 /** The last hour of light, sun low down the line, framed by the opening of the barrel. */
 export const emeraldBay: Look = {
-  sun,
+  sun, grade: [1.12, .99, .88, 1.36],
   zenith: [0.027, 0.095, 0.17],
   horizon: [0.22, 0.33, 0.39],
   dusk: [0.94, 0.43, 0.19],
@@ -34,13 +34,13 @@ export const BREAK_INFO = {
 const looks: Record<BreakName, Look> = {
   bay: emeraldBay,
   point: {
-    sun: normalize([0.63, 0.81, 0.56]),
+    grade: [1, 1.02, 1.03, 1.32], sun: normalize([0.63, 0.81, 0.56]),
     zenith: [0.024, 0.18, 0.45], horizon: [0.42, 0.63, 0.76], dusk: [0.6, 0.85, 0.92],
     glow: [1.9, 1.8, 1.6], sunColor: [8.2, 7.7, 6.5], ambient: [0.36, 0.52, 0.63],
     cloudCover: 0.57, headlands: true, seed: 9.1, haze: 0.00042, exposure: 0.78,
   },
   outer: {
-    sun: normalize([0.77, 0.33, 0.46]),
+    grade: [.86, .98, 1.16, 1.16], sun: normalize([0.77, 0.33, 0.46]),
     zenith: [0.024, 0.064, 0.155], horizon: [0.20, 0.32, 0.46], dusk: [0.66, 0.48, 0.49],
     glow: [1.1, 0.64, 0.54], sunColor: [7.8, 6.7, 6.3], ambient: [0.28, 0.41, 0.57],
     cloudCover: 0.91, headlands: false, seed: 17.7, haze: 0.001, exposure: 0.91,

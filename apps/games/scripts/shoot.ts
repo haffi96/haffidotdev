@@ -56,7 +56,7 @@ const stop = (code: number) => {
     process.exit(code);
   }, 300);
 };
-const timer = setTimeout(() => (console.error("Timed out."), stop(1)), Number(process.env.SHOOT_TIMEOUT ?? 60000));
+const timer = setTimeout(() => (console.error("Timed out."), stop(1)), Number(process.env.SHOOT_TIMEOUT ?? (shots.some(s => s.video) ? 600000 : 60000)));
 
 const endpoint = await new Promise<string>((done) => {
   let text = "";
@@ -108,7 +108,13 @@ try {
   for (const { name, ...options } of shots) {
     try {
       const { png, errors, ...rest } = JSON.parse(await evaluate(`lab(${JSON.stringify(options)})`));
-      writeFileSync(join(folder, `${name}.png`), Buffer.from(png, "base64"));
+      const bytes = Buffer.from(png, "base64");
+      if (options.video) {
+        const movie = spawnSync(process.env.FFMPEG ?? "ffmpeg", [
+          "-v", "error", "-y", "-f", "ivf", "-i", "pipe:0", "-c", "copy", join(folder, name + ".webm"),
+        ], { input: bytes });
+        if (movie.status !== 0) throw movie.error ?? new Error(movie.stderr.toString());
+      } else writeFileSync(join(folder, name + ".png"), bytes);
       const round = (_: string, v: unknown) => (typeof v === "number" ? Math.round(v * 100) / 100 : v);
       console.log(name, JSON.stringify(rest, round), ...new Set(errors));
       failed += errors.length;

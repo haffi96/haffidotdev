@@ -27,7 +27,7 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1
   // Lifted a little towards the eye, so that the strip never sinks into the water mesh.
   let toEye = normalize(frame.eye.xyz - position);
   var clip = frame.viewProj * vec4f(position, 1.0);
-  let nearer = frame.viewProj * vec4f(position + toEye * 0.22, 1.0);
+  let nearer = frame.viewProj * vec4f(position + toEye * 0.075, 1.0);
   clip.z = nearer.z / nearer.w * clip.w;
   return Out(clip, uv, age, f32(hand));
 }
@@ -37,12 +37,12 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1
   let swirl = noise2(p * 0.73);
   let q = p + vec2f(swirl, noise2(p.yx + 7.1)) * 0.6;
   let fizz = noise2(q * 2.8) * 0.46 + noise2(q * 7.5) * 0.34 + noise2(p * 12.5) * 0.2;
-  let across = abs(v.uv.x + (swirl - 0.5) * 0.46);
+  let across = abs(v.uv.x + (swirl - 0.5) * 0.86);
   // Fingers stir a single soft line. The board leaves a ridge at each rail.
   let edge = (across - mix(0.49, 0.0, v.hand)) / mix(0.29, 0.54, v.hand);
-  let churn = (0.48 + 0.32 * exp(-edge * edge)) * smoothstep(1.0, 0.44, across);
-  let bubbles = smoothstep(0.68, 1.17, fizz * 0.75 + churn + (swirl - 0.5) * 0.46 - v.age * 0.65);
-  let a = bubbles * smoothstep(0.88, 0.19, v.age) * smoothstep(0.0, 0.018, v.age) * 0.82;
+  let churn = (0.33 + 0.39 * exp(-edge * edge)) * smoothstep(1.0, 0.44, across);
+  let bubbles = smoothstep(0.68, 1.17, fizz * 0.89 + churn + (swirl - 0.5) * 0.46 - v.age * 0.65);
+  let a = bubbles * smoothstep(0.98, 0.33, v.age) * smoothstep(0.0, 0.018, v.age) * 0.82;
   let lit = mix(vec3f(0.035, 0.22, 0.26), frame.ambient.rgb + frame.sunColor.rgb * vec3f(0.042, 0.069, 0.085), fizz);
   return vec4f(lit * a, a);
 }`;
@@ -64,13 +64,13 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1
   // Expose droplets along their ballistic path. Mist stays soft and round.
   let right = normalize(frame.right.xyz);
   let up = normalize(frame.up.xyz);
-  let axis = streakAxis(particle.velocity, right, up, grow, (1.0 - mist) * 0.003);
+  let axis = streakAxis(particle.velocity, right, up, grow, (1.0 - mist) * 0.007);
   let offset = axis * c.x + normalize(vec2f(-axis.y, axis.x)) * grow * c.y;
   let world = p + right * offset.x + up * offset.y;
   let toEye = frame.eye.xyz - p; let dist = length(toEye);
   let back = pow(max(dot(-toEye / dist, frame.sun.xyz), 0.0), 4.0);
   let lit = frame.ambient.rgb * 0.7 + frame.sunColor.rgb * (vec3f(0.035, 0.05, 0.052) + vec3f(0.12, 0.17, 0.17) * back);
-  let alpha = mix(0.61, 0.022, mist) * (1.0 - k) * smoothstep(grow + 0.25, grow * 2.0 + 0.9, dist);
+  let alpha = mix(0.47, 0.025, mist) * (1.0 - k) * smoothstep(grow + 0.25, grow * 2.0 + 0.9, dist);
   var o: Out;
   o.clip = frame.viewProj * vec4f(world, 1.0);
   // Tested for depth as if nearer the eye by its own size, so that the water does not slice it.
@@ -98,6 +98,7 @@ class Trail {
 
 export class Wake implements Actor {
   #wave: Breaker;
+  #field: ActorContext["trail"];
   #entry?: WaveEntry;
   #board = new Trail();
   #hand = new Trail();
@@ -114,6 +115,7 @@ export class Wake implements Actor {
   private constructor(c: ActorContext, wave: Breaker, strip: GPURenderPipeline, drops: GPURenderPipeline) {
     const { device } = c.gpu;
     this.#wave = wave;
+    this.#field = c.trail;
     const usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
     this.#buffers = {
       strip: device.createBuffer({ size: this.#strip.byteLength, usage }), drops: device.createBuffer({ size: this.#drops.byteLength, usage }),
@@ -201,6 +203,7 @@ export class Wake implements Actor {
   }
 
   #mark(trail: Trail, point: Vec3 | undefined, u: number, width: number, life: number, dt: number, start: number, sea?: SwellField) {
+    if (trail === this.#board) this.#field.data.fill(0);
     if (!point && !trail.links) return;
     const { time } = this.#wave;
     if (!sea) for (const p of trail.points) {
@@ -254,6 +257,7 @@ export class Wake implements Actor {
       const width = (places[Math.max(0, i - 1)]!.link.width + link.width + places[Math.min(places.length - 1, i + 1)]!.link.width) / 3;
       const side = normalize(cross(n, sub(b, a)));
       const age = (time - link.born) / life;
+      if (trail === this.#board && i % 2 === 0) this.#field.set(i / 2, p, width * (.72 + age * 2.2));
       // Taper the ends where contact began or ended.
       const end = Math.min(1, (places.length - 1 - i) / 3, point ? 1 : i / 3);
       put(mad(p, n, 0.03), side, width * (0.8 + 2.8 * age) * end, link.along, age);
@@ -270,7 +274,7 @@ export class Wake implements Actor {
     const r = () => next() * 2 - 1;
     for (let i = 0; i < drops; i++) {
       const v = add(scale(velocity, 0.45 + next() * 0.75), [r() * spread, next() * spread, r() * spread]);
-      const size = next() < mist ? 0.09 + next() * 0.07 : 0.005 + next() ** 4 * 0.022;
+      const size = next() < mist ? 0.09 + next() * 0.07 : 0.002 + next() ** 4 * 0.011;
       const back = next();
       this.#drops.set([from[0] + r() * radius - path[0] * back, from[1] + next() * radius * 0.5 - path[1] * back, from[2] + r() * radius - path[2] * back, this.#wave.time - next() * 0.016, v[0], v[1], v[2], size], this.#next * DROP);
       this.#next = (this.#next + 1) % DROPS;

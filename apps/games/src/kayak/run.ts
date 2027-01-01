@@ -12,7 +12,7 @@ import type { Mode, Notify, Session, Setup } from "./session.ts";
 const idle = { left: false, right: false, roll: false, back: false };
 type Craft = Awaited<ReturnType<typeof createBoat>>;
 
-function follow(frame: KayakFrame, aspect: number, reduced: boolean, menu: boolean, time: number): View {
+export function follow(frame: KayakFrame, aspect: number, reduced: boolean, menu: boolean, time: number): View {
   const [x, y, z] = frame.position;
   const narrow = clamp((1.4 - aspect) / 0.9, 0, 1);
   if (menu) {
@@ -56,6 +56,7 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
   const output = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device: gpu.device, format: output });
   const renderer = await Renderer.create(gpu, { look: riverLook, output, quality: setup.mobile ? QUALITY.medium : QUALITY.high });
+  renderer.motion = !setup.reduced;
   const boats = new Map<string, Promise<Craft>>();
   const load = (id: RiderId, ghost = false) => {
     const key = id + (ghost ? "-ghost" : "");
@@ -125,6 +126,7 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
     }
     tape?.sample(s);
     boat.update(s);
+    renderer.waterLevel = bedHeight(s.position[0], s.position[2]);
     river.update(s);
     renderer.actors.length = 2;
     renderer.actors[0] = river;

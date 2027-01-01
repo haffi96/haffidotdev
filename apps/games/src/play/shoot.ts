@@ -20,7 +20,7 @@ const device = async () => {
   gpu.device.addEventListener("uncapturederror", (e) => errors.push((e as GPUUncapturedErrorEvent).error.message));
   return gpu;
 };
-type Frame = { renderer: Renderer; draw: (target: GPUTextureView) => void };
+type Frame = { step?: () => void; renderer: Renderer; draw: (target: GPUTextureView) => void };
 
 const studio = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
@@ -64,7 +64,9 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
   game.camera(camera);
   const dt = 1 / 60;
   const aspect = o.width / o.height;
-  for (let t = 0; t < o.time; t += dt) {
+  let tick = 0;
+  const step = () => {
+    const t = tick++ * dt;
     const [, steer, pace, press] = script.find(([until]) => t < until) ?? [0, 0, 0];
     game.controls = { steer, pace, press: !!press };
     if (paddleAt !== undefined && t >= paddleAt) {
@@ -73,8 +75,53 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
     }
     game.advance(dt);
     game.settle(aspect, dt);
-  }
-  return { renderer: game.renderer, draw: (target) => game.draw(target, aspect, 0) };
+  };
+  while (tick < Math.round(o.time * 60)) step();
+  return { step, renderer: game.renderer, draw: (target) => game.draw(target, aspect, 0) };
+};
+
+const race = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
+  const { createRiver, riverLook } = await import("../kayak/river.ts");
+  const { createBoat } = await import("../kayak/boat.ts");
+  const { follow } = await import("../kayak/run.ts");
+  const { Kayak } = await import("../kayak/physics.ts");
+  const { center, gates, bedHeight } = await import("../kayak/course.ts");
+  const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
+  const renderer = await Renderer.create(gpu, { quality, look: riverLook, output: "rgba8unorm" });
+  const [river, boat] = await Promise.all([createRiver(renderer.context), createBoat(renderer.context, o.rider ?? "woman")]);
+  renderer.actors.push(river, boat);
+  const kayak = new Kayak();
+  // The clean line from kayak.test.ts, using only normal paddle inputs.
+  let last = 0, velocity = 0, tick = 0;
+  const keys = { left: false, right: false, back: false, roll: false };
+  const update = () => {
+    const s = kayak.frame();
+    renderer.waterLevel = bedHeight(s.position[0], s.position[2]);
+    river.update(s);
+    boat.update(s);
+    renderer.lens = Math.min(0.56, Math.acos(Math.cos(s.bank)) * 0.18);
+    return s;
+  };
+  let state = update();
+  const step = () => {
+    if (tick++ % 2 === 0) {
+      const [x, , z] = state.position;
+      const offset = x - center(z);
+      velocity += 0.24 * ((offset - last) * 30 - velocity);
+      last = offset;
+      const gate = gates[state.nextGate];
+      const error = (gate ? gate.x - center(gate.z) : 0) - offset - velocity * 1.1;
+      keys.left = error < 1.5;
+      keys.right = error > -1.5;
+    }
+    kayak.step(1 / 60, keys);
+    state = update();
+  };
+  while (tick < Math.round(o.time * 60)) step();
+  return { renderer, step, draw(target) {
+    const view = o.camera ?? follow(state, o.width / o.height, false, false, state.elapsed);
+    renderer.render(target, view, { position: state.position, radius: 2.4, speed: state.speed }, state.elapsed);
+  } };
 };
 
 export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
@@ -86,7 +133,10 @@ export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
   const { device: d } = gpu;
   const { width, height } = o;
   const started = performance.now();
-  const { renderer, draw } = await (o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o));
+  const { renderer, draw, step } = await (o.kayak ? race(gpu, o) : o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o)).catch(async error => {
+    await new Promise(done => setTimeout(done, 20));
+    throw new Error([error, ...errors.splice(0)].join("\n"));
+  });
   await d.queue.onSubmittedWorkDone();
   const loadMs = performance.now() - started;
   renderer.resize(width, height);
@@ -100,17 +150,33 @@ export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
   }
   const stride = Math.ceil((width * 4) / 256) * 256;
   const buffer = d.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-  const encoder = d.createCommandEncoder();
-  encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow: stride }, [width, height]);
-  d.queue.submit([encoder.finish()]);
-  await buffer.mapAsync(GPUMapMode.READ);
-  const source = new Uint8Array(buffer.getMappedRange());
-  const pixels = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) pixels.set(source.subarray(y * stride, y * stride + width * 4), y * width * 4);
-  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
-  const canvas = new OffscreenCanvas(width, height);
-  canvas.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
-  const blob = await canvas.convertToBlob({ type: "image/png" });
+  const read = async () => {
+    const encoder = d.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow: stride }, [width, height]);
+    d.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const source = new Uint8Array(buffer.getMappedRange());
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) pixels.set(source.subarray(y * stride, y * stride + width * 4), y * width * 4);
+    buffer.unmap();
+    return new ImageData(pixels, width, height);
+  };
+  let blob: Blob;
+  if (o.video) {
+    if (!step) throw new Error("Movies require a ride or kayak");
+    const { record } = await import("./video.ts");
+    blob = await record(width, height, Math.round(o.video * 60), async () => {
+      step();
+      draw(target.createView());
+      return read();
+    });
+  } else {
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext("2d")!.putImageData(await read(), 0, 0);
+    blob = await canvas.convertToBlob({ type: "image/png" });
+  }
+  buffer.destroy();
+  target.destroy();
   return { type: "shot", blob, gpuMs: renderer.gpuMs, passMs: renderer.passMs, loadMs, errors: errors.splice(0) };
 };
 

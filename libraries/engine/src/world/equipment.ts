@@ -1,3 +1,4 @@
+import { sunlightWgsl, materialWgsl } from "../gpu/light.wgsl.ts";
 /** Small rigid attachments, batched into one draw regardless of their number
  * of moving parts. Each part follows its own joint or physical object. */
 import { frameWgsl } from "../gpu/device.ts";
@@ -47,7 +48,7 @@ export class Equipment {
   }
 }
 
-const shader = frameWgsl + /* wgsl */ `
+const shader = frameWgsl + sunlightWgsl + materialWgsl + /* wgsl */ `
 struct Part { x: vec4f, y: vec4f, z: vec4f, origin: vec4f };
 @group(0) @binding(1) var<storage,read> parts: array<Part>;
 @group(0) @binding(2) var shadowMap: texture_depth_2d;
@@ -79,10 +80,8 @@ fn axes(b: Part) -> mat3x3f { return mat3x3f(b.x.xyz, b.y.xyz, b.z.xyz); }
   let q = frame.shadow * vec4f(v.p + n * .003, 1.);
   let uv = q.xy * vec2f(.5,-.5) + .5;
   let visible = textureSampleCompareLevel(shadowMap, compare, uv, q.z + .0002);
-  let light = frame.sunColor.rgb * visible * max(0., dot(sun, n));
-  let glint = pow(clamp(dot(n,normalize(sun + eye)),0.,1.), 88.) * v.shine;
-  let ambient = mix(vec3f(.11,.22,.25), frame.ambient.rgb, .55 + .45 * n.y);
-  let colour = v.colour * (ambient + light * .32) + glint * light + fresnel * frame.ambient.rgb * (.12 + v.shine);
+  let rough = clamp(.74 - v.shine*.82, .19, .77);
+  let colour = material(v.p,n,v.colour,rough,visible * sunlight(v.p),.96);
   return vec4f(colour, 1.);
 }
 `;
@@ -125,7 +124,8 @@ export async function equipment(c: ActorContext, mesh: Equipment, ghost = false)
     const entries: GPUBindGroupEntry[] = [
       { binding: 0, resource: { buffer: c.frame } }, { binding: 1, resource: { buffer: transforms } },
     ];
-    if (!shadow) entries.push({ binding: 2, resource: c.shadow.createView() }, { binding: 3, resource: c.shadowSampler });
+    if (!shadow) entries.push({ binding: 2, resource: c.shadow.createView() }, { binding: 3, resource: c.shadowSampler },
+      { binding: 9, resource: c.landscape.createView() }, { binding: 10, resource: c.shadowSampler });
     const group = device.createBindGroup({ layout: p.getBindGroupLayout(0), entries });
     return (pass: GPURenderPassEncoder) => {
       pass.setPipeline(p);

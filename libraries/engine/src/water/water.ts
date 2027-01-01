@@ -1,3 +1,5 @@
+import { trailWgsl } from "./trail.ts";
+import { sunlightWgsl, mirrorWgsl } from "../gpu/light.wgsl.ts";
 /** The sea: one sheet from horizon to horizon, dense near the camera, that folds over itself at the break. */
 import { bakeTexture, frameWgsl, skyLookupWgsl, type Gpu } from "../gpu/device.ts";
 import { noiseWgsl } from "../gpu/noise.wgsl.ts";
@@ -27,7 +29,7 @@ fn bake(uv: vec2f) -> vec4f {
   });
 
 /** Shapes the sheet once a frame, so that drawing it never has to work it out again. */
-export const sheetWgsl = frameWgsl + breakerWgsl(0, 1) + swellWgsl + /* wgsl */ `
+export const sheetWgsl = frameWgsl + trailWgsl + breakerWgsl(0, 1) + swellWgsl + /* wgsl */ `
 struct Point { position: vec4f, normal: vec4f, across: vec4f, light: vec4f }
 @group(0) @binding(2) var<storage, read_write> points: array<Point>;
 @group(0) @binding(3) var waves: texture_2d_array<f32>;
@@ -94,12 +96,15 @@ fn lumps(m: vec2f, t: f32) -> f32 {
   let t0 = frame.wave.w;
   let tear = sin(x * 2.3 + 1.0 + sin(x * 0.7) * 1.7 + t0 * 1.9) * 0.1 + sin(x * 4.1 + 4.0 - t0 * 3.1 + sin(x * 1.3) * 1.2) * 0.085 + sin(x * 6.7 + t0 * 4.3 + sin(x * 2.1)) * 0.06;
   p += vec3f(0.0, -max(tear, -0.04) * 1.15, 0.1 + tear * 0.7) * edge;
+  let trail = disturbance(p);
+  p += sheet.normal * (.047 * trail.x - .013 * trail.y) * smoothstep(.35,.95,distance(p,frame.board.xyz));
+  sheet.light.z = max(sheet.light.z, trail.x * .48 + trail.y * .38);
   points[id.x] = Point(vec4f(p, sheet.phase), vec4f(sheet.normal, u), vec4f(sheet.up.yz, sheet.material), vec4f(sheet.shape.w, sheet.light.xyz));
 }`;
 /** Floats per point of the sheet. */
 export const POINT = 16;
 
-export const waterWgsl = frameWgsl + waterOpticsWgsl + /* wgsl */ `
+export const waterWgsl = frameWgsl + sunlightWgsl + mirrorWgsl + waterOpticsWgsl + /* wgsl */ `
 @group(0) @binding(1) var skyMap: texture_2d<f32>;
 @group(0) @binding(2) var linearRepeat: sampler;
 @group(0) @binding(3) var waves: texture_2d_array<f32>;
@@ -172,7 +177,7 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
 
   let thickness = max(v.light.x, 0.0);
   let skyVis = clamp(v.light.y, 0.0, 1.0);
-  let sunVis = clamp(v.light.z, 0.0, 1.0) * shadowAt(v.position.xyz, N0);
+  let sunVis = clamp(v.light.z, 0.0, 1.0) * shadowAt(v.position.xyz, N0) * sunlight(v.position.xyz);
 
   // Foam: a threshold on the lace pattern, so that it breaks up instead of fading.
   let f0 = textureSample(foamMap, linearRepeat, m * vec2f(0.105, 0.07));
@@ -244,7 +249,7 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   // Neighbouring pixels can mirror parts of the sky far apart. Blur to match, or the clouds turn to speckle.
   let spreadR = max(length(dpdx(R)), length(dpdy(R))) * f32(textureDimensions(skyMap).x) / (2.0 * PI);
   let blur = log2(1.0 + sqrt(lost + 0.0006) * f32(textureDimensions(skyMap).x) * 0.22);
-  let mirrored = skyColor(R, max(blur, log2(spreadR + 1.0) + 0.3));
+  let mirrored = reflected(v.position.xyz,N,skyColor(R, max(blur, log2(spreadR + 1.0) + 0.3)));
   // Even when the roof hides the sky above, ripples mirror the bright mouth of the tube.
   let opening = smoothstep(0.84, 0.995, R.x) * smoothstep(0.35, 1.0, phase) * (1.0 - below);
   let inner = mix(ambient * vec3f(0.05, 0.22, 0.24) + glow * 0.42, mirrored, opening * 0.72);

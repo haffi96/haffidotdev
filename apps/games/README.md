@@ -134,3 +134,15 @@ Open `/surf?stats` for detail controls before a ride. Tap the frame rate during 
 - At ten minutes the panel marks the sample complete. Compare both fps and internal resolution scale. A steady frame rate with falling resolution can conceal a slowdown. **Copy report** includes both windows, the time to first barrel and whether the ten-minute mark was reached.
 - Run `pnpm shoot /tmp/surf-check '[]' --poses --parity` from this app to render silhouettes for Paddle, Pop-up, Carve and Landing. Each sheet uses the live mesh and shadow pipeline, with rows for Mara, Sol, Kai and Inés and columns from the nose, left, tail and right. Look for separated hands, planted feet on landing and readable outlines.
 - On the target phone, install Games, save for offline play, close all tabs, disconnect and relaunch. Enter a break, switch rider and start a ride. Reconnect, finish a ride, record a replay clip, then check both cancellation and completion in the native share sheet. Desktop file export alone cannot validate the phone's share sheet.
+
+For the river, set `kayak` to true. A repeatable controller paddles the clean
+race line with the normal simulation. Supply an absolute `camera` or leave it
+out for chase. For either sport, `video` records that many seconds after
+`time`, with 60 simulation frames per second and no UI. Chrome encodes VP9
+through WebCodecs. Install FFmpeg on PATH or set `FFMPEG` to its executable
+to mux the packets into WebM. Capture runs at the speed of readback and
+encoding. Use `frames` on a still to measure rendering independently.
+
+```sh
+pnpm shoot shots '[{"name":"race","kayak":true,"time":13,"width":2560,"height":1440,"video":3}]'
+```

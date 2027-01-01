@@ -1,7 +1,9 @@
+import { trailWgsl } from "@haffi/engine/water/trail";
+import { sunlightWgsl, mirrorWgsl, materialWgsl } from "@haffi/engine/gpu/light.wgsl";
 import { particlesWgsl } from "@haffi/engine/gpu/particles.wgsl";
 import { frameWgsl, skyLookupWgsl } from "@haffi/engine/gpu/device";
 
-export const riverWgsl = frameWgsl + /* wgsl */ `
+export const riverWgsl = frameWgsl + trailWgsl + sunlightWgsl + mirrorWgsl + materialWgsl + /* wgsl */ `
 @group(0) @binding(1) var skyMap: texture_2d<f32>;
 @group(0) @binding(2) var skySampler: sampler;
 @group(0) @binding(3) var noise: texture_2d<f32>;
@@ -26,6 +28,13 @@ struct Land {
   @location(2) @interpolate(flat) kind: f32,
 }
 
+@vertex fn occluder(@location(0) pos: vec4f) -> @builtin(position) vec4f {
+  return frame.landscape * vec4f(pos.xyz,1.);
+}
+@vertex fn mirrored(@location(0) pos: vec4f, @location(1) color: vec3f) -> Land {
+  let p = vec3f(pos.x, 2. * frame.optics.x - pos.y, pos.z);
+  return Land(frame.viewProj * vec4f(p,1.), pos.xyz, color, pos.w);
+}
 @vertex fn terrain(@location(0) pos: vec4f, @location(1) color: vec3f) -> Land {
   var p = pos.xyz;
   var tint = color;
@@ -67,17 +76,18 @@ struct Land {
     return vec4f(mix(c, vec3f(0.32, 0.52, 0.72), 0.35), 1.0);
   }
   let moss = textureSampleLevel(noise, repeat, vec2f(p.x + p.z * 0.76, p.y + p.z * 0.37) * vec2f(0.16, 0.43), mip);
+  let vis = sunlight(p + n * .08);
   var c = v.color;
   if (v.kind == 1.0) {
     // Pine crowns catch the back light around their fringes.
-    c *= (vec3f(0.23, 0.52, 0.57) + vec3f(1.55, 1.36, 0.64) * light)
+    c *= (vec3f(0.23, 0.52, 0.57) + vec3f(1.55, 1.36, 0.64) * light * vis)
         * (0.44 + 0.6 * moss.y + 0.65 * moss.w);
   } else {
     let strata = textureSampleLevel(noise, repeat, p.xz * 0.032 + p.y * vec2f(0.07, 0.6), mip);
     let surface = 0.29 + 0.54 * strata.w + 0.35 * moss.y + 0.34 * moss.w - 0.25 * strata.z;
     let lichen = smoothstep(0.68, 0.9, 0.4 * n.y + 0.8 * moss.w);
     c = mix(c, vec3f(0.16, 0.2, 0.047), lichen * 0.72);
-    c *= surface * (frame.ambient.rgb * (0.76 + 0.58 * n.y) + frame.sunColor.rgb * light * 0.22);
+    c = material(p,n,c * surface,.72,vis,.9);
   }
   return vec4f(haze(c, p), 1.0);
 }
@@ -99,9 +109,11 @@ struct Stream {
   let amp = 0.028 + 0.1 * position.w;
   let wave = sin(a) + 0.58 * sin(b);
   p.y += amp * wave;
+  let wake = disturbance(p);
+  p.y += (.068 * wake.x - .019 * wake.y) * smoothstep(.6,1.4,distance(p,frame.board.xyz));
   let slopes = slopeFlow.xy + amp * (cos(a) * vec2f(1.3, 1.7) + 0.58 * cos(b) * vec2f(-1.8, 2.5));
   let crest = position.w * smoothstep(0.55, 1.4, wave);
-  let foam = max(max(shore.x, crest), clamp(-slopeFlow.y * 1.56, 0.0, 1.0));
+  let foam = max(.94*wake.x + .67*wake.y, max(max(shore.x, crest), clamp(-slopeFlow.y * 1.56, 0.0, 1.0)));
   return Stream(frame.viewProj * vec4f(p, 1.0), p, slopes, slopeFlow.zw, vec4f(foam, shore.yz, position.w));
 }
 
@@ -126,7 +138,7 @@ fn drift(p: vec2f, flow: vec2f, t: f32) -> vec4f {
   let bounce = reflect(-eye, n);
   let sky = skyColor(normalize(vec3f(bounce.x, max(0.01, bounce.y), bounce.z)), 2.0);
   let trees = smoothstep(0.05, 0.24, bounce.y - abs(bounce.x) * 0.53 + 0.08 * broad.w);
-  let reflection = mix(vec3f(0.012, 0.062, 0.069), sky, trees);
+  let reflection = reflected(p,n,mix(vec3f(.032,.074,.092),sky,trees));
   let fresnel = 0.043 + 0.91 * pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0);
   let spec = pow(max(dot(bounce, frame.sun.xyz), 0.0), 210.0) * 3.6;
   let q = frame.shadow * vec4f(p, 1.0);
@@ -136,16 +148,14 @@ fn drift(p: vec2f, flow: vec2f, t: f32) -> vec4f {
   let shallow = v.air.y;
   let depth = mix(vec3f(0.005, 0.14, 0.183), vec3f(0.029, 0.42, 0.35), shallow);
   let caustics = 1.0 + shallow * (fine.z * 0.59 + broad.z * 0.38);
-  let light = (0.32 + 0.68 * shadow) * v.air.z;
+  let light = (0.29 + 0.71 * shadow * sunlight(p)) * v.air.z;
   let scatter = depth * caustics * (0.35 + 0.98 * light + broad.w * 0.33 + n.z * 0.27);
   var c = mix(scatter, reflection, fresnel) + frame.sunColor.rgb * spec * light;
-  // Bow waves, trailing V and short boiling patches at each blade.
+  // Bow waves and short boiling patches at each blade.
   let delta = p.xz - frame.board.xz;
   let aft = -dot(delta, boat.direction);
   let side = dot(delta, vec2f(boat.direction.y, -boat.direction.x));
-  let line = abs(side) - 0.32 - (aft + 0.52) * 0.24;
-  let wake = (1.0 - smoothstep(0.0, 0.20 + 0.07 * max(0.0, aft), abs(line))) * smoothstep(-1.0, 0.0, aft) *
-    (1.0 - smoothstep(0.0, 5.3, aft)) * smoothstep(0.1, 4.0, frame.board.w);
+  let wake = smoothstep(.16,.0,abs(abs(side)-.33)) * smoothstep(1.2,.3,abs(aft)) * smoothstep(.1,4.,frame.board.w);
   let stroke = select(boat.stroke.y, boat.stroke.x, side > 0.0);
   let pull = smoothstep(0.17, 0.76, mix(stroke, 1.0 - stroke, boat.reverse));
   let blade = 1.0 - smoothstep(0.04, 0.42, length(vec2f(abs(side) - 0.78, aft - pull * 0.82 + 0.45)));
@@ -202,10 +212,10 @@ fn rnd(x: f32) -> f32 {
   let velocity = vec3f(horizontal.x, (2.0 + 2.4 * b) * scale, horizontal.y);
   let particle = ballistic(p, velocity, life * t, vec3f(), vec3f(0.0,-9.81,0.0), 1.05);
   let droplet = c < 0.56;
-  let radius = scale * select(0.12 + t * 0.39, 0.012 + 0.031 * b, droplet);
+  let radius = scale * select(0.12 + t * 0.39, 0.004 + 0.011 * b, droplet);
   let right = normalize(frame.right.xyz);
   let up = normalize(frame.up.xyz);
-  let axis = streakAxis(particle.velocity, right, up, radius, 0.007);
+  let axis = streakAxis(particle.velocity, right, up, radius, 0.013);
   let corner = vec2f(f32(j & 1u), f32(j >> 1u)) * 2.0 - 1.0;
   let d = corner.x * axis + corner.y * vec2f(-axis.y, axis.x) * radius / max(0.0001, length(axis));
   let pos = particle.position + d.x * right + d.y * up;
@@ -217,6 +227,6 @@ fn rnd(x: f32) -> f32 {
   let d = length(v.uv);
   let air = 0.53 * smoothstep(0.0, 0.81, speckle.w + 0.42 * speckle.x - d);
   let alpha = v.amount.x * mix(air, 1.0 - smoothstep(0.25, 1.0, d), v.amount.z);
-  return vec4f(vec3f(0.82, 1.18, 1.36) * (0.85 + v.amount.z), alpha);
+  return vec4f((frame.ambient.rgb * 1.6 + frame.sunColor.rgb * (.058 + .062 * v.amount.z)), alpha);
 }
 `;

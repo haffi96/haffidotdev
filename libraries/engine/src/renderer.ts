@@ -1,3 +1,4 @@
+import { TrailField } from "./water/trail.ts";
 /** Draws one frame: shadow, scene, bloom, finish. Owns every GPU object, all created before play starts. */
 import { bakeSky, skyPassWgsl, type SkyLook } from "./world/sky.ts";
 import { bloomWgsl, finishWgsl, shaftsWgsl } from "./gpu/post.wgsl.ts";
@@ -28,13 +29,15 @@ export const QUALITY: Record<"low" | "medium" | "high", Quality> = {
   high: { name: "high", nx: 420, nu: 224, spray: 8000, samples: 4, sky: 8192, maxScale: 1, minScale: 0.5 },
 };
 
-export type Look = SkyLook & { ambient: Vec3; haze: number; exposure: number };
+export type Look = SkyLook & { ambient: Vec3; haze: number; exposure: number; grade?: [number, number, number, number] };
 
 export type View = { eye: Vec3; target: Vec3; up?: Vec3; /** Vertical field of view, radians. */ fov: number };
 
 /** Something drawn with its own pipelines, such as the rider. */
 export type Actor = {
   prepare(queue: GPUQueue): void;
+  cast?(pass: GPURenderPassEncoder): void;
+  reflect?(pass: GPURenderPassEncoder): void;
   shadow(pass: GPURenderPassEncoder): void;
   draw(pass: GPURenderPassEncoder): void;
   /** Drawn last, blended over the finished scene. */
@@ -45,6 +48,10 @@ export type ActorContext = {
   frame: GPUBuffer;
   sky: GPUTexture;
   shadow: GPUTexture;
+  trail: TrailField;
+  landscape: GPUTexture;
+  mirror: GPUTexture;
+  mirrorDepth: GPUTexture;
   samples: number;
   /** Share of fine detail, such as hair, that the device can afford. 0 to 1. */
   detail: number;
@@ -91,6 +98,8 @@ export class Renderer {
   passMs: number[] = [0, 0, 0, 0];
   /** Water on the lens, 0 to 1. */
   lens = 0;
+  waterLevel = 0;
+  motion = true;
   immersion = 0;
 
   ocean?: SwellField;
@@ -172,7 +181,17 @@ export class Renderer {
       wave && Waves.create(gpu),
       wave && bakeFoam(gpu),
     ]);
+    const tier = quality.name === "low" ? 0 : quality.name === "medium" ? 1 : 2;
+    const side = [768, 1280, 2048][tier]!;
+    const mirrorWidth = [320, 512, 896][tier]!;
+    const map = (label: string, w: number, h: number, format: GPUTextureFormat) => device.createTexture({
+      label, size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
     this.context = {
+      trail: new TrailField(),
+      landscape: map("sun visibility", side, side, "depth32float"),
+      mirror: map("reflected landscape", mirrorWidth, mirrorWidth / 2, "rgba16float"),
+      mirrorDepth: map("reflection depth", mirrorWidth, mirrorWidth / 2, "depth24plus"),
       gpu, frame: this.#frame, sky, shadow, samples: quality.samples, detail: quality.name === "low" ? 0.7 : quality.name === "medium" ? 0.85 : 1, sampler: repeat, skySampler, shadowSampler: compare,
     };
 
@@ -181,7 +200,7 @@ export class Renderer {
     const multisample = { count: quality.samples };
     const skyModule = module("sky", skyPassWgsl);
     const bloom = module("bloom", bloomWgsl);
-    const finish = module("finish", finishWgsl);
+    const finish = module("finish", quality.samples === 1 ? finishWgsl.replace("texture_depth_multisampled_2d", "texture_depth_2d") : finishWgsl);
     const shafts = module("shafts", shaftsWgsl);
     const post = (fragment: GPUFragmentState, vertex: GPUShaderModule, label: string) =>
       device.createRenderPipelineAsync({ label, layout: "auto", vertex: { module: vertex }, fragment });
@@ -250,6 +269,7 @@ export class Renderer {
       this.#groups.water = group(water, {
         0: frame, 1: sky.createView(), 2: repeat, 3: waves.texture.createView(), 4: foam.createView(),
         6: this.#shadowView, 7: compare, 8: skySampler,
+        9: this.context.landscape.createView(), 10: compare, 11: this.context.mirror.createView(), 12: this.#linear,
       });
       this.#groups.spray = group(spray, { 0: frame, 2: repeat, 4: foam.createView() });
       const work = (pipeline: GPUComputePipeline, items: number, resources: Record<number, GPUBindingResource>) => ({
@@ -289,7 +309,7 @@ export class Renderer {
     const both = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
     const scene = make("scene", width, height, hdr, both);
     const color = samples > 1 ? make("scene samples", width, height, hdr, GPUTextureUsage.RENDER_ATTACHMENT, samples) : scene;
-    const depth = make("depth", width, height, "depth32float", GPUTextureUsage.RENDER_ATTACHMENT, samples);
+    const depth = make("depth", width, height, "depth32float", both, samples);
     const views: GPUTextureView[] = [];
     for (let i = 0; i < BLOOM; i++)
       views.push(make(`bloom ${i}`, Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1)), hdr, both));
@@ -313,7 +333,7 @@ export class Renderer {
         layout: p.finish.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: this.#frame } }, { binding: 1, resource: scene },
-          { binding: 2, resource: views[0]! }, { binding: 3, resource: this.#linear },
+          { binding: 2, resource: views[0]! }, { binding: 3, resource: this.#linear }, { binding: 4, resource: depth },
         ],
       }),
     };
@@ -381,6 +401,18 @@ export class Renderer {
     d[77] = entry?.z ?? subject.position[2];
     d[78] = entry?.u ?? 41;
     d[79] = entry?.localZ ?? subject.position[2];
+    // Snap the distant light projection in shadow texels. The separate
+    // close map retains finger and paddle detail as the camera travels.
+    const focus = subject.position.map((x, i) => x + forward[i]! * 38) as Vec3;
+    const light = focus.map((x, i) => x + look.sun[i]! * 220) as Vec3;
+    const wide = mat4Mul(ortho(115, 1, 440), lookAt(light, focus));
+    const texels = this.context.landscape.width / 2;
+    for (const i of [12, 13]) wide[i] = Math.round(wide[i]! * texels) / texels;
+    d.set(wide, 80);
+    d.set((studio ? undefined : this.look.grade) ?? [1, 1, 1, 1.18], 96);
+    d.set([this.waterLevel, this.context.detail, Number(this.motion && !studio), 0], 100);
+    if (studio) d.fill(0, 104);
+    else d.set(this.context.trail.data, 104);
     device.queue.writeBuffer(this.#frame, 0, d);
     for (const actor of actors) actor.prepare(device.queue);
 
@@ -401,6 +433,19 @@ export class Renderer {
     }
     shape.end();
 
+    const world = encoder.beginRenderPass({
+      label: "landscape sun", colorAttachments: [],
+      depthStencilAttachment: { view: this.context.landscape.createView(), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
+    });
+    for (const actor of actors) actor.cast?.(world);
+    world.end();
+    const reflection = encoder.beginRenderPass({
+      label: "landscape mirror",
+      colorAttachments: [{ view: this.context.mirror.createView(), loadOp: "clear", storeOp: "store" }],
+      depthStencilAttachment: { view: this.context.mirrorDepth.createView(), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "discard" },
+    });
+    for (const actor of actors) actor.reflect?.(reflection);
+    reflection.end();
     const shadow = encoder.beginRenderPass({
       label: "shadow", colorAttachments: [], timestampWrites: stamp(1),
       depthStencilAttachment: { view: this.#shadowView, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
@@ -413,7 +458,7 @@ export class Renderer {
       colorAttachments: [{
         view: t.color, resolveTarget: t.resolve, loadOp: "clear", storeOp: t.resolve ? "discard" : "store",
       }],
-      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "discard" },
+      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
     });
     for (const actor of actors) actor.draw(main);
     const p = this.#pipelines;

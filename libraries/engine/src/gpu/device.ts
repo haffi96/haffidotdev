@@ -29,7 +29,7 @@ export const openGpu = async (): Promise<Gpu> => {
   };
 };
 
-export const FRAME_FLOATS = 80;
+export const FRAME_FLOATS = 200;
 
 /** Per-frame constants. `Renderer` fills the buffer in this order. */
 export const frameWgsl = /* wgsl */ `
@@ -48,6 +48,10 @@ struct Frame {
   board: vec4f,     // board position, speed
   ocean: vec4f,     // swell height, advance, breaker weight, water texture origin
   entry: vec4f,     // open-water X offset, world Z, sheet column and local Z at contact
+  landscape: mat4x4f,
+  grade: vec4f,
+  optics: vec4f, // water plane, detail tier, motion, reserved
+  trail: array<vec4f,24>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 `;
