@@ -1,7 +1,7 @@
 /**
  * Draws frames on this machine's GPU and saves them as images.
  *   pnpm shoot <folder> '<json array of shots>' [--no-build] [--parity]
- * Each shot is ShotOptions plus a `name`.
+ * Each shot is ShotOptions plus a `name`. A shot with `seconds` becomes a 60 fps video, which needs ffmpeg (or FFMPEG=/path/to/it).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import type { ShotOptions } from "../src/play/messages.ts";
 const began = performance.now();
 const mark = (label: string) => process.env.TRACE && console.log(label, Math.round(performance.now() - began));
 const [folder = "shots", json = "[]", ...flags] = process.argv.slice(2);
-const shots = JSON.parse(json) as (ShotOptions & { name: string })[];
+const shots = JSON.parse(json) as (ShotOptions & { name: string; seconds?: number })[];
 const app = resolve(import.meta.dirname, "..");
 if (!flags.includes("--no-build")) {
   for (const command of [["cast"], ["exec", "vite", "build", "--logLevel", "warn"]]) {
@@ -96,6 +96,14 @@ const call = (method: string, params: object) =>
 mkdirSync(folder, { recursive: true });
 let failed = 0;
 try {
+  socket.addEventListener("message", ({ data }) => {
+    const { method, params } = JSON.parse(String(data));
+    if (method === "Target.attachedToTarget") socket.send(JSON.stringify({ id: ++id, sessionId: params.sessionId, method: "Runtime.enable" }));
+    if (method === "Runtime.consoleAPICalled" && params.type === "error") console.error(...params.args.map((a: { value?: unknown }) => a.value));
+  });
+  // Shaders compile in the worker, whose console is separate from the page's.
+  await call("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+  await call("Runtime.enable", {});
   await call("Page.navigate", { url: `http://127.0.0.1:${port}/lab` });
   while ((await evaluate("location.pathname").catch(() => "")) !== "/lab") await new Promise((done) => setTimeout(done, 20));
   await evaluate(`new Promise(r => { const t = setInterval(() => window.lab && (clearInterval(t), r()), 20) })`);
@@ -105,8 +113,25 @@ try {
     console.log("CPU and GPU wave:", results);
     if (results.some((r) => r.worstMm > 20)) failed++;
   }
-  for (const { name, ...options } of shots) {
+  for (const { name, seconds, ...options } of shots) {
     try {
+      if (seconds) {
+        const out = join(folder, `${name}.mp4`);
+        const encoder = spawn(process.env.FFMPEG ?? "ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "60", "-i", "-",
+          "-c:v", "libx264", "-preset", "fast", "-crf", process.env.CRF ?? "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], { stdio: ["pipe", "inherit", "inherit"] });
+        const closed = new Promise<number | null>((done, fail) => encoder.on("close", done).on("error", fail));
+        const gpu: number[] = [];
+        for (let i = 0; i < seconds * 60; i++) {
+          const { png, errors, gpuMs } = JSON.parse(await evaluate(`film(${i ? "" : JSON.stringify(options)})`));
+          if (errors.length) throw new Error(errors[0]);
+          gpu.push(gpuMs);
+          if (!encoder.stdin.write(Buffer.from(png, "base64"))) await new Promise((done) => encoder.stdin.once("drain", done));
+        }
+        encoder.stdin.end();
+        if (await closed) throw new Error("ffmpeg failed");
+        console.log(out, `GPU ${(gpu.reduce((a, b) => a + b) / gpu.length).toFixed(2)} ms, worst ${Math.max(...gpu).toFixed(2)} ms`);
+        continue;
+      }
       const { png, errors, ...rest } = JSON.parse(await evaluate(`lab(${JSON.stringify(options)})`));
       writeFileSync(join(folder, `${name}.png`), Buffer.from(png, "base64"));
       const round = (_: string, v: unknown) => (typeof v === "number" ? Math.round(v * 100) / 100 : v);

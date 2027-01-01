@@ -28,6 +28,8 @@ export type ShotOptions = {
   stance?: { crouch?: number; lean?: number; side?: 1 | -1; bind?: boolean };
   /** Surf for `time` seconds first. Each entry holds its controls until its own time, then the next takes over. */
   ride?: { ocean?: boolean; paddleAt?: number; camera: CameraName; script: [until: number, steer: number, pace: number, press?: 0 | 1][] };
+  /** Paddle Cascade Gorge on autopilot, from `from` seconds into the run. `time` counts from there. */
+  kayak?: { from?: number; menu?: boolean };
   quality?: QualityName;
   scale?: number;
   /** Draw this many times, to measure GPU time. */
@@ -91,6 +93,7 @@ export type ToWorker =
   | GameCommand
   | { type: "start"; canvas: OffscreenCanvas; options: StartOptions }
   | { type: "shoot"; options: ShotOptions }
+  | { type: "film"; options?: ShotOptions }
   | { type: "parity" };
 
 export type FromWorker =

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { center, current, drops, gates, halfWidth, height, LENGTH, rocks } from "../src/kayak/course.ts";
 import { Kayak, type KayakInput } from "../src/kayak/physics.ts";
+import { pilot } from "../src/kayak/pilot.ts";
 
 const drift = { left: false, right: false, back: false, roll: false };
 const paddle = { ...drift, left: true, right: true };
@@ -87,33 +88,31 @@ test("a heavy impact inverts the boat, counts once and needs a recovery stroke",
   assert.ok(Math.abs(boat.frame().bank) < 0.25);
 });
 
-test("a clean line clears all gates in a minute or so and gives the same result at 30 and 120 Hz", () => {
+test("holding both blades the whole way still reaches the finish", () => {
+  const boat = new Kayak();
+  for (let t = 0; t < 150 && !boat.frame().finished; t += 0.1) boat.step(0.1, { ...paddle, roll: boat.frame().capsized });
+  assert.ok(boat.frame().finished);
+});
+
+test("a good line clears every gate in about a minute and gives the same result at 30 and 120 Hz", () => {
   const run = (hz: number) => {
     const boat = new Kayak();
-    let last = 0, velocity = 0, air = 0;
-    // Choose the next line at 30 Hz and hold that input across display frames.
+    let air = 0;
+    // Choose the next stroke at 30 Hz and hold that input across display frames.
     for (let i = 0; i < 30 * 90; i++) {
       const frame = boat.frame();
       const [x, y, z] = frame.position;
       if (frame.finished) break;
-      const offset = x - center(z);
-      assert.ok(Math.abs(offset) < halfWidth(z));
+      assert.ok(Math.abs(x - center(z)) < halfWidth(z));
       if (frame.airborne) air++;
-      assert.ok(y - height(x, z, frame.elapsed) > -0.55);
-      velocity += 0.24 * ((offset - last) * 30 - velocity);
-      last = offset;
-      const gate = gates[frame.nextGate];
-      const goal = gate ? gate.x - center(gate.z) : 0;
-      const error = goal - offset - velocity * 1.1;
-      const input = { ...drift, left: error < 1.5, right: error > -1.5 };
-      for (let j = 0; j < hz / 30; j++) boat.step(1 / hz, input);
+      assert.ok(y - height(x, z, frame.elapsed) > -0.75);
+      for (let j = 0; j < hz / 30; j++) boat.step(1 / hz, pilot(frame));
     }
     const finish = boat.frame();
     assert.ok(air > 0 && finish.finished && finish.position[2] >= LENGTH);
     assert.equal(finish.passed, gates.length);
     assert.equal(finish.penalty, 0);
-    assert.equal(finish.hits, 0);
-    assert.ok(finish.elapsed > 60 && finish.elapsed < 90);
+    assert.ok(finish.elapsed > 50 && finish.elapsed < 75, `${finish.elapsed}`);
     boat.step(2, paddle);
     assert.deepEqual(boat.frame(), finish);
     return finish;

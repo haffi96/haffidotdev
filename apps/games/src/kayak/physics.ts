@@ -85,6 +85,8 @@ export class Kayak {
   #flip = 0;
   #righting = false;
   #impact = 0;
+  /** How long the hull has been pinned against rock, seconds. */
+  #pinned = 0;
   #remaining = 0;
   #elapsed = 0;
   #nextGate = 0;
@@ -116,7 +118,7 @@ export class Kayak {
 
     // The stern tracks the current. A left catch pulls the bow to the
     // right (-X), with a stronger moment when only one blade is used.
-    const moment = side * pull * (this.#paddle.sweep ? 6.2 : 2.3);
+    const moment = side * pull * (this.#paddle.sweep ? 7.4 : 2.5);
     this.#turn += DT * (4.1 * (tangent - this.#yaw) - 3.1 * this.#turn - moment);
     this.#yaw += DT * this.#turn;
     const sx = Math.sin(this.#yaw);
@@ -125,7 +127,7 @@ export class Kayak {
     const rz = this.#vz - flow[2];
     const ahead = rx * sx + rz * sz;
     const slip = rx * sz - rz * sx;
-    const drive = this.#airborne ? 0 : pull * 6.7 - ahead * (0.66 + 0.11 * Math.abs(ahead));
+    const drive = this.#airborne ? 0 : pull * 8.6 - ahead * (0.62 + 0.1 * Math.abs(ahead));
     const keel = this.#airborne ? 0 : -slip * 3.8;
     this.#vx += DT * (sx * drive + sz * keel);
     this.#vz += DT * (sz * drive - sx * keel);
@@ -155,6 +157,7 @@ export class Kayak {
 
     // Closest point on the keel segment gives capsule contacts at the bow,
     // along the side and at the stern. A glancing blow kicks the hull round.
+    let touching = false;
     for (const rock of rocks) {
       const dz = rock.z - this.#z;
       const reach = rock.radius + RADIUS;
@@ -165,6 +168,7 @@ export class Kayak {
       const nz = arm * sz - dz;
       const d = Math.hypot(nx, nz);
       if (d >= reach) continue;
+      touching = true;
       const x = d ? nx / d : sz;
       const z = d ? nz / d : -sx;
       this.#x += x * (reach - d);
@@ -183,6 +187,19 @@ export class Kayak {
         this.#flip = x < 0 ? -1 : 1;
       }
     }
+    this.#free(touching);
+  }
+
+  /** Water piling up behind a pinned hull works it backwards and out towards the main flow. */
+  #free(touching: boolean) {
+    const slow = Math.hypot(this.#vx, this.#vz) < 2.5;
+    this.#pinned = touching && slow ? this.#pinned + DT : Math.max(0, this.#pinned - DT * 0.7);
+    if (this.#pinned < 0.5) return;
+    const push = Math.min(2, this.#pinned) * 7 * DT;
+    const side = Math.sign(center(this.#z) - this.#x) || 1;
+    this.#vx += side * push;
+    this.#vz -= push * 1.2;
+    this.#turn += side * push * 0.25;
   }
 
   #float(sx: number, sz: number) {
@@ -194,13 +211,14 @@ export class Kayak {
     const starboard = at(0, -RADIUS);
     const surface = (bow + stern + 2 * (port + starboard)) / 6;
     // Buoyancy can push upwards, but the water can't pull the hull down a ledge.
-    this.#vy += DT * Math.max(-9.81, (surface - this.#y) * 175 - this.#vy * 18);
+    this.#vy += DT * Math.max(-9.81, (surface - this.#y) * 140 - this.#vy * 13);
     this.#y += DT * this.#vy;
     this.#airborne = this.#y - surface > 0.46;
     const pitch = this.#airborne ? Math.atan2(-this.#vy, Math.max(1, this.#vz)) : Math.atan((stern - bow) / 2);
     this.#pitch += DT * 12 * (pitch - this.#pitch);
     if (!this.#flip) {
-      const heel = (port - starboard) * 0.74 - this.#turn * 0.19;
+      // Edge into the turn, and let waves rock the hull.
+      const heel = (port - starboard) * 0.9 - this.#turn * 0.27;
       this.#bank += DT * 8 * (heel - this.#bank);
       return;
     }

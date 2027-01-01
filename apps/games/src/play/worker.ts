@@ -20,6 +20,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         game.start();
         return send({ type: "ready" });
       case "shoot": return send(await (await import("./shoot.ts")).shoot(data.options));
+      case "film": return send(await (await import("./shoot.ts")).film(data.options));
       case "parity": return send(await (await import("./shoot.ts")).parity());
       default: if (game) command(game, data);
     }

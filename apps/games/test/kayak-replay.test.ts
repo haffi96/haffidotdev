@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Kayak } from "../src/kayak/physics.ts";
+import { pilot } from "../src/kayak/pilot.ts";
 import { archive, RaceTape, readRun } from "../src/kayak/replay.ts";
 
 const start = new Kayak().frame();
@@ -8,10 +9,11 @@ const start = new Kayak().frame();
 test("the full race replays from rest to the exact crossing, timed separately from penalties", () => {
   const boat = new Kayak();
   const tape = new RaceTape();
-  const checks = [10, 25, 45, 60];
+  const checks = [10, 25, 40, 50];
   const samples = [];
   for (let i = 1; i <= 120 * 90 && !boat.frame().finished; i++) {
-    boat.step(1 / 120, { left: true, right: true, back: false, roll: boat.frame().capsized });
+    // Paddle blindly at first, to miss gates, then follow the line home.
+    boat.step(1 / 120, { ...pilot(boat.frame()), ...(i < 120 * 16 && { left: true, right: true }) });
     const frame = boat.frame();
     tape.sample(frame);
     if (checks.includes(i / 120)) samples.push(frame);

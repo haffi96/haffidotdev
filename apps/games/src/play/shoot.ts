@@ -18,9 +18,18 @@ const device = async () => {
   if (gpu) return gpu;
   gpu = await openGpu();
   gpu.device.addEventListener("uncapturederror", (e) => errors.push((e as GPUUncapturedErrorEvent).error.message));
+  // A broken shader otherwise reports only that its pipeline failed.
+  const { device: d } = gpu;
+  const compile = d.createShaderModule.bind(d);
+  d.createShaderModule = (descriptor) => {
+    const module = compile(descriptor);
+    void module.getCompilationInfo().then(({ messages }) => messages.filter((m) => m.type === "error").forEach((m) =>
+      console.error(`${descriptor.label} ${m.lineNum}: ${m.message}\n${descriptor.code.split("\n")[m.lineNum - 1]}`)));
+    return module;
+  };
   return gpu;
 };
-type Frame = { renderer: Renderer; draw: (target: GPUTextureView) => void };
+type Frame = { renderer: Renderer; draw: (target: GPUTextureView) => void; /** Plays on by this many seconds. */ advance?: (dt: number) => void };
 
 const studio = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
@@ -64,7 +73,8 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
   game.camera(camera);
   const dt = 1 / 60;
   const aspect = o.width / o.height;
-  for (let t = 0; t < o.time; t += dt) {
+  let t = 0;
+  const advance = () => {
     const [, steer, pace, press] = script.find(([until]) => t < until) ?? [0, 0, 0];
     game.controls = { steer, pace, press: !!press };
     if (paddleAt !== undefined && t >= paddleAt) {
@@ -73,30 +83,62 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
     }
     game.advance(dt);
     game.settle(aspect, dt);
-  }
-  return { renderer: game.renderer, draw: (target) => game.draw(target, aspect, 0) };
+    t += dt;
+  };
+  while (t < o.time) advance();
+  return { renderer: game.renderer, advance, draw: (target) => game.draw(target, aspect, 0) };
 };
 
-export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
+const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false }: NonNullable<ShotOptions["kayak"]>): Promise<Frame> => {
+  const [{ Kayak }, { pilot }, { Chase, orbit }, { createRiver, riverLook }, { createBoat }] = await Promise.all([
+    import("../kayak/physics.ts"), import("../kayak/pilot.ts"), import("../kayak/camera.ts"), import("../kayak/river.ts"), import("../kayak/boat.ts"),
+  ]);
+  const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
+  const renderer = await Renderer.create(gpu, { quality, look: riverLook, output: "rgba8unorm" });
+  const [river, boat] = await Promise.all([createRiver(renderer.context), createBoat(renderer.context, o.rider ?? "woman")]);
+  renderer.actors = [river, boat];
+  const kayak = new Kayak();
+  const chase = new Chase();
+  const aspect = o.width / o.height;
+  let clock = 0;
+  const advance = (dt: number) => {
+    if (!menu) kayak.step(dt, pilot(kayak.frame()));
+    clock += dt;
+    // The wake needs the last few seconds of the run behind it.
+    if (clock > from + o.time - 4) {
+      river.update(kayak.frame());
+      chase.view(kayak.frame(), aspect, false);
+    }
+  };
+  while (clock < from + o.time) advance(1 / 60);
+  return { renderer, advance, draw(target) {
+    const s = kayak.frame();
+    boat.update(s);
+    river.update(s);
+    const view = o.camera ?? (menu ? orbit(s, aspect, false, clock) : chase.view(s, aspect, false));
+    renderer.mirror = river.look(view.eye, view.target);
+    renderer.render(target, view, { position: s.position, radius: 2.4, speed: s.speed }, s.elapsed);
+  } };
+};
+
+const stage = async (o: ShotOptions): Promise<Frame & { loadMs: number }> => {
   const gpu = await device();
-  if (o.poses) {
-    const blob = await (await import("./poses.ts")).poseSheet(gpu, o.poses);
-    return { type: "shot", blob, gpuMs: 0, passMs: [], loadMs: 0, errors: errors.splice(0) };
-  }
-  const { device: d } = gpu;
-  const { width, height } = o;
   const started = performance.now();
-  const { renderer, draw } = await (o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o));
-  await d.queue.onSubmittedWorkDone();
-  const loadMs = performance.now() - started;
-  renderer.resize(width, height);
+  const frame = await (o.kayak ? paddle(gpu, o, o.kayak) : o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o));
+  await gpu.device.queue.onSubmittedWorkDone();
+  frame.renderer.resize(o.width, o.height);
+  return { ...frame, loadMs: performance.now() - started };
+};
+
+const picture = async ({ renderer, draw, loadMs }: Frame & { loadMs: number }, { width, height, frames = 1 }: ShotOptions, type: string): Promise<Answer<"shot">> => {
+  const { device: d } = await device();
   const target = d.createTexture({
     size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
   });
-  for (let i = 0; i < (o.frames ?? 1); i++) {
+  for (let i = 0; i < frames; i++) {
     draw(target.createView());
     await d.queue.onSubmittedWorkDone();
-    await new Promise((done) => setTimeout(done, 0));
+    if (frames > 1) await new Promise((done) => setTimeout(done, 0));
   }
   const stride = Math.ceil((width * 4) / 256) * 256;
   const buffer = d.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
@@ -108,10 +150,29 @@ export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
   const pixels = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) pixels.set(source.subarray(y * stride, y * stride + width * 4), y * width * 4);
   for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  buffer.destroy();
+  target.destroy();
   const canvas = new OffscreenCanvas(width, height);
   canvas.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
-  const blob = await canvas.convertToBlob({ type: "image/png" });
+  const blob = await canvas.convertToBlob({ type, quality: 0.94 });
   return { type: "shot", blob, gpuMs: renderer.gpuMs, passMs: renderer.passMs, loadMs, errors: errors.splice(0) };
+};
+
+export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
+  if (o.poses) {
+    const blob = await (await import("./poses.ts")).poseSheet(await device(), o.poses);
+    return { type: "shot", blob, gpuMs: 0, passMs: [], loadMs: 0, errors: errors.splice(0) };
+  }
+  return picture(await stage(o), o, "image/png");
+};
+
+let reel: { frame: Awaited<ReturnType<typeof stage>>; options: ShotOptions } | undefined;
+/** Options set a scene up. Every call after that plays on by one frame at 60 a second. */
+export const film = async (options?: ShotOptions) => {
+  if (options) reel = { frame: await stage(options), options };
+  else reel?.frame.advance?.(1 / 60);
+  if (!reel) throw new Error("Nothing to film.");
+  return picture(reel.frame, reel.options, "image/jpeg");
 };
 
 export const parity = async (): Promise<Answer<"parity">> => {
