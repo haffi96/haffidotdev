@@ -26,26 +26,36 @@ override FIRST: bool = false;
   return vec4f(c, 1.0);
 }`;
 
-/** Shafts of light: brightness smeared away from where the sun stands on screen. */
-export const shaftsWgsl = frameWgsl + fullscreenWgsl + /* wgsl */ `
-@group(0) @binding(1) var source: texture_2d<f32>;
-@group(0) @binding(2) var smp: sampler;
+/** Integrate the sunlit part of the mist up to the nearest surface, at quarter resolution.
+ * The bloom pyramid filters the spatial dither and spreads the light across neighbouring rays. */
+export const shaftsWgsl = (samples: number) => frameWgsl + fullscreenWgsl + /* wgsl */ `
+@group(0) @binding(1) var depth: ${samples > 1 ? "texture_depth_multisampled_2d" : "texture_depth_2d"};
+@group(0) @binding(2) var terrain: texture_depth_2d;
+@group(0) @binding(3) var compare: sampler_comparison;
+override STEPS: i32 = 16;
 @fragment fn fs(v: V) -> @location(0) vec4f {
-  let s = frame.viewProj * vec4f(frame.sun.xyz, 0.0);
-  let ahead = dot(normalize(frame.forward.xyz), frame.sun.xyz);
-  if (s.w <= 0.0 || ahead < 0.15) { return vec4f(0.0); }
-  let sun = s.xy / s.w * vec2f(0.5, -0.5) + 0.5;
-  let path = (sun - v.uv) * 0.9;
-  let jitter = fract(sin(dot(v.position.xy, vec2f(12.9898, 78.233))) * 43758.5453);
-  var c = vec3f(0.0); var w = 1.0;
-  for (var i = 0; i < 14; i++) {
-    let uv = v.uv + path * (f32(i) + jitter) / 14.0;
-    if (all(uv > vec2f(0.0)) && all(uv < vec2f(1.0))) { c += min(textureSampleLevel(source, smp, uv, 0.0).rgb, vec3f(8.0)) * w; }
-    w *= 0.93;
+  let ndc = v.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
+  let ray = frame.forward.xyz + ndc.x * frame.right.xyz + ndc.y * frame.up.xyz;
+  let d = normalize(ray);
+  let mu = max(dot(d, frame.sun.xyz), 0.0);
+  let z = textureLoad(depth, vec2i(v.uv * vec2f(textureDimensions(depth))), 0);
+  let reach = min(58.0, 0.08 * length(ray) / max(z, 0.0001));
+  let step = reach / f32(STEPS);
+  let jitter = fract(52.9829189 * fract(dot(v.position.xy, vec2f(0.06711056, 0.00583715))));
+  let start = frame.world * vec4f(frame.eye.xyz, 1.0);
+  let delta = frame.world * vec4f(d * step, 0.0);
+  var lit = 0.0;
+  for (var i = 0; i < STEPS; i++) {
+    let t = f32(i) + jitter;
+    let q = start.xyz + delta.xyz * t;
+    let edge = max(abs(q.x), abs(q.y));
+    let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+    let sun = textureSampleCompareLevel(terrain, compare, uv, q.z);
+    let h = max(0.0, frame.eye.y - frame.mirror.x + d.y * t * step);
+    lit += sun * (1.0 - smoothstep(0.85, 1.0, edge)) * exp2(-h * 0.16 - t * step * 0.019);
   }
-  // Fades out as the sun leaves the picture, so that nothing pops.
-  let off = max(abs(sun.x - 0.5), abs(sun.y - 0.5));
-  return vec4f(c / 14.0 * 0.55 * smoothstep(1.1, 0.45, off) * smoothstep(0.15, 0.5, ahead), 1.0);
+  let phase = 0.16 + 0.83 * pow(mu, 4.0) + 0.65 * pow(mu, 32.0);
+  return vec4f(frame.sunColor.rgb * (lit * step * frame.horizon.w * phase * 1.75), 1.0);
 }`;
 
 /**
@@ -134,6 +144,7 @@ export const finishWgsl = frameWgsl + fullscreenWgsl + /* wgsl */ `
 @group(0) @binding(2) var bloom: texture_2d<f32>;
 @group(0) @binding(3) var smp: sampler;
 @group(0) @binding(4) var occlusion: texture_2d<f32>;
+override BLUR: bool = true;
 override TO_SRGB: bool = true;
 // The grade each location asks for.
 override CONTRAST: f32 = 1.0;
@@ -244,13 +255,13 @@ fn drops(uv: vec2f, aspect: f32, size: f32, amount: f32, seed: f32, light: vec2f
   // Speed: the edges of the picture streak away from the point the rider is heading for. The rider stays sharp.
   var crisp = 0.45;
   let rush = clamp((frame.board.w - 9.0) / 9.0, 0.0, 1.0);
-  if (rush > 0.01) {
-    let q = frame.viewProj * vec4f(1.0, 0.0, 0.0, 0.0);
+  if (BLUR && rush > 0.01) {
+    let q = frame.viewProj * vec4f(sin(frame.mirror.w), 0.0, cos(frame.mirror.w), 0.0);
     let b = frame.viewProj * vec4f(frame.board.xyz, 1.0);
-    let way = q.xy / select(q.w, 1e-3, abs(q.w) < 1e-3) * vec2f(0.5, -0.5) + 0.5;
+    let way = q.xy / max(q.w, 0.35) * vec2f(0.5, -0.5) + 0.5;
     let body = (uv - (b.xy / max(b.w, 0.1) * vec2f(0.5, -0.5) + 0.5)) * vec2f(aspect, 1.0) * max(b.w, 0.1) * length(frame.up.xyz);
     var streak = uv - clamp(way, vec2f(-1.0), vec2f(2.0));
-    streak *= 0.026 * rush * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2f(min(aspect, 1.6), 1.0)) * 1.25) * smoothstep(0.62, 1.15, length(body));
+    streak *= 0.022 * rush * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2f(min(aspect, 1.6), 1.0)) * 1.25) * smoothstep(0.62, 1.15, length(body));
     if (dot(streak, streak) > dot(t, t)) {
       let jitter = fract(52.9829189 * fract(dot(v.position.xy, vec2f(0.06711056, 0.00583715))));
       for (var i = 1; i < 9; i++) { c0 += textureSampleLevel(scene, smp, uv - streak * (f32(i) - jitter) / 8.0, 0.0).rgb; }

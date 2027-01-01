@@ -19,6 +19,8 @@ export type Quality = {
   nu: number;
   spray: number;
   samples: 1 | 4;
+  /** Steps along the view ray through sunlit mist. */
+  shaftSteps: number;
   sky: number;
   /** Highest share of full screen resolution to draw at. */
   maxScale: number;
@@ -36,9 +38,9 @@ export type Quality = {
 };
 
 export const QUALITY: Record<"low" | "medium" | "high", Quality> = {
-  low: { name: "low", nx: 240, nu: 140, spray: 1800, samples: 4, sky: 2048, maxScale: 0.7, minScale: 0.4, shadow: 1024, world: 1024, mirror: 0, occlusion: 0, contact: 0, scatter: 0.5 },
-  medium: { name: "medium", nx: 320, nu: 180, spray: 3600, samples: 4, sky: 4096, maxScale: 0.85, minScale: 0.45, shadow: 1024, world: 1536, mirror: 512, occlusion: 7, contact: 0, scatter: 0.75 },
-  high: { name: "high", nx: 420, nu: 224, spray: 8000, samples: 4, sky: 8192, maxScale: 1, minScale: 0.5, shadow: 2048, world: 3072, mirror: 1024, occlusion: 14, contact: 10, scatter: 1 },
+  low: { name: "low", shaftSteps: 8, nx: 240, nu: 140, spray: 1800, samples: 4, sky: 2048, maxScale: 0.7, minScale: 0.4, shadow: 1024, world: 1024, mirror: 0, occlusion: 0, contact: 0, scatter: 0.5 },
+  medium: { name: "medium", shaftSteps: 16, nx: 320, nu: 180, spray: 3600, samples: 4, sky: 4096, maxScale: 0.85, minScale: 0.45, shadow: 1024, world: 1536, mirror: 512, occlusion: 7, contact: 0, scatter: 0.75 },
+  high: { name: "high", shaftSteps: 32, nx: 420, nu: 224, spray: 8000, samples: 4, sky: 8192, maxScale: 1, minScale: 0.5, shadow: 2048, world: 3072, mirror: 1024, occlusion: 14, contact: 10, scatter: 1 },
 };
 
 export type Look = SkyLook & { ambient: Vec3; haze: number; exposure: number;
@@ -49,7 +51,7 @@ export type Look = SkyLook & { ambient: Vec3; haze: number; exposure: number;
   /** Multipliers on the shared film curve, and a push towards red or blue. */
   contrast?: number; saturation?: number; warmth?: number };
 
-export type View = { eye: Vec3; target: Vec3; up?: Vec3; /** Vertical field of view, radians. */ fov: number };
+export type View = { eye: Vec3; target: Vec3; up?: Vec3; /** Travel direction in radians from +Z towards +X. */ heading?: number; /** Vertical field of view, radians. */ fov: number };
 
 /** Something drawn with its own pipelines, such as the rider. */
 export type Actor = {
@@ -192,13 +194,13 @@ export class Renderer {
     }
   }
 
-  static async create(gpu: Gpu, options: { quality: Quality; look: Look; wave?: Breaker; output: GPUTextureFormat }) {
+  static async create(gpu: Gpu, options: { quality: Quality; look: Look; wave?: Breaker; reducedMotion?: boolean; output: GPUTextureFormat }) {
     const r = new Renderer(gpu, options.quality, options.look, options.wave);
-    await r.#load(options.output);
+    await r.#load(options.output, options.reducedMotion);
     return r;
   }
 
-  async #load(output: GPUTextureFormat) {
+  async #load(output: GPUTextureFormat, reducedMotion = false) {
     const { gpu, quality, wave } = this;
     const { device } = gpu;
     const repeat = device.createSampler({
@@ -241,7 +243,7 @@ export class Renderer {
     const skyModule = module("sky", skyPassWgsl);
     const bloom = module("bloom", bloomWgsl);
     const finish = module("finish", finishWgsl);
-    const shafts = module("shafts", shaftsWgsl);
+    const shafts = module("shafts", shaftsWgsl(quality.samples));
     const post = (fragment: GPUFragmentState, vertex: GPUShaderModule, label: string) =>
       device.createRenderPipelineAsync({ label, layout: "auto", vertex: { module: vertex }, fragment });
     const additive: GPUBlendComponent = { srcFactor: "one", dstFactor: "one" };
@@ -258,8 +260,8 @@ export class Renderer {
       post({ module: bloom, entryPoint: "down", targets: [scene], constants: { FIRST: 1 } }, bloom, "bloom first"),
       post({ module: bloom, entryPoint: "down", targets: [scene], constants: { FIRST: 0 } }, bloom, "bloom down"),
       post({ module: bloom, entryPoint: "up", targets: [{ ...scene, blend: { color: additive, alpha: additive } }] }, bloom, "bloom up"),
-      post({ module: shafts, targets: [{ ...scene, blend: { color: additive, alpha: additive } }] }, shafts, "shafts"),
-      post({ module: finish, targets: [{ format: output }], constants: { TO_SRGB: output.endsWith("srgb") ? 0 : 1, CONTRAST: contrast, SATURATION: saturation, WARMTH: warmth } }, finish, "finish"),
+      post({ module: shafts, constants: { STEPS: quality.shaftSteps }, targets: [{ ...scene, blend: { color: additive, alpha: additive } }] }, shafts, "shafts"),
+      post({ module: finish, targets: [{ format: output }], constants: { BLUR: reducedMotion ? 0 : 1, TO_SRGB: output.endsWith("srgb") ? 0 : 1, CONTRAST: contrast, SATURATION: saturation, WARMTH: warmth } }, finish, "finish"),
       post({ module: occlude, targets: [{ format: "rgba8unorm" }], constants: { TAPS: Math.max(1, quality.occlusion), CONTACT: quality.contact } }, occlude, "occlusion"),
       post({ module: soften, targets: [{ format: "rgba8unorm" }] }, soften, "smooth"),
     ]);
@@ -380,7 +382,10 @@ export class Renderer {
       })),
       shafts: device.createBindGroup({
         layout: p.shafts.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: this.#frame } }, { binding: 1, resource: views[2]! }, { binding: 2, resource: this.#linear }],
+        entries: [
+          { binding: 0, resource: { buffer: this.#frame } }, { binding: 1, resource: depth },
+          { binding: 2, resource: this.#worldView }, { binding: 3, resource: this.context.shadowSampler },
+        ],
       }),
       occlusion,
       finish: device.createBindGroup({
@@ -471,7 +476,7 @@ export class Renderer {
     for (let r = 0; r < 3; r++) light[12 + r] = -shift[r]!;
     d.set(mat4Mul(ortho(WORLD, 1, 260), light), 80);
     const plane = studio ? undefined : this.mirror;
-    d[96] = plane ?? 0; d[97] = 0; d[98] = texel; d[99] = 0;
+    d[96] = plane ?? 0; d[97] = 0; d[98] = texel; d[99] = view.heading ?? Math.atan2(forward[0], forward[2]);
     device.queue.writeBuffer(this.#frame, 0, d);
     const mirrors = plane !== undefined && this.quality.mirror > 0 && actors.some((actor) => actor.mirror);
     if (mirrors) {
@@ -530,7 +535,7 @@ export class Renderer {
       colorAttachments: [{
         view: t.color, resolveTarget: t.resolve, loadOp: "clear", storeOp: t.resolve ? "discard" : "store",
       }],
-      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: t.occlusion ? "store" : "discard" },
+      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: t.occlusion || !studio ? "store" : "discard" },
     });
     for (const actor of actors) actor.draw(main);
     const p = this.#pipelines;
