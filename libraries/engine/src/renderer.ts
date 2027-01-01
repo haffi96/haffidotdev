@@ -122,6 +122,8 @@ export class Renderer {
   #resolution = new Resolution();
   /** Smoothed GPU milliseconds, or 0 when the browser does not measure it. */
   gpuMs = 0;
+  /** Raw completed timestamp pairs, before smoothing for adaptive resolution. */
+  onGpuTime?: (milliseconds: number) => void;
   /** The same for each part: shaping the sea, shadow, scene, finish. */
   passMs: number[] = [0, 0, 0, 0];
   /** Water on the lens, 0 to 1. */
@@ -315,7 +317,7 @@ export class Renderer {
       this.#pipelines.spray = spray;
       this.#groups.water = group(water, {
         0: frame, 1: sky.createView(), 2: repeat, 3: waves.texture.createView(), 4: foam.createView(),
-        6: this.#shadowView, 7: compare, 8: skySampler, 9: ripples.texture.createView(), 10: this.#linear, 11: { buffer: ripples.at },
+        6: this.#shadowView, 7: compare, 8: skySampler, 9: ripples.texture.createView(), 10: this.#linear, 11: { buffer: ripples.at }, 12: this.#mirrorView,
       });
       this.#groups.spray = group(spray, { 0: frame, 2: repeat, 4: foam.createView() });
       const work = (pipeline: GPUComputePipeline, items: number, resources: Record<number, GPUBindingResource>) => ({
@@ -475,7 +477,7 @@ export class Renderer {
     });
     for (let r = 0; r < 3; r++) light[12 + r] = -shift[r]!;
     d.set(mat4Mul(ortho(WORLD, 1, 260), light), 80);
-    const plane = studio ? undefined : this.mirror;
+    const plane = studio ? undefined : this.mirror ?? (scenery && wave ? 0 : undefined);
     d[96] = plane ?? 0; d[97] = 0; d[98] = texel; d[99] = view.heading ?? Math.atan2(forward[0], forward[2]);
     device.queue.writeBuffer(this.#frame, 0, d);
     const mirrors = plane !== undefined && this.quality.mirror > 0 && actors.some((actor) => actor.mirror);
@@ -592,6 +594,7 @@ export class Renderer {
       const total = ms(0, 7);
       const ease = (old: number, now: number) => (old ? old + (now - old) * 0.1 : now);
       if (total > 0 && total < 500) {
+        this.onGpuTime?.(total);
         this.gpuMs = ease(this.gpuMs, total);
         this.passMs = [ms(0, 1), ms(2, 3), ms(4, 5), ms(5, 7)].map((now, i) => ease(this.passMs[i]!, now));
       }

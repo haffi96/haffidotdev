@@ -55,6 +55,8 @@ pnpm shoot shots '[{"name":"gorge","kayak":{"from":32},"time":0,"seconds":15,"wi
 pnpm shoot shots '[{"name":"ride","time":1.5,"seconds":15,"width":2560,"height":1440,"ride":{"ocean":true,"camera":"chase","script":[[1.35,0,-1],[3.45,0,0,1],[3.95,-1,0],[4.55,0.75,0],[6.45,0.05,-1],[6.75,0,1],[8.05,0.9,0.75],[9,-1,0.4],[9.7,0.45,1],[11.15,1,0,1],[13.13,0,0],[13.655,1,0,1],[16.3,0,0],[17,-0.5,0]]}}]'
 ```
 
+For moving gameplay measurements, replace `"seconds":15` in either example with `"runFrames":900`. This advances the same controls at 60 Hz, keeps up to two submissions in flight and saves only the last frame. The reported fps is uncapped offscreen throughput, including simulation, excluding loading, display and encoding. GPU mean and p95 use completed timestamp queries when supported. Run one capture at a time.
+
 To measure GPU time, give a still `"frames":90`. A single frame, or a video, leaves the GPU idling at low clocks and reads several times too slow. Set `SHOOT_TIMEOUT` in milliseconds for long videos.
 
 ## Surf breaks and controls

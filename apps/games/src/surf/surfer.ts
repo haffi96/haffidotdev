@@ -302,10 +302,12 @@ export class Surfer {
 
     // The drawn body follows the simulated legs.
     // Knees bend further when the board banks under the hips or the rider absorbs a hit.
-    const brace = b.airborne ? 0 : 0.17 * smoothstep(0, 0.18, Math.abs(dot(b.left, s.normal))) + 0.12 * smoothstep(1, 2.8, b.load);
+    // Set the hips into the turn before the load peaks, then absorb it with the knees.
+    const brace = b.airborne ? 0 : 0.21 * smoothstep(0, 0.18, Math.abs(dot(b.left, s.normal)))
+      + 0.18 * smoothstep(1, 2.8, b.load) + 0.14 * Math.abs(steer) + 0.1 * this.enclosure;
     const c = clamp(1 - (b.leg - LEG_LOW) / (LEG_TALL - LEG_LOW) + brace, 0, 1);
     this.crouch += (c - this.crouch) * (1 - Math.exp(-dt * 24));
-    this.lean += (clamp(b.turning * 0.42 + steer * 0.25, -1, 1) * (flying ? 0.3 : 1) - this.lean) * (1 - Math.exp(-dt * 8));
+    this.lean += (clamp(b.turning * 0.46 + steer * 0.36, -1, 1) * (flying ? 0.3 : 1) - this.lean) * (1 - Math.exp(-dt * 10));
     if (b.manned) this.up = normalize(sub(b.rider.position, b.position));
   }
 
@@ -423,23 +425,25 @@ export class Surfer {
       const power = this.#impact;
       this.#impact = 0;
       for (const out of [1, -1])
-        wake.splash(mad(position, b.left, out * 0.2), add(scale(b.left, out * (2 + power * 4)), scale(b.contact.normal, 2 + power * 4)), Math.round(power * 170), 1.4 + power, [0, 0, 0], 0.2);
+        wake.splash(mad(position, b.left, out * 0.2), add(scale(b.left, out * (2 + power * 4)), scale(b.contact.normal, 2 + power * 4)), Math.round(power * 380), 1.4 + power, [0, 0, 0], 0.2);
     }
     const tail = mad(position, b.nose, -0.72);
     // The outside fan follows the loaded rail, even as the rider starts leaning into the next turn.
     const bank = -dot(b.left, b.contact.normal);
-    const pressure = smoothstep(0.02, 0.22, b.wet) * smoothstep(4, 13, b.speed)
+    const pressure = smoothstep(0.005, 0.13, b.wet) * smoothstep(3, 11, b.speed)
       * (entry ? smoothstep(0.7, 1, entry.weight) : 1);
     const work = pressure * clamp(0.65 * this.pump + Math.abs(bank) * 3.6 + b.stall + Math.abs(b.slip) * 0.42 + Math.max(0, b.load - 1) * 0.17, 0, 1);
     if (b.afloat && dt > 0) {
       const path = scale(sub(b.velocity, b.contact.flow), dt);
       const out = bank > 0 ? -1 : 1;
-      const back = scale(sub(b.contact.flow, b.velocity), 0.2);
+      // Eject in the moving water frame. Ignoring its velocity lets the rising
+      // face overtake the spray before it clears the board.
+      const back = mad(b.contact.flow, sub(b.contact.flow, b.velocity), 0.12);
       for (const side of [-1, 1]) {
         const fan = side === out ? work : 0;
-        const rail = mad(mad(position, b.nose, -0.42), b.left, side * 0.18);
-        const throwOut = add(add(scale(b.left, side * (1.2 + fan * 5.6)), scale(b.contact.normal, 1.1 + fan * 4.8)), back);
-        wake.splash(rail, throwOut, (330 * pressure + 1850 * fan) * dt, 0.7 + fan * 1.15, path, 0.08 + fan * 0.19);
+        const rail = mad(mad(mad(position, b.nose, -0.51), b.left, side * 0.21), b.contact.normal, 0.02);
+        const throwOut = add(add(scale(b.left, side * (1.2 + fan * 5.6)), scale(b.contact.normal, 1.55 + fan * 5.2)), back);
+        wake.splash(rail, throwOut, (720 * pressure + 2700 * fan) * dt, 0.7 + fan * 1.15, path, 0.08 + fan * 0.19, 0.12, scale(b.left, side));
       }
     }
     let hand;

@@ -34,6 +34,8 @@ export type ShotOptions = {
   scale?: number;
   /** Draw this many times, to measure GPU time. */
   frames?: number;
+  /** Step a ride at 60 Hz and measure throughput without per-frame image readback. */
+  runFrames?: number;
 };
 
 export type Stats = {
@@ -101,5 +103,5 @@ export type FromWorker =
   | { type: "ready" }
   /** WebGPU does not work in a worker here; the page should run the game itself. */
   | { type: "refused"; message: string; unsupported: boolean }
-  | { type: "shot"; blob: Blob; gpuMs: number; passMs: number[]; loadMs: number; errors: string[] }
+  | { type: "shot"; blob: Blob; gpuMs: number; passMs: number[]; loadMs: number; run?: { frames: number; fps: number; gpuSamples: number; meanGpuMs?: number; p95GpuMs?: number }; errors: string[] }
   | { type: "parity"; results: { breakName: BreakName; time: number; points: number; worstMm: number; meanMm: number; worstNormalDeg: number }[] };

@@ -132,15 +132,40 @@ const stage = async (o: ShotOptions): Promise<Frame & { loadMs: number }> => {
   return { ...frame, loadMs: performance.now() - started };
 };
 
-const picture = async ({ renderer, draw, loadMs }: Frame & { loadMs: number }, { width, height, frames = 1 }: ShotOptions, type: string): Promise<Answer<"shot">> => {
+const picture = async ({ renderer, draw, advance, loadMs }: Frame & { loadMs: number }, { width, height, frames = 1, runFrames }: ShotOptions, type: string): Promise<Answer<"shot">> => {
   const { device: d } = await device();
   const target = d.createTexture({
     size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
   });
-  for (let i = 0; i < frames; i++) {
-    draw(target.createView());
-    await d.queue.onSubmittedWorkDone();
-    if (frames > 1) await new Promise((done) => setTimeout(done, 0));
+  let run: Answer<"shot">["run"];
+  const view = target.createView();
+  if (runFrames !== undefined) {
+    if (!advance || !Number.isSafeInteger(runFrames) || runFrames < 1) throw new Error("runFrames requires a ride or kayak and a positive frame count.");
+    const times: number[] = [];
+    renderer.onGpuTime = (ms) => times.push(ms);
+    // Allow two submissions in flight. Waiting after every frame serializes CPU and GPU.
+    const start = performance.now();
+    let previous = Promise.resolve();
+    for (let i = 0; i < runFrames; i++) {
+      if (i) advance(1 / 60);
+      draw(view);
+      const submitted = d.queue.onSubmittedWorkDone();
+      await previous;
+      previous = submitted;
+    }
+    await previous;
+    const fps = 1000 * runFrames / (performance.now() - start);
+    renderer.onGpuTime = undefined;
+    times.sort((a, b) => a - b);
+    run = { frames: runFrames, fps, gpuSamples: times.length,
+      meanGpuMs: times.length ? times.reduce((a, b) => a + b, 0) / times.length : undefined,
+      p95GpuMs: times[Math.ceil(times.length * 0.95) - 1] };
+  } else {
+    for (let i = 0; i < frames; i++) {
+      draw(view);
+      await d.queue.onSubmittedWorkDone();
+      if (frames > 1) await new Promise((done) => setTimeout(done, 0));
+    }
   }
   const stride = Math.ceil((width * 4) / 256) * 256;
   const buffer = d.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
@@ -157,7 +182,7 @@ const picture = async ({ renderer, draw, loadMs }: Frame & { loadMs: number }, {
   const canvas = new OffscreenCanvas(width, height);
   canvas.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
   const blob = await canvas.convertToBlob({ type, quality: 0.94 });
-  return { type: "shot", blob, gpuMs: renderer.gpuMs, passMs: renderer.passMs, loadMs, errors: errors.splice(0) };
+  return { type: "shot", blob, run, gpuMs: renderer.gpuMs, passMs: renderer.passMs, loadMs, errors: errors.splice(0) };
 };
 
 export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
