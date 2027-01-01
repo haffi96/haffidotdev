@@ -1,7 +1,7 @@
 /**
  * Draws frames on this machine's GPU and saves them as images.
  *   pnpm shoot <folder> '<json array of shots>' [--no-build] [--parity]
- * Each shot is ShotOptions plus a `name`.
+ * Each shot is ShotOptions plus a `name`. Use @path.json to load shots from disk.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import type { ShotOptions } from "../src/play/messages.ts";
 const began = performance.now();
 const mark = (label: string) => process.env.TRACE && console.log(label, Math.round(performance.now() - began));
 const [folder = "shots", json = "[]", ...flags] = process.argv.slice(2);
-const shots = JSON.parse(json) as (ShotOptions & { name: string })[];
+const shots = JSON.parse(json.startsWith("@") ? readFileSync(json.slice(1), "utf8") : json) as (ShotOptions & { name: string })[];
 const app = resolve(import.meta.dirname, "..");
 if (!flags.includes("--no-build")) {
   for (const command of [["cast"], ["exec", "vite", "build", "--logLevel", "warn"]]) {
@@ -102,8 +102,8 @@ try {
   mark("page ready");
   if (flags.includes("--parity")) {
     const results = JSON.parse(await evaluate("parity()")) as { worstMm: number }[];
-    console.log("CPU and GPU wave:", results);
-    if (results.some((r) => r.worstMm > 20)) failed++;
+    console.log("CPU and GPU surfaces:", results);
+    if (results.some((r) => !Number.isFinite(r.worstMm) || r.worstMm > 20)) failed++;
   }
   for (const { name, ...options } of shots) {
     try {

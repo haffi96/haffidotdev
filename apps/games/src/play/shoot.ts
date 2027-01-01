@@ -1,5 +1,6 @@
 /** Draws single frames to images and measures them. Used by scripts/shoot.ts. */
 import { openGpu, type Gpu } from "@haffi/engine/gpu/device";
+import { addCoast } from "../surf/coast.ts";
 import { normalize, qAxis } from "@haffi/engine/math";
 import { QUALITY, Renderer, type View } from "@haffi/engine/renderer";
 import { CAST } from "@haffi/engine/rider/cast";
@@ -20,7 +21,7 @@ const device = async () => {
   gpu.device.addEventListener("uncapturederror", (e) => errors.push((e as GPUUncapturedErrorEvent).error.message));
   return gpu;
 };
-type Frame = { step?: () => void; renderer: Renderer; draw: (target: GPUTextureView) => void };
+type Frame = { moves?: string[]; step?: () => void; renderer: Renderer; draw: (target: GPUTextureView) => void };
 
 const studio = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
@@ -50,6 +51,7 @@ const sea = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   wave.setTime(o.time);
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
   const renderer = await Renderer.create(gpu, { quality, look: lookFor(o.breakName ?? "bay"), wave, output: "rgba8unorm" });
+  await addCoast(renderer, o.breakName ?? "bay");
   const { front } = wave;
   const view: View = o.camera
     ? { ...o.camera, eye: [o.camera.eye[0] + front, o.camera.eye[1], o.camera.eye[2]], target: [o.camera.target[0] + front, o.camera.target[1], o.camera.target[2]] }
@@ -58,7 +60,8 @@ const sea = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
 };
 
 const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt }: NonNullable<ShotOptions["ride"]>): Promise<Frame> => {
-  const game = await Game.build(gpu, "rgba8unorm", { breakName: o.breakName, rider: o.rider ?? "woman", gear: o.gear, quality: o.quality ?? "high", scale: o.scale ?? 1, emit: () => {} });
+  const moves: string[] = [];
+  const game = await Game.build(gpu, "rgba8unorm", { breakName: o.breakName, rider: o.rider ?? "woman", gear: o.gear, quality: o.quality ?? "high", scale: o.scale ?? 1, emit(event) { if (event.type === "move") moves.push(event.move.name); } });
   if (ocean) game.play(true, true);
   else game.playing = true;
   game.camera(camera);
@@ -74,10 +77,17 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
       paddleAt = undefined;
     }
     game.advance(dt);
-    game.settle(aspect, dt);
   };
-  while (tick < Math.round(o.time * 60)) step();
-  return { step, renderer: game.renderer, draw: (target) => game.draw(target, aspect, 0) };
+  while (tick < Math.round(o.time * 60)) {
+    step();
+    game.settle(aspect, dt);
+  }
+  let advanced = false;
+  return {
+    step() { step(); advanced = true; },
+    moves, renderer: game.renderer,
+    draw(target) { game.draw(target, aspect, advanced ? dt : 0); advanced = false; },
+  };
 };
 
 const race = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
@@ -126,7 +136,7 @@ export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
   const { device: d } = gpu;
   const { width, height } = o;
   const started = performance.now();
-  const { renderer, draw, step } = await (o.kayak ? race(gpu, o) : o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o)).catch(async error => {
+  const { renderer, draw, step, moves } = await (o.kayak ? race(gpu, o) : o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o)).catch(async error => {
     await new Promise(done => setTimeout(done, 20));
     throw new Error([error, ...errors.splice(0)].join("\n"));
   });
@@ -140,6 +150,20 @@ export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
     draw(target.createView());
     await d.queue.onSubmittedWorkDone();
     await new Promise((done) => setTimeout(done, 0));
+  }
+  let renderFps: number | undefined;
+  if (o.runFrames) {
+    if (!step || o.video) throw new Error("runFrames needs a ride or kayak without video");
+    const view = target.createView();
+    const start = performance.now();
+    for (let i = 0; i < o.runFrames; i++) {
+      step();
+      draw(view);
+      // Allow the CPU to prepare a second frame but bound submission latency.
+      if (i % 2 === 1) await d.queue.onSubmittedWorkDone();
+    }
+    await d.queue.onSubmittedWorkDone();
+    renderFps = o.runFrames * 1000 / (performance.now() - start);
   }
   const stride = Math.ceil((width * 4) / 256) * 256;
   const buffer = d.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
@@ -170,7 +194,7 @@ export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
   }
   buffer.destroy();
   target.destroy();
-  return { type: "shot", blob, gpuMs: renderer.gpuMs, passMs: renderer.passMs, loadMs, errors: errors.splice(0) };
+  return { type: "shot", blob, moves, renderFps, gpuMs: renderer.gpuMs, passMs: renderer.passMs, loadMs, errors: errors.splice(0) };
 };
 
 export const parity = async (): Promise<Answer<"parity">> => {
@@ -182,5 +206,6 @@ export const parity = async (): Promise<Answer<"parity">> => {
       results.push({ breakName, time, ...(await measureParity(await device(), wave)) });
     }
   }
-  return { type: "parity", results };
+  const { riverParity } = await import("../kayak/parity.ts");
+  return { type: "parity", results: [...results, await riverParity((await device()).device, 60.3)] };
 };

@@ -158,3 +158,11 @@ The committed export also goes into the optional offline download.
 ```sh
 blender -b -t 4 --python-exit-code 1 -P libraries/engine/scenery/sculpt.py
 ```
+
+To reproduce both continuous 15-second captures from this directory, run
+`pnpm shoot shots @scripts/runs.json --parity`. The Surf script
+catches a swell and uses normal steering, speed and grab inputs. The output
+includes scored moves. To measure offscreen throughput separately, replace
+`video` with `"runFrames": 900` and set `"frames": 15` for warmup.
+The reported `renderFps` includes simulation and GPU completion, excluding
+presentation, video encoding and image downloads.

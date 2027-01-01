@@ -15,7 +15,7 @@ export type Prop = {
   leaves?: boolean;
 };
 
-const code =
+const code = (period: number) =>
   frameWgsl +
   materialWgsl +
   sunlightWgsl +
@@ -28,13 +28,20 @@ struct In {
 }
 struct Out {
   @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1) n: vec3f,
-  @location(2) base: vec4f, @location(3) height: f32
+  @location(2) base: vec4f, @location(3) height: f32, @location(4) fringe: f32
 }
 fn turn(v: vec3f,a: f32) -> vec3f {
   return vec3f(v.x*cos(a)-v.z*sin(a),v.y,v.z*cos(a)+v.x*sin(a));
 }
 fn model(v: In) -> vec3f {
   var p = turn(v.vertex.xyz * 2. * v.size.xyz,v.origin.w) + v.origin.xyz;
+  ${period > 0 ? `
+  // Repeat long vistas by whole instances, including their shadow and reflection.
+  let span = ${period.toFixed(2)};
+  p.x += round((frame.board.x-v.origin.x)/span)*span;
+  p.z += frame.entry.w*(1.-frame.ocean.z);
+  let far = smoothstep(span*.28,span*.49,abs(v.origin.x-frame.board.x-round((v.origin.x-frame.board.x)/span)*span));
+  p.y -= far*max(0.,p.y+1.);` : ""}
   if (v.tint.w > .5) {
     p.x += sin(frame.wave.w*1.7+p.z*.7+p.y)*.046*v.vertex.y;
   }
@@ -50,9 +57,10 @@ override MIRRORED: bool = false;
   let n = normalize(turn(v.normal.xyz/v.size.xyz,v.origin.w));
   let bark = v.vertex.w < 0.;
   let color = select(v.tint.rgb,vec3f(.13,.067,.029),bark)*abs(v.vertex.w)*2.;
-  return Out(frame.viewProj * vec4f(pos,1.),p,n,vec4f(color,select(v.tint.w,2.,bark)),p.y-v.size.w);
+  return Out(frame.viewProj * vec4f(pos,1.),p,n,vec4f(color,select(v.tint.w,2.,bark)),p.y-v.size.w,v.normal.w);
 }
-@fragment fn fs(v: Out) -> @location(0) vec4f {
+struct Shaded { @location(0) color: vec4f, @builtin(sample_mask) mask: u32 }
+@fragment fn fs(v: Out) -> Shaded {
   let p = v.p;
   let d = p-frame.eye.xyz;
   let dist = length(d);
@@ -64,10 +72,24 @@ override MIRRORED: bool = false;
   var base = v.base.rgb;
   var ao = .62 + .32*smoothstep(-.8,2.,h);
   var rough = .76;
+  var coverage = 1.;
   let leaves = v.base.w == 1.;
   let back = max(0.,dot(view,frame.sun.xyz));
   if (leaves) {
-    ao *= .69+.23*n.y;
+    // Feather the edge of each Blender branch. Four coverage samples
+    // keep the smaller leaflets soft as they pass between pixels.
+    let uv = vec2f(p.x+.73*p.z, p.y+.23*p.x-.49*p.z);
+    let lod = max(0.,log2(dist*frame.up.w*f32(textureDimensions(grain).x)*.42));
+    let needles = textureSampleLevel(grain,tile,uv*vec2f(.61,.27),lod);
+    let near = smoothstep(82.,13.,dist);
+    let vane = abs(v.fringe);
+    if (!MIRRORED) {
+      let edge = .42+needles.x*.57+needles.y*.27;
+      coverage = mix(1.,smoothstep(-.13,.13,edge-vane),near);
+    }
+    base *= (.42+.83*needles.x+.37*needles.y)*(.75+.55*vane);
+    n = normalize(n + (needles.wxy-.5)*1.1 + vec3f(0.,.25,0.));
+    ao *= .62+.23*n.y+.17*vane;
   } else if (!MIRRORED) {
     let uv = vec2f(p.z+.61*p.x,p.y+.17*p.x+.085*p.z);
     let lod = max(0.,log2(dist*frame.up.w*f32(textureDimensions(grain).x)*.18));
@@ -96,13 +118,14 @@ override MIRRORED: bool = false;
   let air = frame.horizon.rgb * .81 + frame.sunColor.rgb * (.057 * pow(back,7.));
   let low = exp(-.093*max(0.,h));
   let fog = 1. - exp(-max(0.,dist-4.)*frame.horizon.w*(.71+low*.79));
-  return vec4f(mix(c,air,fog),1.);
+  let masks = array<u32,5>(0u,1u,9u,13u,15u);
+  return Shaded(vec4f(mix(c,air,fog),1.),masks[u32(round(coverage*4.))]);
 }`;
 
 /** Sorted instance ranges allow a moving course window with no per-frame uploads. */
-export async function scenery(c: ActorContext, props: Prop[], axis: 0 | 2, range: [number, number]) {
+export async function scenery(c: ActorContext, props: Prop[], axis: 0 | 2, range: [number, number], period = 0) {
   const { device, hdr } = c.gpu;
-  const module = device.createShaderModule({ label: "Scenery", code });
+  const module = device.createShaderModule({ label: "Scenery", code: code(period) });
   const buffers: GPUVertexBufferLayout[] = [
     {
       arrayStride: 12,

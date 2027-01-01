@@ -15,6 +15,9 @@ export type BoardMotion = {
   land?: number;
   /** Landing strength, 0 to 1. */
   impact?: number;
+  /** Signed rail load and leg compression in flight. */
+  carve?: number;
+  fold?: number;
   /** Signed reach from tail (-1) to nose (1), and progress through a foot flick (0 to 1). */
   trick?: number;
   kick?: number;
@@ -23,6 +26,12 @@ export type BoardMotion = {
 
 const motionOffsets = (m?: BoardMotion) => {
   const out = { rise: 0, shift: 0, turn: 0, tilt: 0, frontUp: 0, backUp: 0, frontAlong: 0, backAlong: 0, flick: 0, scoop: 0 };
+  if (m?.carve) {
+    blendClip(out, clips.drive, Math.abs(m.carve), 1, true);
+    out.turn *= Math.sign(m.carve);
+    out.tilt *= Math.sign(m.carve);
+  }
+  if (m?.fold) blendClip(out, clips.float, m.fold, 1, true);
   if (m?.lip !== undefined) blendClip(out, clips.lip, m.lip);
   if (m?.air !== undefined) blendClip(out, clips.pop, m.air);
   if (m?.land !== undefined) blendClip(out, clips.land, m.land, clamp(m.impact ?? 1, 0, 1));
@@ -135,7 +144,7 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
   const scoop = s.motion?.release ? boardReleases[s.motion.release].scoop : 0;
   // Resolve hip motion as leg flexion so the pelvis and knees move together.
   const style = pose.style;
-  const c = clamp(clamp(lerp(style.compression, 1, s.crouch), 0, 1) + grab * 0.22 - action.rise / 0.345, 0, 1.22);
+  const c = clamp(clamp(lerp(style.compression, 1, s.crouch), 0, 1) + grab * 0.48 - action.rise / 0.345, 0, 1.22);
   const breath = Math.sin(s.time * 2.1) * 0.006 + Math.sin(s.time * 5.3) * 0.004;
   const up = normalize(s.up);
 
@@ -144,15 +153,44 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
   const height = (lerp(0.845, 0.5, c) - tuck * 0.056) * H + breath;
   const centre = add(s.board, add(scale(nose, -0.035), scale(deck, 0.01)));
   const into = s.lean * s.side * style.turn;
-  const hips = add(centre, add(scale(up, height), add(scale(open, -0.03 - 0.12 * c + into * 0.07), scale(nose, -0.02 + 0.05 * c + action.shift * H))));
+  let hips = add(centre, add(scale(up, height), add(scale(open, -0.03 - 0.12 * c + into * 0.11), scale(nose, -0.02 + 0.05 * c + action.shift * H))));
   const heading = normalize(add(scale(open, Math.cos(32 * deg)), scale(nose, Math.sin(32 * deg))));
   const x0 = normalize(cross(up, heading));
   const base = qBasis(x0, up, cross(x0, up));
   const turned = (yaw: number, pitch: number, roll: number) =>
     qMul(base, qMul(qAxis(Y, -s.side * yaw * deg), qMul(qAxis(X, pitch * deg), qAxis(Z, roll * deg))));
   const wind = into * 10 + action.turn * 0.55;
-  pose.position[J.hips!] = hips;
   pose.rotation[J.hips!] = turned(wind * 0.4, 8 + c * 22 + into * 4, 0);
+  const front = s.side > 0 ? "R" : "L";
+  const plant = (S: "L" | "R") => {
+    const lead = S === front;
+    const along = lead ? 0.25 : -0.4;
+    const aim = normalize(add(scale(open, Math.cos((lead ? 38 : -6) * deg)), scale(nose, Math.sin((lead ? 38 : -6) * deg))));
+    const lift = (z: number) => 0.125 * Math.max(0, z / 0.93) ** 2.6 + 0.052 * Math.max(0, -z / 0.93) ** 2.4;
+    // Sweep the tail away, then lift the trailing foot while the nose passes
+    // underneath. The lead foot comes down first to stop the rotation.
+    const sweep = smoothstep(0, 0.2, kick) * smoothstep(0.68, 0.2, kick) * scoop;
+    const kneeLift = Math.abs(scoop) * smoothstep(0.08, 0.34, kick) * smoothstep(lead ? 0.78 : 0.94, 0.54, kick);
+    const foot = add(s.board, add(scale(nose, along), add(
+      scale(deck, 0.081 * H + lift(along) + kneeLift * (lead ? 0.035 : 0.09)),
+      scale(open, -0.045 + sweep * (lead ? 0.045 : -0.095)),
+    )));
+    return { lead, foot, aim };
+  };
+  const feet = { L: plant("L"), R: plant("R") };
+  // On a steep wall the balance axis and deck normal can diverge.
+  // Move the pelvis inside both reach spheres before solving the knees.
+  for (let i = 0; i < 2; i++) {
+    for (const side of ["L", "R"] as const) {
+      const hip = add(hips, qRotate(pose.rotation[J.hips!]!, offset[J[`thigh${side}`]!]!));
+      const delta = sub(feet[side].foot, hip);
+      const span = length(offset[J[`shin${side}`]!]!) + length(offset[J[`foot${side}`]!]!);
+      const distance = length(delta);
+      const limit = span * (.968 - .104*c);
+      if (distance > limit) hips = mad(hips, delta, 1 - limit / distance);
+    }
+  }
+  pose.position[J.hips!] = hips;
   pose.set(J.spine!, turned(6 + wind, 13 + c * 30 + into * 6 + 14 * tuck, s.side * action.tilt * 0.5));
   pose.set(J.chest!, turned(16 + wind * 1.8, 16 + c * 34 + into * 8 + 19 * tuck, s.side * action.tilt));
 
@@ -167,20 +205,8 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
   pose.set(J.head!, qBasis(hx, cross(gaze, hx), gaze));
 
   // Legs.
-  const front = s.side > 0 ? "R" : "L";
   for (const S of ["L", "R"] as const) {
-    const lead = S === front;
-    const along = lead ? 0.25 : -0.4;
-    const aim = normalize(add(scale(open, Math.cos((lead ? 38 : -6) * deg)), scale(nose, Math.sin((lead ? 38 : -6) * deg))));
-    const lift = (z: number) => 0.125 * Math.max(0, z / 0.93) ** 2.6 + 0.052 * Math.max(0, -z / 0.93) ** 2.4;
-    // Sweep the tail away, then lift the trailing foot while the nose passes
-    // underneath. The lead foot comes down first to stop the rotation.
-    const sweep = smoothstep(0, 0.2, kick) * smoothstep(0.68, 0.2, kick) * scoop;
-    const kneeLift = Math.abs(scoop) * smoothstep(0.08, 0.34, kick) * smoothstep(lead ? 0.78 : 0.94, 0.54, kick);
-    const foot = add(s.board, add(scale(nose, along), add(
-      scale(deck, 0.081 * H + lift(along) + kneeLift * (lead ? 0.035 : 0.09)),
-      scale(open, -0.045 + sweep * (lead ? 0.045 : -0.095)),
-    )));
+    const { lead, foot, aim } = feet[S];
     pose.follow(J[`thigh${S}`]!);
     const knee = normalize(add(add(scale(heading, 0.75), scale(aim, 0.5)), scale(nose, lead ? 0.18 : 0.22 + 0.36 * c)));
     reach(pose, J[`thigh${S}`]!, J[`shin${S}`]!, J[`foot${S}`]!, foot, knee, Z);
@@ -233,21 +259,21 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
       const { normal, drift } = water;
       const gap = length(sub(shoulder, water.position));
       const away = -dot(normal, out);
-      skim = smoothstep(0.78 * H, 0.62 * H, gap) * smoothstep(0.16, 0.5, away);
+      skim = smoothstep(0.81 * H, 0.66 * H, gap) * smoothstep(0.16, 0.5, away);
       const stream = normalize(mad(drift, normal, -dot(drift, normal)));
       const deep = smoothstep(0.61 * H, 0.38 * H, gap);
-      drop = gap - (0.124 - 0.028 * deep) * H;
+      drop = gap - (0.105 - 0.022 * deep) * H;
       const drag = (0.10 + 0.27 * deep) * H;
       reachOut = mix3(reachOut, mad(scale(normal, -drop), stream, drag), skim);
       fingers = mad(scale(normal, -1), stream, 0.48 + 0.46 * deep);
     }
     // In a nose reach the front hand takes over and the rear arm counterbalances.
+    if (s.arms) reachOut = s.arms.follow(S, reachOut);
     if (hold) {
       const along = lead ? 0.61 : -0.025 + 0.52 * Math.min(0, trick);
       const rail = add(s.board, add(scale(open, lead ? -0.16 : 0.20), add(scale(nose, along), scale(deck, 0.155))));
       reachOut = mix3(reachOut, sub(rail, shoulder), hold);
     }
-    if (s.arms) reachOut = s.arms.follow(S, reachOut);
     // Keep the spring lag along the surface, but match its normal motion so
     // the wrist stays clear even when the board banks quickly underneath it.
     if (water && skim > 0) {

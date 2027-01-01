@@ -87,6 +87,7 @@ export class Renderer {
   readonly look: Look;
   readonly wave: Breaker | undefined;
   actors: Actor[] = [];
+  environment?: Pick<Actor, "cast" | "reflect" | "draw">;
   context!: ActorContext;
   /** Share of the output size the scene is drawn at. */
   scale: number;
@@ -366,6 +367,7 @@ export class Renderer {
     const { device } = this.gpu;
     const look = studio ? STUDIO : this.look;
     const wave = studio ? undefined : this.wave;
+    const environment = studio ? undefined : this.environment;
     const actors = studio ? [studio] : this.actors;
     const aspect = t.width / t.height;
     const tan = Math.tan(view.fov / 2);
@@ -437,6 +439,7 @@ export class Renderer {
       label: "landscape sun", colorAttachments: [],
       depthStencilAttachment: { view: this.context.landscape.createView(), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
     });
+    environment?.cast?.(world);
     for (const actor of actors) actor.cast?.(world);
     world.end();
     const reflection = encoder.beginRenderPass({
@@ -444,6 +447,7 @@ export class Renderer {
       colorAttachments: [{ view: this.context.mirror.createView(), loadOp: "clear", storeOp: "store" }],
       depthStencilAttachment: { view: this.context.mirrorDepth.createView(), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "discard" },
     });
+    environment?.reflect?.(reflection);
     for (const actor of actors) actor.reflect?.(reflection);
     reflection.end();
     const shadow = encoder.beginRenderPass({
@@ -460,6 +464,7 @@ export class Renderer {
       }],
       depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
     });
+    environment?.draw(main);
     for (const actor of actors) actor.draw(main);
     const p = this.#pipelines;
     if (wave && p.water && this.#grid) {

@@ -23,7 +23,7 @@ channels = [
     ("scoop", "Foot.L", "rotation_euler", 1, 180 / math.pi),
 ]
 lines = ["/** Board actions baked from animation/board.blend by animation/export.py. */"]
-for name in ("Lip", "Pop", "Land", "Nose", "Tail", "Kick", "Shove", "Tre"):
+for name in ("Lip", "Pop", "Land", "Nose", "Tail", "Kick", "Shove", "Tre", "Drive", "Float"):
     action = bpy.data.actions[name]
     # The board file has one rig slot per action. Blender 5 stores its curves on that slot.
     curves = action.fcurves if hasattr(action, "fcurves") else action.layers[0].strips[0].channelbags[0].fcurves

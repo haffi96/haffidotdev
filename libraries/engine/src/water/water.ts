@@ -88,14 +88,21 @@ fn lumps(m: vec2f, t: f32) -> f32 {
   // Whitewater is lumpy. Only drawn: physics feels the smooth sheet.
   let broken = smoothstep(1.5, 2.7, sheet.phase) * smoothstep(0.35, 0.9, foam);
   let landing = smoothstep(0.9, 1.3, sheet.phase) * smoothstep(0.4, 0.95, foam) * (1.0 - smoothstep(${TROUGH + 2}.0, ${TROUGH + 8}.0, u));
-  let rough = max(broken, landing * 0.8);
-  if (rough > 0.0) { p += normalize(sheet.normal + vec3f(0.0, 0.7, 0.0)) * lumps(sheet.material, frame.wave.w) * 1.9 * rough * near; }
+  let rough = max(broken, landing * 0.8) * clear;
+  // The backwash overturns in place. Using stretched material coordinates
+  // here would turn even a smooth eddy into long, sharp facets.
+  let roller = vec2f(x, p.y*.65 + p.z*.57 + frame.wave.w*1.37);
+  if (rough > 0.0) { p += normalize(sheet.normal + vec3f(0.0, 0.7, 0.0)) * lumps(roller, frame.wave.w) * .88 * rough * near; }
   // The thin edge of the lip frays.
-  let edge = exp(-pow((u - ${TIP}.0) / 2.6, 2.0)) * smoothstep(0.05, 0.5, sheet.phase) * (1.0 - smoothstep(1.0, 1.6, sheet.phase));
+  let fromTip = (u - ${TIP}.0) / 2.6;
+  let edge = exp(-fromTip*fromTip) * smoothstep(0.05, 0.5, sheet.phase) * (1.0 - smoothstep(1.0, 1.6, sheet.phase));
   // Drips and tears of several sizes, none smaller than the mesh can follow.
   let t0 = frame.wave.w;
   let tear = sin(x * 2.3 + 1.0 + sin(x * 0.7) * 1.7 + t0 * 1.9) * 0.1 + sin(x * 4.1 + 4.0 - t0 * 3.1 + sin(x * 1.3) * 1.2) * 0.085 + sin(x * 6.7 + t0 * 4.3 + sin(x * 2.1)) * 0.06;
-  p += vec3f(0.0, -max(tear, -0.04) * 1.15, 0.1 + tear * 0.7) * edge;
+  let rivulet = textureSampleLevel(foamMap, linearRepeat, vec2f(x*.14, t0*.28), 2.).w;
+  let breakup = smoothstep(.43,.88,rivulet+tear);
+  p += vec3f(0., -max(tear,-.04)-breakup*.26, .087+tear*.7) * edge * clear;
+  sheet.light.z = max(sheet.light.z, edge*(.54+.46*breakup));
   let trail = disturbance(p);
   p += sheet.normal * (.047 * trail.x - .013 * trail.y) * smoothstep(.35,.95,distance(p,frame.board.xyz));
   sheet.light.z = max(sheet.light.z, trail.x * .48 + trail.y * .38);
@@ -154,6 +161,7 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let V = toEye / dist;
   let N0 = normalize(v.normal.xyz);
   let phase = v.position.w;
+  let tumble = smoothstep(1.04, 1.86, phase)*smoothstep(.28,.79,v.light.w);
   let m = v.across.zw;
   let up = normalize(vec3f(0.0, v.across.xy));
   let steep = 1.0 - clamp(N0.y, 0.0, 1.0);
@@ -180,13 +188,19 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let sunVis = clamp(v.light.z, 0.0, 1.0) * shadowAt(v.position.xyz, N0) * sunlight(v.position.xyz);
 
   // Foam: a threshold on the lace pattern, so that it breaks up instead of fading.
-  let f0 = textureSample(foamMap, linearRepeat, m * vec2f(0.105, 0.07));
+  let roll = vec2f(v.position.x+.29*v.position.z, v.position.y*.75+.61*v.position.z+time*1.69);
+  let fold = textureSample(foamMap, linearRepeat, roll * vec2f(.19,.14));
+  let f0 = mix(textureSample(foamMap, linearRepeat, m * vec2f(0.105, 0.07)),fold,tumble);
   // Foam on the face is pulled up with the sheet. At the impact line the
   // undertow folds the fine froth back through those larger, moving islands.
   let froth = smoothstep(0.35, 0.98, v.light.w) * smoothstep(0.84, 1.4, phase);
   let eddy = vec2f(f0.w - 0.5, w0.z * 2.0 + f0.x - 0.5);
   let strands = m * vec2f(0.29, 0.148) + 0.37;
-  let f1 = textureSample(foamMap, linearRepeat, strands + eddy * (0.022 + 0.095 * froth));
+  var small = fold;
+  let grainUV = roll*.41 + fold.xy*.048;
+  let gx = dpdx(grainUV); let gy = dpdy(grainUV);
+  if (frame.optics.y > .75 && tumble > .01) { small = textureSampleGrad(foamMap,linearRepeat,grainUV,gx,gy); }
+  let f1 = mix(textureSample(foamMap, linearRepeat, strands + eddy * (0.022 + 0.095 * froth)),small,tumble);
   let lace = f0.x * 0.62 + f1.x * 0.38;
   let drift = smoothstep(0.54, 0.9, f0.w) * 0.46 * (1.0 - steep);
   // Bubbles stretch into thin filaments near the lip as water climbs the face.
@@ -233,6 +247,11 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let innerLight = (1.0 - skyVis) * (0.15 + 0.85 * tall) * (0.6 + 0.4 * towards);
   body += glow * (0.87 + 0.62 * caustic) + scatter * innerLight * (0.33 + 1.08 * caustic);
   body += scatter * margin * (0.24 + caustic) * (0.3 + 0.7 * tall);
+  let edgeWidth = abs(v.normal.w - ${TIP}.0);
+  let lip = smoothstep(9.,1.,edgeWidth) * smoothstep(.01,.47,phase) * smoothstep(1.35,.96,phase);
+  let veins = textureSample(foamMap,linearRepeat,vec2f(m.x*.23, m.y*.034)+.042*eddy);
+  body += scatter*(.27 + .74*veins.z)*(.18+innerLight+margin*.47);
+  body += lip*frame.sunColor.rgb*vec3f(.011,.057,.07)*(.23+.98*veins.x)*(.53+towards);
   let bubbles = (ambient * 0.42 + frame.sunColor.rgb * (0.014 + 0.05 * sunVis)) * vec3f(0.3, 0.88, 0.84);
   body = mix(body, bubbles, aerated * 0.5 + entrained * 0.38);
 
@@ -252,7 +271,7 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let mirrored = reflected(v.position.xyz,N,skyColor(R, max(blur, log2(spreadR + 1.0) + 0.3)));
   // Even when the roof hides the sky above, ripples mirror the bright mouth of the tube.
   let opening = smoothstep(0.84, 0.995, R.x) * smoothstep(0.35, 1.0, phase) * (1.0 - below);
-  let inner = mix(ambient * vec3f(0.05, 0.22, 0.24) + glow * 0.42, mirrored, opening * 0.72);
+  let inner = mix(ambient * vec3f(0.05, 0.22, 0.24) + glow * 0.42 + .4*body, mirrored, opening * 0.72);
   let reflection = mix(inner, mirrored, clamp(skyVis * 1.25 - 0.1, 0.0, 1.0) * (1.0 - below * 0.6));
   var color = mix(body, reflection, fresnel);
 
@@ -271,7 +290,7 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   // into the same hemisphere as the smooth sheet where the lip turns over.
   let facet = cross(dpdx(v.position.xyz), dpdy(v.position.xyz));
   let face = facet * sign(dot(facet, N0)) * inverseSqrt(max(dot(facet, facet), 1e-20));
-  let foamNormal = mix(N0, face, froth * 0.56);
+  let foamNormal = mix(N0, face, froth * 0.18);
   let bump = normalize(foamNormal - T * (fine.x * 1.2 + (f1.y - 0.5) * 0.7) - B * (fine.y * 1.2 + (f1.x - 0.5) * 0.6));
   let wrap = clamp(dot(bump, L) * 0.62 + 0.38, 0.0, 1.0);
   // Light that arrives through the wave has lost its red.
@@ -279,7 +298,7 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
     + (frame.ambient.rgb * 0.46 + scatter * tall) * (1.0 - skyVis)
     + frame.sunColor.rgb * mix(vec3f(0.34, 0.96, 1.38), vec3f(1.0), sunVis * 0.8) * (0.052 * exp(-thickness * 0.8) + 0.012)
     + ambient * (0.42 + 0.36 * skyVis) * (0.72 + 0.28 * bump.y);
-  let white = foamLight * mix(vec3f(0.7, 0.88, 0.9), vec3f(0.96, 0.97, 0.96), cover) * (0.82 + 0.3 * f1.y);
+  let white = foamLight * (1.-.31*tumble*(1.-fold.w)) * mix(vec3f(0.7, 0.88, 0.9), vec3f(0.96, 0.97, 0.96), cover) * (0.82 + 0.3 * f1.y);
   // Old bubbles leave gaps and shadows, so that wide foam never reads as a flat sheet.
   let cells = smoothstep(0.26, 0.86, f1.x * 0.42 + f0.x * 0.35 + f1.y * 0.23);
   let edge = f1.z * (1.0 - cells) * amount;

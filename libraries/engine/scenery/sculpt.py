@@ -14,12 +14,13 @@ rng = Random(1291)
 u = rng.uniform
 out = Path(__file__).resolve().parents[3] / "apps/games/public/scenery.bin"
 data = bytearray()
-verts, faces, tones = [], [], []
+verts, faces, tones, fringes = [], [], [], []
 
 
-def point(p, tone=1):
+def point(p, tone=1, fringe=0):
     verts.append((p[0], -p[2], p[1]))
     tones.append(tone)
+    fringes.append(fringe)
     return len(verts) - 1
 
 
@@ -31,17 +32,18 @@ def save(name):
     bpy.context.collection.objects.link(obj)
     mesh.calc_loop_triangles()
     data.extend(struct.pack('<12sII', name.encode(), len(verts), len(mesh.loop_triangles)*3))
-    for v, tone in zip(mesh.vertices, tones):
+    for v, tone, fringe in zip(mesh.vertices, tones, fringes):
         x, z, y = v.co
         a, c, b = v.normal
         data.extend(struct.pack('<4h4b', *[round(m*16384) for m in (x,y,-z,tone)],
-                                *[round(m*127) for m in (a,b,-c)], 0))
+                                *[round(m*127) for m in (a,b,-c)], fringe))
     for tri in mesh.loop_triangles:
         data.extend(struct.pack('<3H', *tri.vertices))
     data.extend(bytes(-len(data) % 4))
     verts.clear()
     faces.clear()
     tones.clear()
+    fringes.clear()
 
 
 def block(name, level, ledge=False):
@@ -91,7 +93,7 @@ def branch(a, y, radius, sag, width, count, palm=False):
         for sign in (-1,1):
             tip = middle + side*sign*w*u(.54,1.22) + d*w*.52
             tip.y -= w*u(.38,1.06)
-            point(tip, (.62+.6*t)*tint)
+            point(tip, (.62+.6*t)*tint, 127*sign)
         if i:
             faces.extend([(k-3,k-2,k+1,k),(k-3,k,k+2,k-1)])
 
@@ -124,5 +126,21 @@ for i in range(8):
     x=u(-.84,.78)
     stem(Vector((x,.02,0)),Vector((x+.13,u(.03,.24),u(-.22,.22))),.026,.53)
 save('snag')
+# Ridgelines seen across the bay. Cut two irregular drainage networks into
+# a tapered volcanic massif, then bake the scree and gullies into vertex tone.
+for index in range(2):
+    n = 40
+    for j in range(n+1):
+        for i in range(n+1):
+            x, z = i*2/n-1, j*2/n-1
+            q = Vector((x*2.6, z*2.6, 23.41+index*2))
+            ridge = 1-abs(noise.fractal(q, .85, 2.15, 5))
+            erosion = noise.fractal(q*2.15, .76, 2.2, 4)
+            shoulder = max(0, 1-(x*x+z*z)**.46)
+            h = shoulder*(.57+.59*ridge+.28*erosion)
+            a = point((x, h-.06, z), .74+.31*ridge+.22*erosion)
+            if i and j:
+                faces.append((a-n-2,a-1,a,a-n-1))
+    save("range"+str(index))
 out.write_bytes(data)
 print(out,len(data))

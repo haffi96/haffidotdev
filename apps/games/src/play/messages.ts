@@ -35,6 +35,8 @@ export type ShotOptions = {
   scale?: number;
   /** Draw this many times, to measure GPU time. */
   frames?: number;
+  /** Time this many live simulation and render steps without readback. */
+  runFrames?: number;
 };
 
 export type Stats = {
@@ -101,5 +103,5 @@ export type FromWorker =
   | { type: "ready" }
   /** WebGPU does not work in a worker here; the page should run the game itself. */
   | { type: "refused"; message: string; unsupported: boolean }
-  | { type: "shot"; blob: Blob; gpuMs: number; passMs: number[]; loadMs: number; errors: string[] }
-  | { type: "parity"; results: { breakName: BreakName; time: number; points: number; worstMm: number; meanMm: number; worstNormalDeg: number }[] };
+  | { type: "shot"; renderFps?: number; moves?: string[]; blob: Blob; gpuMs: number; passMs: number[]; loadMs: number; errors: string[] }
+  | { type: "parity"; results: { breakName: BreakName | "cascade"; time: number; points: number; worstMm: number; meanMm: number; worstNormalDeg?: number }[] };

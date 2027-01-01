@@ -4,6 +4,8 @@ Open [board.blend](./board.blend) in Blender 4.3 or 5.2. The file contains an or
 
 | Action | Playback | Motion |
 | --- | --- | --- |
+| Drive | Scrubbed by rail pressure | Lower the hips before turning the shoulders and reaching back |
+| Float | Scrubbed by airborne leg flexion | Bring the board up, extend the lead arm and spot the landing |
 | Lip | 0.70 seconds after a rebound | Compress, extend, overshoot and settle |
 | Pop | First 0.50 seconds of flight | Throw the arms up and then tuck |
 | Land | 0.60 seconds from touchdown | Absorb the impact and recover, scaled by landing strength |
@@ -15,6 +17,8 @@ Open [board.blend](./board.blend) in Blender 4.3 or 5.2. The file contains an or
 Edit the blue controls. Hips and Hand.R (front) and Hand.L (rear) use local Y for height and local Z for travel toward the nose. Chest X and Y control lean and turn. Foot.R Y controls the flick and Foot.L Y controls the scoop. Keep the first frame neutral and return to neutral at the end of one-shot actions. Nose and Tail hold the final pose and play backwards on release.
 
 During a release the [board transform](../src/sim/kickflip.ts) spins the deck about its centre. The rider follows the original stance frame and lifts both feet to clear the rails. The Blender actions share this normalized time so moving a key changes the pose without changing the simulated flight or landing.
+
+To rebuild Drive and Float from their key poses, run `blender -b --python-exit-code 1 -P libraries/engine/animation/carve.py`. This overwrites edits to those two actions.
 
 Save the file and run the exporter from the repository root. Only the baked TypeScript curves ship to the browser. The game build needs no Blender installation.
 

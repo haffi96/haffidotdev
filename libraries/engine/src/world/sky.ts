@@ -14,8 +14,6 @@ export type SkyLook = {
   sunColor: Vec3;
   cloudCover: number;
   seed: number;
-  headlands?: boolean;
-  palms?: boolean;
 };
 
 const vec = (v: Vec3) => `vec3f(${v.map((x) => x.toFixed(5)).join(", ")})`;
@@ -103,7 +101,8 @@ fn density(p: vec3f, c: f32, fine: bool) -> f32 {
   if (h < 0.0 || h > 1.0 || c < 0.02) { return 0.0; }
   // Flat below, towering where there is most cloud.
   let tower = 0.16 + 0.84 * c * c;
-  let shape = smoothstep(0.0, 0.045, h) * (1.0 - smoothstep(tower * 0.35, tower, h));
+  let base = textureSampleLevel(billows, smp, p / 2600.0, 0.0).y;
+  let shape = smoothstep(.04, .19, h + (base-.46)*.21) * (1.0 - smoothstep(tower * 0.35, tower, h));
   let big = textureSampleLevel(billows, smp, p / 5200.0, 0.0);
   var d = big.x * shape * (0.45 + 0.55 * c) - (1.0 - c) * 0.3 - 0.36;
   if (d <= 0.0) { return 0.0; }
@@ -112,108 +111,11 @@ fn density(p: vec3f, c: f32, fine: bool) -> f32 {
     let wisp = textureSampleLevel(billows, smp, p / 310.0, 0.0).z;
     // Edges fray downwards into wisps and swell upwards into knobs.
     let bite = mix(1.0 - small.z, small.z, clamp(h * 5.0, 0.0, 1.0));
-    d -= (1.0 - smoothstep(0.0, 0.3, d)) * ((1.0 - bite) * 0.17 + (1.0 - wisp) * 0.06);
+    d -= (1.0 - smoothstep(0.0, 0.3, d)) * ((1.0 - bite) * 0.26 + (1.0 - wisp) * 0.097);
   }
   return clamp(d * 5.0, 0.0, 1.0);
 }
 fn scatter(c: f32, g: f32) -> f32 { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5); }
-// A fringe of trees under the first cliff. All dimensions are angular
-// so a grove remains fixed to the shore in the scene and its reflection.
-fn groveAt(az: f32, elevation: f32, seed: f32) -> f32 {
-  if (elevation > 0.09 || az < 0.24 || az > 2.9) { return 0.0; }
-  let step = 0.047;
-  let cell = floor(az / step);
-  var cover = 0.0;
-  for (var i = -1; i <= 1; i++) {
-    let at = cell + f32(i);
-    let r = hash2(vec2f(at, seed));
-    if (r.y < 0.29 || at < 6.0 || at > 60.0) { continue; }
-    let base = (at + 0.08 + 0.78 * r.x) * step;
-    let height = 0.012 + 0.051 * r.y;
-    let y = elevation / height;
-    let x = (az - base) / height;
-    let feather = 0.0013 / height;
-    if (${!!look.palms}) {
-      // A curved trunk and three pairs of drooping, tapered fronds.
-      let lean = (r.x - 0.55) * 0.39;
-      let trunk = abs(x - lean * y * y);
-      let bark = 1.0 - smoothstep(0.016, 0.026 + feather, trunk);
-      if (y < 1.0) { cover = max(cover, bark); }
-      let u = abs(x - lean);
-      if (u > 0.48 || y < 0.64) { continue; }
-      let tip = select(0.4 + r.x * 0.08, 0.46 - r.x * 0.08, x > lean);
-      for (var j = 0; j < 3; j++) {
-        let k = f32(j);
-        let s = u / (tip - 0.067 * k);
-        let arc = 1.0 + (0.24 + 0.43 * k) * s - (0.55 + 0.18 * k) * s * s;
-        let halfWidth = 0.048 * (1.0 - s * s);
-        if (s < 1.0) { cover = max(cover, 1.0 - smoothstep(halfWidth, halfWidth + feather, abs(y - arc))); }
-      }
-    } else if (y < 1.0) {
-      let bough = (1.0 - y) * (0.15 + 0.13 * fract(y * 5.5 + r.x));
-      cover = max(cover, 1.0 - smoothstep(bough, bough + feather, abs(x)));
-    }
-  }
-  return cover;
-}
-// Bake the coast into the shared panorama. Each break has its own skyline.
-// Sunlight comes from lower bearings where the sun sets down the line.
-fn coast(d: vec3f, sky: vec3f) -> vec3f {
-  if (d.y > 0.32 || d.z < 0.015) { return sky; }
-  let bearing = atan2(d.z, d.x);
-  let seed = ${look.seed.toFixed(2)};
-  let elevation = d.y;
-  let warmth = ${vec(look.sunColor)} * 0.125;
-  var color = sky;
-  let mist = clear(normalize(vec3f(d.x, 0.065, d.z))) * vec3f(0.63, 0.72, 0.87);
-  for (var i = 0; i < 3; i++) {
-    let layer = f32(i);
-    let x = bearing + layer * 7.31 + seed * 0.39;
-    let foot = 0.05 + 0.135 * layer;
-    let rise = smoothstep(foot, foot + 0.42, bearing) * (1.0 - smoothstep(2.64 - foot, 3.08 - foot, bearing));
-    if (rise < 0.001) { continue; }
-    let rock = vec3f(x * 9.0, 7.3, 1.1);
-    let ridge = valueNoise3(rock) * 0.53 + valueNoise3(rock * 3.1) * 0.27
-      + valueNoise3(rock * 8.1) * 0.13 + valueNoise3(rock * 23.0) * 0.07;
-    let height = (0.055 + 0.25 * ridge) * rise * (1.0 - 0.24 * layer);
-    if (elevation > height + 0.018) { continue; }
-    let crag = vec3f((x + d.y * 0.28) * 110.0, d.y * 19.0, layer);
-    let facet = valueNoise3(crag) + 0.4 * valueNoise3(crag * 3.6);
-    let terrace = valueNoise3(vec3f(x * 27.0, elevation * 125.0 + facet * 2.1, seed));
-    let sunlit = smoothstep(0.62, 1.17, facet) * smoothstep(0.0, 0.11, elevation);
-    let haze = 0.46 - 0.2 * layer + 0.09 * exp(-elevation * 42.0);
-    let stone = vec3f(0.014, 0.036, 0.054) + warmth * vec3f(0.18, 0.15, 0.096) * sunlit * (0.4 + terrace);
-    // Tree crowns occur in groups on the gentler ledges. Dark roots and
-    // light at the tips keep the forest distinct from the bare rock below.
-    let grove = valueNoise3(vec3f(x * 52.0, elevation * 42.0, seed));
-    let foliage = smoothstep(0.41, 0.7, grove * 0.66 + terrace * 0.34 + 0.15 * smoothstep(height - 0.023, height, elevation));
-    let crowns = valueNoise3(vec3f(x * 220.0, elevation * 166.0, layer));
-    let tufts = valueNoise3(vec3f(x * 521.0, elevation * 400.0, layer));
-    let forest = foliage * rise * layer * 0.5;
-    let top = height + forest * (0.003 + 0.009 * crowns + 0.004 * tufts);
-    let rim = smoothstep(top - 0.009, top, elevation);
-    let leaves = vec3f(0.008, 0.042, 0.035) + warmth * vec3f(0.132, 0.21, 0.068)
-      * (0.19 + 0.64 * sunlit + 0.4 * rim) * (crowns * 0.74 + tufts * 0.38);
-    var land = mix(stone, leaves, forest);
-    // Slivers of beach show through the coastal spray between dark outcrops.
-    let sand = smoothstep(0.42, 0.64, grove) * (1.0 - smoothstep(0.001, 0.004 + 0.008 * terrace, elevation));
-    land = mix(land, warmth * vec3f(0.48, 0.39, 0.28), sand * rise);
-    land += warmth * (0.016 + 0.1 * sunlit) * rim;
-    color = mix(color, mix(land, mist, haze), smoothstep(0.0, 0.0014, top - elevation));
-  }
-  if (elevation < 0.10 && bearing > 0.22 && bearing < 2.94) {
-    let trees = groveAt(bearing, elevation, seed);
-    let shore = smoothstep(0.22, 0.31, bearing) * (1.0 - smoothstep(2.8, 2.94, bearing));
-    let scrub = valueNoise3(vec3f(bearing * 190.0, elevation * 160.0, seed));
-    let rock = valueNoise3(vec3f(bearing * 64.0, elevation * 26.0, seed));
-    let berm = shore * (0.002 + 0.011 * rock + 0.008 * scrub);
-    let thicket = smoothstep(0.0, 0.001, berm - elevation);
-    let vegetation = mix(vec3f(0.007, 0.022, 0.025), mist, 0.066);
-    let edge = warmth * (0.043 * scrub * thicket + 0.32 * smoothstep(0.0, 0.002, 0.003 - elevation));
-    color = mix(color, vegetation + edge, max(trees, thicket));
-  }
-  return color;
-}
 fn bake(uv: vec2f) -> vec4f {
   let az = (uv.x - 0.5) * 6.2831853;
   let el = pow(1.0 - uv.y, 2.0) * 1.5707963;
@@ -240,7 +142,7 @@ fn bake(uv: vec2f) -> vec4f {
       for (var o = 0; o < 4; o++) { sun += a * exp(-depth * b) * mix(scatter(mu, g), scatter(mu, -0.2), 0.35); a *= 0.55; b *= 0.35; g *= 0.55; }
       let h = clamp((p.y - BASE) / (TOP - BASE), 0.0, 1.0);
       let shade = mix(${vec(look.zenith)} * 0.7 + ${vec(look.horizon)} * 0.16, ${vec(look.zenith)} * 0.8 + ${vec(look.horizon)} * 0.62, sqrt(h));
-      let lit = shade + ${vec(look.sunColor)} * sun * 0.062 * (1.0 - 0.45 * exp(-rho * 5.0));
+      let lit = shade * (.86+.22*rho) + ${vec(look.sunColor)} * sun * 0.062 * (1.0 - 0.45 * exp(-rho * 5.0));
       let veil = 1.0 - exp(-max(t - 6000.0, 0.0) * 0.00003);
       let alpha = 1.0 - exp(-rho * step * 0.013);
       col += through * alpha * mix(lit, clear(vec3f(d.x, max(d.y, 0.02), d.z)), veil);
@@ -257,7 +159,6 @@ fn bake(uv: vec2f) -> vec4f {
     through *= 1.0 - ci;
   }
   var result = col + sky * through;
-  if (${!!look.headlands}) { result = coast(d, result); }
   return vec4f(min(result, vec3f(60.0)), 1.0);
 }`,
   });

@@ -4,7 +4,22 @@ import { sunlightWgsl, mirrorWgsl, materialWgsl } from "@haffi/engine/gpu/light.
 import { particlesWgsl } from "@haffi/engine/gpu/particles.wgsl";
 import { frameWgsl, skyLookupWgsl } from "@haffi/engine/gpu/device";
 
-export const riverWgsl = frameWgsl + waterOpticsWgsl + trailWgsl + sunlightWgsl + mirrorWgsl + materialWgsl + /* wgsl */ `
+/** Evaluate exactly the same moving wave train in the vertex pass and parity probe. */
+export const trainWgsl = /* wgsl */ `
+fn waveTrain(position: vec4f, t: f32) -> vec3f {
+  let p = position.xyz;
+  let a = p.z * 1.7 + p.x * 1.3 - 5.2 * t;
+  let b = p.z * 2.5 - p.x * 1.8 - 6.3 * t;
+  let amp = 0.028 + 0.1 * position.w;
+  let wave = sin(a) + 0.58 * sin(b);
+  return vec3f(wave, amp * (cos(a) * vec2f(1.3, 1.7) + 0.58 * cos(b) * vec2f(-1.8, 2.5)));
+}
+fn riverHeight(position: vec4f, wave: f32) -> f32 {
+  return position.y + (0.028 + 0.1 * position.w) * wave;
+}
+`;
+
+export const riverWgsl = frameWgsl + trainWgsl + waterOpticsWgsl + trailWgsl + sunlightWgsl + mirrorWgsl + materialWgsl + /* wgsl */ `
 @group(0) @binding(1) var skyMap: texture_2d<f32>;
 @group(0) @binding(2) var skySampler: sampler;
 @group(0) @binding(3) var noise: texture_2d<f32>;
@@ -113,14 +128,12 @@ struct Stream {
 @vertex fn stream(@location(0) position: vec4f, @location(1) slopeFlow: vec4f, @location(2) shore: vec3f) -> Stream {
   let t = frame.wave.w;
   var p = position.xyz;
-  let a = p.z * 1.7 + p.x * 1.3 - 5.2 * t;
-  let b = p.z * 2.5 - p.x * 1.8 - 6.3 * t;
-  let amp = 0.028 + 0.1 * position.w;
-  let wave = sin(a) + 0.58 * sin(b);
-  p.y += amp * wave;
+  let train = waveTrain(position, t);
+  let wave = train.x;
+  p.y = riverHeight(position, wave);
   let wake = disturbance(p);
   p.y += (.068 * wake.x - .019 * wake.y) * smoothstep(.6,1.4,distance(p,frame.board.xyz));
-  let slopes = slopeFlow.xy + amp * (cos(a) * vec2f(1.3, 1.7) + 0.58 * cos(b) * vec2f(-1.8, 2.5));
+  let slopes = slopeFlow.xy + train.yz;
   let crest = position.w * smoothstep(0.55, 1.4, wave);
   let foam = max(.94*wake.x + .67*wake.y, max(max(shore.x, crest), clamp(-slopeFlow.y * 1.56, 0.0, 1.0)));
   return Stream(frame.viewProj * vec4f(p, 1.0), p, slopes, slopeFlow.zw, vec4f(foam, shore.yz, position.w));

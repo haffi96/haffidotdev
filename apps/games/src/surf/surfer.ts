@@ -358,7 +358,7 @@ export class Surfer {
     const wet = !b.airborne && b.manned;
     const swift = 1 - Math.exp(-dt * 22);
     this.#tip += ((wet ? clamp(0.03 - clear(-0.78), 0, 0.15) / 0.78 : 0) - this.#tip) * swift;
-    this.#lift += ((wet ? clamp(0.015 - Math.min(clear(-0.35) + this.#tip * 0.35, clear(0.4) - this.#tip * 0.4), 0, 0.14) : 0) - this.#lift) * swift;
+    this.#lift += ((wet ? clamp(0.006 - Math.min(clear(-0.35) + this.#tip * 0.35, clear(0.4) - this.#tip * 0.4), 0, 0.084) : 0) - this.#lift) * swift;
     const trim = qMul(b.rotation, qAxis([1, 0, 0], this.#tip));
     let rotation = trim;
     if (entry) {
@@ -402,8 +402,10 @@ export class Surfer {
     const freeHand = !entry && wet && this.grab < 0.01;
     standOnBoard(rider.pose, {
       board: flick?.feet ?? position, boardRotation: rotation, up: this.up, side: 1,
-      crouch: this.crouch + (flick?.crouch ?? 0), lean: this.lean, time,
+      crouch: this.crouch + .15 * (1 - this.crouch) + (flick?.crouch ?? 0), lean: this.lean, time,
       motion: {
+        carve: wet ? clamp(this.lean * 1.37, -1, 1) : 0,
+        fold: this.sent && !flick ? smoothstep(.08, .58, b.air) * smoothstep(-7, -2, b.velocity[1]) * (1-this.grab) : 0,
         lip: this.#lip < 0.7 ? this.#lip : undefined, land: this.#land < 0.6 ? this.#land : undefined,
         impact: this.#landing, air: this.sent ? b.air : undefined, trick: this.trick,
         kick: flick ? this.kick : undefined, release: this.release,

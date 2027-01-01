@@ -124,7 +124,7 @@ export class FollowCamera {
         fov = lerp(0.62, 0.95, tall);
         break;
       default:
-        offset = [lerp(-3.5, -3.1, inside) - 0.42 * tall, lerp(0.66, 0.3, inside) - 0.14 * this.#speed, lerp(1.5, 0.95, inside) - 0.52 * tall];
+        offset = [lerp(-3.38, -3.07, inside) - 0.42 * tall, lerp(0.48, 0.26, inside) - 0.14 * this.#speed, lerp(1.5, 0.95, inside) - 0.52 * tall];
         aim = [2.2, lerp(0.045, 0.19, tall), lerp(-0.1, -0.36, tall)];
         offset = add(offset, [
           -0.82 * wide + 0.26 * arc - 0.5 * open,
@@ -136,7 +136,7 @@ export class FollowCamera {
         offset[2] -= returning * 2.4;
         aim = mix3(aim, [0.65, 0.05, -0.1], clamp(wide, 0, 1));
         aim[2] -= 0.24 * swing * (1 - 0.6 * tall);
-        fov = lerp(0.93, 1.21, tall) + inside * 0.1 + this.#speed * 0.13 * this.#motion + wide * 0.11;
+        fov = lerp(0.81, 1.21, tall) + inside * 0.15 + this.#speed * 0.096 * this.#motion + wide * 0.11;
     }
     // A fall is watched from further off, on the shore side, where both rider and board can be seen.
     this.#fall = board.manned ? 0 : this.#fall + (1 - this.#fall) * (1 - Math.exp(-dt * 2.2));

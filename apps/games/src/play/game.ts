@@ -1,5 +1,6 @@
 /** The surf session: one wave, one rider, one loop. Runs in a worker, or on the page where that is not possible. */
 import { openGpu, type Gpu } from "@haffi/engine/gpu/device";
+import { addCoast } from "../surf/coast.ts";
 import { clamp, lerp, mad, mix3, smoothstep } from "@haffi/engine/math";
 import { QUALITY, Renderer } from "@haffi/engine/renderer";
 import { STEP } from "@haffi/engine/sim/board";
@@ -120,7 +121,7 @@ export class Game {
     const [renderer, mesh] = await Promise.all([
       Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output }), loadRider(options.rider),
     ]);
-    const [rider, wake] = await Promise.all([Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave)]);
+    const [rider, wake] = await Promise.all([Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave), addCoast(renderer, options.breakName ?? "bay")]);
     rider.equip(options.gear);
     return new Game({ renderer, wave, wake, id: options.rider, rider, emit: options.emit, reducedMotion: options.reducedMotion });
   }

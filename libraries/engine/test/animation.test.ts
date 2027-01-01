@@ -60,3 +60,25 @@ test("board actions preserve both stances and reach opposite ends of the board",
     }
   }
 });
+
+test("loading a turn and folding in flight keep the ankles planted and shins at bind length", () => {
+  for (const { build } of Object.values(CAST)) {
+    const pose = new Pose(skeletonFor(build));
+    const at = (name: string) => pose.position[jointIndex(name)]!;
+    const feet = () => [at("footL"), at("footR")];
+    standOnBoard(pose, stance);
+    const planted = feet();
+    const height = at("hips")[1];
+    for (const motion of [{ carve: -1 }, { carve: 1 }, { fold: 1 }]) {
+      standOnBoard(pose, { ...stance, motion, up: [0.54, 0.8, 0.26] });
+      assert.ok(at("hips")[1] < height);
+      assert.deepEqual(feet(), planted);
+      for (const side of ["L", "R"]) {
+        const foot = at("foot" + side);
+        const delta = at("shin" + side).map((x, i) => x - foot[i]!);
+        const bind = pose.skeleton.offset[jointIndex("foot" + side)]!;
+        assert.ok(Math.abs(Math.hypot(...delta) - Math.hypot(...bind)) < .001);
+      }
+    }
+  }
+});
