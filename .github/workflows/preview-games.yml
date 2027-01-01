@@ -43,12 +43,13 @@ jobs:
             --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}"
 
       # A new custom domain can still be waiting for its TLS certificate after deploy.
-      - name: Verify Surf and Kayak are live on the preview domain
+      - name: Verify Surf, Kayak and Snowboard are live on the preview domain
         working-directory: apps/games/dist
         timeout-minutes: 10
         run: |
           entry=$(basename assets/index-*.js)
           kayak=$(basename assets/Kayak-*.js)
+          snow=$(basename assets/Snow-*.js)
           while true; do
             if curl -fsS --max-time 15 -H 'Accept: text/html' -H 'Sec-Fetch-Mode: navigate' \
                  "https://$PREVIEW_DOMAIN/surf" -o "$RUNNER_TEMP/surf.html" &&
@@ -59,7 +60,12 @@ jobs:
                  "https://$PREVIEW_DOMAIN/kayak" -o "$RUNNER_TEMP/kayak.html" &&
                grep -Fq "/assets/$entry" "$RUNNER_TEMP/kayak.html" &&
                curl -fsS --max-time 15 "https://$PREVIEW_DOMAIN/assets/$kayak" -o "$RUNNER_TEMP/kayak.js" &&
-               cmp -s "assets/$kayak" "$RUNNER_TEMP/kayak.js"; then
+               cmp -s "assets/$kayak" "$RUNNER_TEMP/kayak.js" &&
+               curl -fsS --max-time 15 -H 'Accept: text/html' -H 'Sec-Fetch-Mode: navigate' \
+                 "https://$PREVIEW_DOMAIN/snow" -o "$RUNNER_TEMP/snow.html" &&
+               grep -Fq "/assets/$entry" "$RUNNER_TEMP/snow.html" &&
+               curl -fsS --max-time 15 "https://$PREVIEW_DOMAIN/assets/$snow" -o "$RUNNER_TEMP/snow.js" &&
+               cmp -s "assets/$snow" "$RUNNER_TEMP/snow.js"; then
               break
             fi
             echo "Waiting for https://$PREVIEW_DOMAIN/surf to serve $entry"
@@ -71,6 +77,6 @@ jobs:
         with:
           header: preview-games
           message: |
-            **[Play Kayak](https://${{ env.PREVIEW_DOMAIN }}/kayak)** · **[Play Surf](https://${{ env.PREVIEW_DOMAIN }}/surf)** · [Games home](https://${{ env.PREVIEW_DOMAIN }}/)
+            **[Play Snowboard](https://${{ env.PREVIEW_DOMAIN }}/snow)** · **[Play Kayak](https://${{ env.PREVIEW_DOMAIN }}/kayak)** · **[Play Surf](https://${{ env.PREVIEW_DOMAIN }}/surf)** · [Games home](https://${{ env.PREVIEW_DOMAIN }}/)
 
             Deployed `${{ github.event.pull_request.head.sha }}`

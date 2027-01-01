@@ -1,9 +1,9 @@
 # Games
 
-Sports games that run in the browser on phones and desktops. Open `/surf` or `/kayak` from the hub. The plan is in [PLAN.md](./PLAN.md) and the engine is in [`libraries/engine`](../../libraries/engine).
+Sports games that run in the browser on phones and desktops. Open `/surf`, `/kayak` or `/snow` from the hub. The plan is in [PLAN.md](./PLAN.md) and the engine is in [`libraries/engine`](../../libraries/engine).
 
 ```sh
-pnpm --filter @haffi/games dev      # http://localhost:5173, open /surf or /kayak
+pnpm --filter @haffi/games dev      # http://localhost:5173, open /surf, /kayak or /snow
 pnpm --filter @haffi/games check    # types and game tests
 pnpm deploy:games                   # manual production deploy from the repo root
 ```
@@ -14,7 +14,7 @@ WebGPU only works on `https://` pages and `localhost`, so test phones against th
 
 Changes to `apps/games`, `libraries/engine`, `libraries/shared` or the shared Games build action trigger both workflows. Each workflow also runs when its own file changes.
 
-- [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf`. It verifies both /surf and /kayak and checks the deployed bundles over HTTPS before updating the PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
+- [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf`. It verifies /surf, /kayak and /snow and checks the deployed bundles over HTTPS before updating the PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
 - [Deploy games](../../.github/workflows/deploy-games.yml) publishes `main` to [games.haffi.dev](https://games.haffi.dev/surf). You can also run the workflow manually against `main`.
 
 Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies and bundles the site. CI needs neither Blender nor a GPU.
@@ -36,22 +36,44 @@ Choose a rider with the arrows. The selection carries between games. At the fini
 
 The river, gate layout, camera, sound mix and 120 Hz simulation live in `src/kayak`. The current field, equipment renderer, two-bone reach, clip sampling, progress and replay storage live in the shared engine. Water, banks and hull physics all follow `course.ts`, so moving a gate, ledge or boulder there moves it everywhere. The [animation guide](../../libraries/engine/animation/README.md) explains how to edit the paddle strokes in Blender.
 
+## Snowboard
+
+Open `/snow` to ride the Ravenhorn: 900 m, 15 gates and seven jumps. Points come from tricks (more for spins, held grabs and both together), 150 for each gate and 40 for each second under 1:15. Landing off line halves a trick. Catching an edge or a tree costs about two seconds.
+
+| Move | Touch | Keyboard |
+|---|---|---|
+| Carve | Drag left, right | ← →, or A D |
+| Tuck, brake | Drag up, down | ↑ ↓, or W S |
+| Jump | Hold Jump to crouch, let go at the lip | Hold Space, let go at the lip |
+| Spin | Drag left, right in the air | ← → in the air |
+| Method, indy | Drag up, down in the air | ↑ ↓ in the air |
+| Pause | Pause | Escape |
+
+Let go of a spin and the board settles on the nearest half turn. Landing backwards rides on in switch, and spins from switch are worth a fifth more.
+
+`src/snow/piste.ts` is the shape of the run. Physics, drawing, trees, gates and the camera all ask it, so moving a jump there moves it everywhere. `physics.ts` steps 120 times a second and depends on nothing but the keys, so replays and the ghost store only what was held and when, under 100 kB a run. A stored run is ridden again before it is used, and dropped if it no longer ends the same way. Raise the name in `tape.ts` after changing the mountain or the handling.
+
+`rider.ts` picks and mixes full-body clips by what the board is doing, and then fits legs to bindings and hands to grabs. The snow surface with its grooves, and the snow in the air, are in `@haffi/engine/snow`. The riders' winter clothes are [built in Blender](../../libraries/engine/people/README.md).
+
+**Credit.** Motions and muscle data: [Booca All Sports](https://github.com/marcohildebrandmh-ops/booca-all-sports), [booca.org](https://booca.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: cut, and [fitted to these riders](../../libraries/engine/animation/README.md#full-body-motions). The licence asks for this line wherever the motions ship. **How to play** shows it in the game.
+
 ## Scenery
 
-Both games draw their land with `@haffi/engine/world/landscape`. Rocks, trees, ferns and palms come from one Blender script, and the results in `public/scenery` are committed, so neither the site build nor CI needs Blender. Cliffs are stacks of blocks that share their joints, and the shader breaks their faces into smaller planes. To change them, edit the script and run it with Blender 5.2 or later. It takes about ten seconds:
+Every game draws its land with `@haffi/engine/world/landscape`. Rocks, trees, ferns and palms come from one Blender script, and the results in `public/scenery` are committed, so neither the site build nor CI needs Blender. Cliffs are stacks of blocks that share their joints, and the shader breaks their faces into smaller planes. To change them, edit the script and run it with Blender 5.2 or later. It takes about ten seconds:
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python libraries/engine/scenery/nature.py
 ```
 
-`src/kayak/gorge.ts` shapes the canyon. `src/surf/coast.ts` shapes an 1800 m shore behind each surf break, which repeats as the wave runs down the line.
+`src/kayak/gorge.ts` shapes the canyon. `src/snow/mountain.ts` shapes the mountain. `src/surf/coast.ts` shapes an 1800 m shore behind each surf break, which repeats as the wave runs down the line.
 
 ## Recording
 
-`pnpm shoot` draws real frames on this machine's GPU. Give a shot `seconds` to record a 60 fps video, which needs ffmpeg. These two show most of each game:
+`pnpm shoot` draws real frames on this machine's GPU. Give a shot `seconds` to record a 60 fps video, which needs ffmpeg. These show most of each game:
 
 ```sh
 pnpm shoot shots '[{"name":"gorge","kayak":{"from":32},"time":0,"seconds":15,"width":2560,"height":1440}]'
+pnpm shoot shots '[{"name":"snow","snow":{"from":8},"time":0,"seconds":15,"width":2560,"height":1440}]'
 pnpm shoot shots '[{"name":"ride","time":1.5,"seconds":15,"width":2560,"height":1440,"ride":{"ocean":true,"camera":"chase","script":[[1.35,0,-1],[3.45,0,0,1],[3.95,-1,0],[4.55,0.75,0],[6.45,0.05,-1],[6.75,0,1],[8.05,0.9,0.75],[9,-1,0.4],[9.7,0.45,1],[11.15,1,0,1],[13.13,0,0],[13.655,1,0,1],[16.3,0,0],[17,-0.5,0]]}}]'
 ```
 

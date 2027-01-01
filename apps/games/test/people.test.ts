@@ -27,3 +27,15 @@ for (const id of RIDER_IDS) {
     for (const picture of [`${id}.webp`, `${id}-relief.webp`]) assert.ok(existsSync(new URL(picture, folder)));
   });
 }
+
+for (const id of RIDER_IDS) {
+  test(`${id} has clothes for the snow within the same budget`, () => {
+    const packed = readFileSync(new URL(`${id}-snow.glb.gz`, folder)), file = gunzipSync(packed);
+    const mesh = decodeGlb(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+    assert.ok(mesh.indices.length / 3 < 45_000 && packed.byteLength < 2e6);
+    const parts = new Set(mesh.paint.filter((_, i) => i % 4 === 0));
+    for (const part of ["jacket", "trousers", "glove", "head", "eye"] as const) assert.ok(parts.has(PART[part]), `${id} lost the ${part}`);
+    assert.ok(!parts.has(PART.shorts) && !parts.has(PART.suit) && !parts.has(PART.vest));
+    for (const picture of [`${id}-snow.webp`, `${id}-snow-relief.webp`]) assert.ok(existsSync(new URL(picture, folder)));
+  });
+}

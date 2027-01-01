@@ -37,3 +37,17 @@ pnpm --filter @haffi/games check
 ```
 
 Keep the editable scene and [baked tracks](../../../apps/games/src/kayak/actions.ts) together. The optional `-- --create` argument rebuilds the scene from the script and overwrites manual edits.
+
+## Full-body motions
+
+Snowboarding uses whole clips instead of offsets. [retarget.ts](./retarget.ts) takes them from [Booca All Sports](https://github.com/marcohildebrandmh-ops/booca-all-sports), fits them to this skeleton and writes one small file. Clone that repository somewhere outside this one (1.5 GB), then run from the repository root:
+
+```sh
+node --experimental-strip-types libraries/engine/animation/retarget.ts <booca-all-sports>/app/a
+```
+
+The table at the top of the script lists which seconds of which clip become which move. [motion.ts](../src/rider/motion.ts) plays them: `Motions.sample` gives a pose, `mixFigures` blends two, `mirrorFigure` turns a regular rider into a goofy one, and `strapIn` puts a pose on a rider of any size with both ankles in the bindings. Joints, hips and the board are measured against the line of travel, for a rider 1 m tall.
+
+- **Licence.** The motions are CC BY 4.0. Every game that ships them has to show "Motions and muscle data: Booca All Sports, booca.org, CC BY 4.0" and say that they were changed. The name and logo are not licensed.
+- **Source.** The snowboard clips were keyed by hand, not captured, so judge each one by eye. About 170 others come from the CMU motion capture database, which asks for its own credit. Each clip names its source in its JSON file.
+- **Other sports.** The script expects a clip with a snowboard in it. Paddle board, surf and kayak clips need their own board, boat or paddle read in its place.

@@ -189,7 +189,7 @@ export type Placement = {
   /** For plants: how much of the sun distant land hides. */
   shade?: number;
 };
-export type Palette = { stone: Vec3; warm: Vec3; soil: Vec3; moss: Vec3; leaves: Vec3; bounce: Vec3; wind: number; /** Metres of wet rock above still water. */ tide: number; /** Loose ground without plants. Stone and warm grit by default. */ sand?: Vec3; /** Share of the location's haze that lies over the land. 1 by default. */ mist?: number };
+export type Palette = { stone: Vec3; warm: Vec3; soil: Vec3; moss: Vec3; leaves: Vec3; bounce: Vec3; wind: number; /** Metres of wet rock above still water. */ tide: number; /** Loose ground without plants. Stone and warm grit by default. */ sand?: Vec3; /** Share of the location's haze that lies over the land. 1 by default. */ mist?: number; /** Snow lying on trees and rocks, 0 to 1. None by default. */ snow?: number; /** Leaves closer to the lens than this many metres dissolve, for a camera that may end up among them. */ clear?: number };
 
 const rgb = (v: Vec3) => `vec3f(${v.map((x) => x.toFixed(4)).join(", ")})`;
 const wgsl = (k: Palette, repeat: number) => frameWgsl + worldShadowWgsl + skyAirWgsl.replaceAll("frame.horizon.w", `(frame.horizon.w * ${(k.mist ?? 1).toFixed(3)})`) + /* wgsl */ `
@@ -303,7 +303,7 @@ fn shade(v: Out, facing: bool) -> vec4f {
     let t = textureSampleGrad(leafMap, repeat, v.uv, ux, uy);
     // Distant mips lose leaves to the gaps between them. Win the cover back.
     let mip = max(0.0, log2(max(length(ux), length(uy)) * 2048.0));
-    let a = clamp((t.a * (1.0 + mip * 0.22) - 0.42) * 2.4 + 0.5, 0.0, 1.0);
+    let a = clamp((t.a * (1.0 + mip * 0.22) - 0.42) * 2.4 + 0.5, 0.0, 1.0)${k.clear ? ` * smoothstep(${(k.clear * 0.45).toFixed(2)}, ${k.clear.toFixed(2)}, length(frame.eye.xyz - v.p))` : ""};
     if (a < 0.12) { discard; }
     if (dot(n, eye) < -0.25) { n = normalize(n + eye * 0.5); }
     var c = t.rgb / max(t.a, 0.05) * v.look.rgb * v.tint.rgb * ${rgb(k.leaves)};
@@ -312,6 +312,9 @@ fn shade(v: Out, facing: bool) -> vec4f {
     // Sun behind a leaf lights it up yellow-green.
     let through = pow(max(dot(-eye, L), 0.0), 3.0) * 0.42 + 0.1;
     let inner = v.look.r;
+    // Snow loads the top of every bough, and sifts through to the ones below.
+    let load = ${(k.snow ?? 0).toFixed(3)} * smoothstep(0.28, 0.62, n.y * 0.5 + 0.1 + (fract(sin(dot(floor(v.p * 2.3), vec3f(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * 0.3 + t.g / max(t.a, 0.05) * 1.1);
+    c = mix(c, vec3f(0.74, 0.8, 0.88), load * 0.92);
     var light = frame.sunColor.rgb * 0.3 * shadow * (wrap + through * vec3f(1.25, 1.15, 0.45) * inner);
     light += frame.ambient.rgb * (0.42 + 0.4 * n.y) * (0.35 + 0.65 * inner);
     c = c * light + frame.sunColor.rgb * 0.006 * pow(1.0 - abs(dot(n, eye)), 3.0) * shadow * inner;
@@ -347,7 +350,7 @@ fn shade(v: Out, facing: bool) -> vec4f {
   c = mix(c, vec3f(0.34, 0.35, 0.3), smoothstep(0.62, 0.8, fine.value.a * 0.6 + broad.value.r * 0.45) * 0.42);
   var open = cavity; var rough = 0.78; var shine = 0.35; var plants = 0.0; var snow = 0.0; var wet = 0.0;
   if (v.kind == 3u) { plants = v.look.r; snow = v.look.g; wet = v.look.b; open *= v.look.a; }
-  else { open *= v.look.r; plants = v.tint.w * 0.6; }
+  else { open *= v.look.r; plants = v.tint.w * ${(0.6 * (1 - (k.snow ?? 0))).toFixed(3)}; snow = ${(k.snow ?? 0).toFixed(3)} * v.tint.w; }
   let flatness = smoothstep(0.5, 0.86, n.y * 0.72 + N.y * 0.28 + (broad.value.a - 0.5) * 0.24);
   let moss = smoothstep(0.42, 0.68, plants * 0.66 + flatness * 0.36 + (fine.value.a - 0.5) * 0.5 + (broad.value.r - 0.5) * 0.3 - 0.1) * step(0.001, plants);
   if (v.kind == 3u) {

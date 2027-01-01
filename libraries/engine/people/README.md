@@ -1,6 +1,6 @@
 # The riders
 
-Both games share four riders. Blender builds them offline from open MakeHuman bodies, and the browser loads the results from `apps/games/public/people`, which are committed. The site build and CI need neither Blender nor these sources.
+Every game shares four riders. Blender builds them offline from open MakeHuman bodies, and the browser loads the results from `apps/games/public/people`, which are committed. The site build and CI need neither Blender nor these sources.
 
 | File | What it does |
 | --- | --- |
@@ -29,3 +29,5 @@ Blender 5.2 or later. The first build of a rider takes three minutes or so, most
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python libraries/engine/people/build.py -- <sources> woman man kai ines
 ```
+
+Add `-snow` to a name, as in `woman-snow`, for the same rider in a padded jacket, trousers and gloves. It is a model of its own, so only the snow loads it. Outfits are listed in `build.py`, and boots, helmet and goggles are drawn by `apps/games/src/snow/kit.ts`. Winter cloth is thicker, and its first drape takes about ten minutes when four riders build at once.
