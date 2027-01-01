@@ -137,6 +137,10 @@ export const Surf = () => {
         announce(["★ " + earned.map(g => g.title).join(" · "), ...unlocked.map(i => i.name + " " + i.kind + " unlocked")].join(" · "));
       }
     }
+    if (e.type === "barrelEntered" && state() === "playing" && !document.hidden) {
+      benchmark.goal(performance.now());
+      setReport(benchmark.report());
+    }
     if (e.type === "returning") setReturning(true);
     if (e.type === "ocean" && state() === "playing") {
       if (e.frame.paddling) setReturning(false);
@@ -238,7 +242,7 @@ export const Surf = () => {
   };
   const play = (teach: boolean, free = false) => {
     log = new SurfLog(spot());
-    benchmark = new Benchmark();
+    benchmark = new Benchmark(performance.now());
     setReport(benchmark.report());
     setNotice("");
     setReturning(false);
@@ -294,7 +298,8 @@ export const Surf = () => {
   };
   const copy = async () => {
     const s = stats();
-    const details = JSON.stringify({ ...s, loadMs: loadMs(), session: report(), breakName: spot(), runs: session?.where, screen: [innerWidth, innerHeight, devicePixelRatio], browser: navigator.userAgent }, (_, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v), 1);
+    const { firstGoalSeconds: firstBarrelSeconds, ...sample } = report();
+    const details = JSON.stringify({ ...s, loadMs: loadMs(), session: { ...sample, firstBarrelSeconds }, breakName: spot(), runs: session?.where, screen: [innerWidth, innerHeight, devicePixelRatio], browser: navigator.userAgent }, (_, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v), 1);
     try {
       await navigator.clipboard.writeText(details);
       setCopied("Copied");
@@ -393,9 +398,14 @@ export const Surf = () => {
             )}
           </Show>
           <Show when={report().latestMinute}>
-            {last => <p class="mt-3 border-t border-cream/20 pt-2 text-xs tabular-nums">
-              {report().seconds}s played · {Math.round(last().fps)} fps over the last {Math.min(report().seconds, 60)}s
-            </p>}
+            {last => <div class="mt-3 border-t border-cream/20 pt-2 text-xs tabular-nums">
+              <p class="text-marigold">{report().sustained ? "10-minute sample complete" : Math.floor(report().seconds / 60) + "m " + report().seconds % 60 + "s played"}</p>
+              <p>Opening · {Math.round(report().openingMinute!.fps)} fps · {Math.round(report().openingMinute!.scale * 100)}% scale</p>
+              <p>Latest · {Math.round(last().fps)} fps · {Math.round(last().scale * 100)}% scale</p>
+              <Show when={report().firstGoalSeconds !== undefined}>
+                <p>First barrel · {report().firstGoalSeconds?.toFixed(1)} s</p>
+              </Show>
+            </div>}
           </Show>
           <fieldset class="mt-3" disabled={state() !== "menu"}>
             <legend>{state() === "playing" ? "Change detail from the menu" : "Detail"}</legend>

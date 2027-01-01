@@ -95,7 +95,7 @@ test("pop-up continues either stroke, plants both hands, then lands in the ridin
   const arms = ["upperArmL", "foreArmL", "handL", "upperArmR", "foreArmR", "handR"].map(jointIndex);
   for (const { build, style } of Object.values(CAST)) {
     const pose = new Pose(skeletonFor(build), style);
-    const prone = new Pose(pose.skeleton);
+    const prone = new Pose(pose.skeleton, pose.style);
     for (let phase = 0; phase < 2 * Math.PI; phase += Math.PI / 4) {
       paddleOnBoard(pose, stance.board, stance.boardRotation, phase, 0.9);
       for (let i = 0; i <= 58; i++) {
@@ -121,4 +121,15 @@ test("pop-up continues either stroke, plants both hands, then lands in the ridin
       }
     }
   }
+});
+
+test("wide paddle recoveries stay distinct but riders plant at the same rail", () => {
+  const stroke = (id: keyof typeof CAST, brace: number) => {
+    const { build, style } = CAST[id];
+    const pose = new Pose(skeletonFor(build), style);
+    paddleOnBoard(pose, stance.board, stance.boardRotation, Math.PI / 2, 1 - brace, brace);
+    return pose.position[jointIndex("handR")]![0] / build.height;
+  };
+  assert.ok(stroke("ines", 0) < stroke("kai", 0) - 0.08);
+  assert.ok(Math.abs(stroke("ines", 1) - stroke("kai", 1)) < 0.01);
 });

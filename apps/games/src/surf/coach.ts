@@ -2,13 +2,24 @@
 import type { Move } from "./moves.ts";
 import type { Controls, Surfer } from "./surfer.ts";
 
-export const LESSONS = ["climb", "drop", "barrel", "jump", "spin"] as const;
+export const LESSONS = ["barrel", "climb", "drop", "jump", "spin"] as const;
 export type Lesson = (typeof LESSONS)[number];
-/** What to tell the player now. `flying` is for the moment when the jump has worked and it is time to let go. */
-export type Cue = { lesson: Lesson; at: "try" | "flying" | "done" } | { lesson: "over" };
+export type Cue =
+  | { lesson: Lesson; at: "try" | "wipeout" | "done" }
+  | { lesson: "barrel"; at: "wrongWay" | "slowing" | "inside" | "retry" }
+  | { lesson: "jump" | "spin"; at: "flying" }
+  | { lesson: "over" };
 
 /** Seconds of praise before the next lesson. */
 const PAUSE = 1.6;
+export const BARREL_SECONDS = 1.2;
+
+function barrelCue(surfer: Surfer, { steer, pace, press }: Controls): Cue {
+  if (surfer.covered) return { lesson: "barrel", at: "inside" };
+  if (pace > 0 || Math.abs(steer) > 0.3 || press) return { lesson: "barrel", at: "wrongWay" };
+  if (pace < 0) return { lesson: "barrel", at: "slowing" };
+  return { lesson: "barrel", at: surfer.barrel > 0 ? "retry" : "try" };
+}
 
 export class Coach {
   #index = 0;
@@ -28,12 +39,17 @@ export class Coach {
       }
       return this.#tell({ lesson, at: "done" });
     }
-    if (surfer.board.manned && this.#learned(lesson, surfer, controls, moves, dt)) {
+    if (!surfer.board.manned) {
+      this.#held = 0;
+      return this.#tell({ lesson, at: "wipeout" });
+    }
+    if (this.#learned(lesson, surfer, controls, moves, dt)) {
       this.#done = PAUSE;
       return this.#tell({ lesson, at: "done" });
     }
-    const flying = (lesson === "jump" || lesson === "spin") && surfer.sent;
-    return this.#tell({ lesson, at: flying ? "flying" : "try" });
+    if (lesson === "barrel") return this.#tell(barrelCue(surfer, controls));
+    if ((lesson === "jump" || lesson === "spin") && surfer.sent) return this.#tell({ lesson, at: "flying" });
+    return this.#tell({ lesson, at: "try" });
   }
 
   #learned(lesson: Lesson, surfer: Surfer, { steer }: Controls, moves: Move[], dt: number) {
@@ -41,7 +57,10 @@ export class Coach {
     switch (lesson) {
       case "climb": return hold(steer > 0.3 && !surfer.board.airborne, 0.7);
       case "drop": return hold(steer < -0.3 && !surfer.board.airborne, 0.6);
-      case "barrel": return hold(surfer.covered, 1.2);
+      case "barrel":
+        // Like a scored barrel, the time must come from one uninterrupted ride under the lip.
+        this.#held = surfer.covered ? this.#held + dt : 0;
+        return this.#held >= BARREL_SECONDS;
       case "jump": return moves.some((m) => m.type === "air");
       case "spin": return moves.some((m) => m.type === "air" && (m.halves !== 0 || m.flips !== 0));
     }

@@ -333,9 +333,12 @@ export const paddleOnBoard = (pose: Pose, board: Vec3, rotation: Quat, stroke: n
   pose.rotation[J.hips!] = pitch(89);
   // Rotate around the long axis of the torso. Roll the pulling shoulder
   // into the water while its partner clears the surface on recovery.
+  // Compact paddlers keep a higher elbow. Wider strokes sweep further
+  // over the water. Both converge on the same hand plant at takeoff.
+  const sweep = (pose.style.reach - 1) * effort;
   const roll = effort * Math.sin(stroke);
   pose.set(J.spine!, qMul(pitch(85), qAxis(Y, -0.065 * roll)));
-  pose.set(J.chest!, qMul(pitch(71), qAxis(Y, -0.18 * roll)));
+  pose.set(J.chest!, qMul(pitch(71 + 16 * pose.style.compression * effort), qAxis(Y, -0.18 * roll)));
   pose.set(J.neck!, pitch(44));
   pose.set(J.head!, pitch(17));
   for (const S of ["L", "R"] as const) {
@@ -356,8 +359,8 @@ export const paddleOnBoard = (pose: Pose, board: Vec3, rotation: Quat, stroke: n
     pose.follow(upper);
     // The catch reaches ahead. The palm draws in close for the pull,
     // then skims wide with the elbow above the hand on the way forward.
-    const strokeHand = local(m * (0.345 + 0.092 * recovery ** 2),
-      0.092 - 0.266 * pull - 0.091 * recovery ** 2, 0.371 + 0.426 * along);
+    const strokeHand = local(m * (0.345 + 0.05 * sweep + (0.092 + 0.34 * sweep) * recovery ** 2),
+      0.092 - 0.266 * pull - (0.091 + 0.105 * sweep) * recovery ** 2, 0.371 + 0.426 * along);
     const rest = local(m * 0.17, 0.081, 0.743);
     const plant = local(m * 0.195, 0.06, 0.24);
     // During a pop-up effort already fades with brace. Let this stroke
