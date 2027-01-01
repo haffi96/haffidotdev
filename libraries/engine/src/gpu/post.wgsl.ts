@@ -258,7 +258,8 @@ fn drops(uv: vec2f, aspect: f32, size: f32, amount: f32, seed: f32, light: vec2f
   if (BLUR && rush > 0.01) {
     let q = frame.viewProj * vec4f(sin(frame.mirror.w), 0.0, cos(frame.mirror.w), 0.0);
     let b = frame.viewProj * vec4f(frame.board.xyz, 1.0);
-    let way = q.xy / max(q.w, 0.35) * vec2f(0.5, -0.5) + 0.5;
+    // Looking back, the picture streaks towards the point being left behind.
+    let way = q.xy / (select(-1.0, 1.0, q.w >= 0.0) * max(abs(q.w), 0.35)) * vec2f(0.5, -0.5) + 0.5;
     let body = (uv - (b.xy / max(b.w, 0.1) * vec2f(0.5, -0.5) + 0.5)) * vec2f(aspect, 1.0) * max(b.w, 0.1) * length(frame.up.xyz);
     var streak = uv - clamp(way, vec2f(-1.0), vec2f(2.0));
     streak *= 0.022 * rush * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2f(min(aspect, 1.6), 1.0)) * 1.25) * smoothstep(0.62, 1.15, length(body));

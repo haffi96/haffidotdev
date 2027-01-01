@@ -178,6 +178,7 @@ export class FollowCamera {
     eye = add(desired, this.#clearance);
     const roll = this.name === "chase"
       ? clamp(this.#bank * 0.36 * this.#motion + swing * 0.045 + bounce * 0.06, -0.11, 0.11) : 0;
-    return { eye, target: add(chest, this.#aim), up: [0, 1, roll], fov };
+    // Every ride runs along the wave, whichever way the camera looks.
+    return { eye, target: add(chest, this.#aim), heading: Math.PI / 2, up: [0, 1, roll], fov };
   }
 }

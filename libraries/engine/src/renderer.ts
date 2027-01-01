@@ -19,7 +19,7 @@ export type Quality = {
   nu: number;
   spray: number;
   samples: 1 | 4;
-  /** Steps along the view ray through sunlit mist. */
+  /** Steps along the view ray through sunlit mist. 0 skips it, and with it keeping the depth buffer, which is slow on phones. */
   shaftSteps: number;
   sky: number;
   /** Highest share of full screen resolution to draw at. */
@@ -38,7 +38,7 @@ export type Quality = {
 };
 
 export const QUALITY: Record<"low" | "medium" | "high", Quality> = {
-  low: { name: "low", shaftSteps: 8, nx: 240, nu: 140, spray: 1800, samples: 4, sky: 2048, maxScale: 0.7, minScale: 0.4, shadow: 1024, world: 1024, mirror: 0, occlusion: 0, contact: 0, scatter: 0.5 },
+  low: { name: "low", shaftSteps: 0, nx: 240, nu: 140, spray: 1800, samples: 4, sky: 2048, maxScale: 0.7, minScale: 0.4, shadow: 1024, world: 1024, mirror: 0, occlusion: 0, contact: 0, scatter: 0.5 },
   medium: { name: "medium", shaftSteps: 16, nx: 320, nu: 180, spray: 3600, samples: 4, sky: 4096, maxScale: 0.85, minScale: 0.45, shadow: 1024, world: 1536, mirror: 512, occlusion: 7, contact: 0, scatter: 0.75 },
   high: { name: "high", shaftSteps: 32, nx: 420, nu: 224, spray: 8000, samples: 4, sky: 8192, maxScale: 1, minScale: 0.5, shadow: 2048, world: 3072, mirror: 1024, occlusion: 14, contact: 10, scatter: 1 },
 };
@@ -535,7 +535,7 @@ export class Renderer {
       colorAttachments: [{
         view: t.color, resolveTarget: t.resolve, loadOp: "clear", storeOp: t.resolve ? "discard" : "store",
       }],
-      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: t.occlusion || !studio ? "store" : "discard" },
+      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: t.occlusion || (!studio && this.quality.shaftSteps) ? "store" : "discard" },
     });
     for (const actor of actors) actor.draw(main);
     const p = this.#pipelines;
@@ -569,7 +569,7 @@ export class Renderer {
       pass.end();
     };
     t.bloom.forEach((b, i) => quad("bloom", b.view, i ? p.down : p.first, b.down, "clear"));
-    if (!studio) quad("shafts", t.bloom[1]!.view, p.shafts, t.shafts, "load");
+    if (!studio && this.quality.shaftSteps) quad("shafts", t.bloom[1]!.view, p.shafts, t.shafts, "load");
     for (let i = BLOOM - 1; i > 0; i--) quad("bloom", t.bloom[i - 1]!.view, p.up, t.bloom[i]!.up, "load");
     if (t.occlusion) {
       quad("occlusion", t.occlusion.raw, p.occlusion, t.occlusion.trace, "clear");
