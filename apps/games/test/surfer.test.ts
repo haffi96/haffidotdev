@@ -234,7 +234,7 @@ for (const [model, hz] of [["woman", 60], ["man", 30]] as const)
     wave.setTime(20);
     const surfer = new Surfer(wave);
     const pose = new Pose(skeletonFor(CAST[model].build));
-    const rider = { pose, board: surfer.board, light: { sky: 1, sun: 1, wet: 0 } };
+    const rider = { pose, board: surfer.board, light: { sky: 1, sun: 1, wet: 0 }, mood: { smile: 0, wind: 0 } };
     const surface = surfacePoint();
     let touches = 0;
     for (let i = 0; i < hz; i++) {

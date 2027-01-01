@@ -27,6 +27,11 @@ const LIP = 54;
 const MEANT = 0.35;
 /** From the bottom of the board, where the water acts, up to the deck, where it is drawn from. Metres. */
 const THICK = 0.055;
+/** A grin for the barrel and for big air, and cloth that flaps with speed. */
+export const mood = (cover: number, air: number, speed: number) => ({
+  smile: 0.06 + 0.8 * Math.max(smoothstep(0.35, 0.9, cover), smoothstep(0.3, 0.9, air)), wind: clamp(speed / 13, 0.15, 1),
+});
+
 /** Phase from which the way up is clear of the lip. */
 const AHEAD = -0.24;
 const BACK_FINGER = jointIndex("middle2L");
@@ -343,7 +348,7 @@ export class Surfer {
   }
 
   /** Poses the rider for drawing. */
-  pose(rider: Pick<Rider, "pose" | "board" | "light">, wake: Pick<Wake, "mark" | "splash">, dt: number, entry?: { height: number; rotation: Quat; weight: number }) {
+  pose(rider: Pick<Rider, "pose" | "board" | "light" | "mood">, wake: Pick<Wake, "mark" | "splash">, dt: number, entry?: { height: number; rotation: Quat; weight: number }) {
     const b = this.board;
     const { time } = this.#wave;
     // Hulls ride with the tail sunk in the hole they push into the water. That hole is not drawn, so the tail is lifted instead.
@@ -382,6 +387,7 @@ export class Surfer {
     this.#light.sky += (clamp(b.contact.sky, 0, 1) - this.#light.sky) * ease;
     this.#light.sun += (clamp(b.contact.sun, 0, 1) - this.#light.sun) * ease;
     rider.light = { sky: lerp(0.55, 1, this.#light.sky), sun: this.#light.sun * 0.85, wet: 0.75 };
+    rider.mood = mood(this.enclosure, b.airborne ? b.air : 0, b.speed);
     // The rider's own speed, against air that stands still outside the wave's frame.
     const { velocity } = this.focus;
     const wind: Vec3 = [-velocity[0], -velocity[1], -velocity[2] - this.#wave.options.celerity * 0.6];
@@ -448,7 +454,7 @@ export class Surfer {
     }
     let hand;
     if (freeHand) {
-      // The last finger joint is 44 mm short of the tip on the base sculpt.
+      // The last finger joint is 44 mm short of the tip on the base body.
       const pose = rider.pose;
       const tip = mad(pose.position[BACK_FINGER]!, qRotate(pose.rotation[BACK_FINGER]!, pose.skeleton.offset[BACK_FINGER]!), 0.044 / 0.045);
       const contact = this.#wave.nearest(tip, this.#near);

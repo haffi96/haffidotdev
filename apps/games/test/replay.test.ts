@@ -10,9 +10,9 @@ import { emeraldWave } from "../src/surf/location.ts";
 import { ANGLES, beats, RideRecorder, RidePlayback, validRide } from "../src/surf/replay.ts";
 import { HANDS_OFF, Surfer } from "../src/surf/surfer.ts";
 
-const model = (): Pick<Rider, "gear" | "character" | "board" | "light" | "pose"> => ({
+const model = (): Pick<Rider, "gear" | "character" | "board" | "light" | "mood" | "pose"> => ({
   character: CAST.woman, gear: DEFAULT_GEAR, pose: new Pose(skeletonFor(CAST.woman.build)),
-  board: { position: [0, 0, 0], rotation: [0, 0, 0, 1] }, light: { sky: 1, sun: 1, wet: 1 },
+  board: { position: [0, 0, 0], rotation: [0, 0, 0, 1] }, light: { sky: 1, sun: 1, wet: 1 }, mood: { smile: 0, wind: 0 },
 });
 const wake = { clear() {}, mark() {}, splash() {} };
 

@@ -4,7 +4,7 @@ import { clamp, lerp, mad, mix3, smoothstep } from "@haffi/engine/math";
 import { QUALITY, Renderer } from "@haffi/engine/renderer";
 import { STEP } from "@haffi/engine/sim/board";
 import { CAST, type RiderId } from "@haffi/engine/rider/cast";
-import { decodeGlb } from "@haffi/engine/rider/glb";
+import { loadModel } from "@haffi/engine/rider/mesh";
 import type { Gear } from "@haffi/engine/rider/gear";
 import { Reel } from "./reel.ts";
 import type { ReplayAction } from "../surf/replay.ts";
@@ -25,12 +25,6 @@ import { Moves } from "../surf/moves.ts";
 import { soundFrame } from "../surf/sound.ts";
 import { HANDS_OFF, Surfer, type Controls } from "../surf/surfer.ts";
 import type { GameEvent, GameOptions, Stats } from "./messages.ts";
-
-export const loadRider = async (id: RiderId) => {
-  const response = await fetch(`/cast/${id}.glb`);
-  if (!response.ok) throw new Error(`Could not load the rider (${response.status}).`);
-  return decodeGlb(await response.arrayBuffer());
-};
 
 /** Rides with no one at the controls: long lines, a few turns, then back into the barrel. */
 export const demo = (t: number, line: { phase: number }): Controls => {
@@ -91,7 +85,7 @@ export class Game {
     this.#rider = o.rider;
     this.#emit = o.emit;
     this.#reel = new Reel(o.renderer, o.wave, o.wake, this.#motion,
-      async (id) => Rider.create(o.renderer.context, CAST[id], await loadRider(id)), o.emit);
+      async (id) => Rider.create(o.renderer.context, CAST[id], await loadModel(id)), o.emit);
     this.#riders.set(o.id, Promise.resolve(o.rider));
     this.#surfer = new Surfer(o.wave);
     this.#camera = new FollowCamera(o.wave, o.reducedMotion);
@@ -117,11 +111,11 @@ export class Game {
     const wave = waveFor(options.breakName ?? "bay");
     wave.setTime(20);
     const quality = { ...QUALITY[options.quality], ...(options.scale && { maxScale: options.scale }) };
-    const [renderer, mesh] = await Promise.all([
-      Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output, reducedMotion: options.reducedMotion }), loadRider(options.rider),
+    const [renderer, model] = await Promise.all([
+      Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output, reducedMotion: options.reducedMotion }), loadModel(options.rider),
     ]);
     const [rider, wake, coast] = await Promise.all([
-      Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave), createCoast(renderer.context, options.breakName ?? "bay"),
+      Rider.create(renderer.context, CAST[options.rider], model), Wake.create(renderer.context, wave), createCoast(renderer.context, options.breakName ?? "bay"),
     ]);
     renderer.scenery = coast;
     rider.equip(options.gear);
@@ -132,7 +126,7 @@ export class Game {
     const choice = ++this.#choice;
     let rider = this.#riders.get(id);
     if (!rider) {
-      rider = loadRider(id).then((mesh) => Rider.create(this.#renderer.context, CAST[id], mesh));
+      rider = loadModel(id).then((model) => Rider.create(this.#renderer.context, CAST[id], model));
       this.#riders.set(id, rider);
     }
     try {

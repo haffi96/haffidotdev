@@ -16,10 +16,8 @@ const [folder = "shots", json = "[]", ...flags] = process.argv.slice(2);
 const shots = JSON.parse(json) as (ShotOptions & { name: string; seconds?: number })[];
 const app = resolve(import.meta.dirname, "..");
 if (!flags.includes("--no-build")) {
-  for (const command of [["cast"], ["exec", "vite", "build", "--logLevel", "warn"]]) {
-    const built = spawnSync("pnpm", ["--silent", ...command], { cwd: app, stdio: "inherit" });
-    if (built.status) process.exit(built.status);
-  }
+  const built = spawnSync("pnpm", ["--silent", "exec", "vite", "build", "--logLevel", "warn"], { cwd: app, stdio: "inherit" });
+  if (built.status) process.exit(built.status);
 }
 mark("built");
 if (flags.includes("--poses")) {
