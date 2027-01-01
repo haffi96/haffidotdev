@@ -120,6 +120,7 @@ export const waterWgsl = frameWgsl + waterOpticsWgsl + /* wgsl */ `
 @group(0) @binding(9) var ripples: texture_2d<f32>;
 @group(0) @binding(10) var rippleSampler: sampler;
 @group(0) @binding(11) var<uniform> rippleAt: vec4f;
+@group(0) @binding(12) var coast: texture_2d<f32>;
 override LAND_R: f32 = 0.0; override LAND_G: f32 = 0.0; override LAND_B: f32 = 0.0;
 // Silt and cloud take the colour out of the water. An overcast sun barely glitters.
 override MURK: f32 = 0.0; override GLINT: f32 = 1.0;
@@ -210,7 +211,7 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let q = rollerAt(v.position.x, v.normal.w, time);
   let gx = dpdx(q); let gy = dpdy(q);
   if (rolling > 0.01) {
-        let here = lumps(q);
+    let here = lumps(q);
     // Froth of two sizes over the domes, fine enough to read as bubbles up close.
     let coarse = textureSampleGrad(foamMap, linearRepeat, q * 0.23, gx * 0.23, gy * 0.23);
     let bubbly = textureSampleGrad(foamMap, linearRepeat, q.yx * 0.83 + 0.2, gx.yx * 0.83, gy.yx * 0.83);
@@ -233,8 +234,12 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let column = (v.normal.w - ${TIP}.0) / 7.0;
   let curtain = exp(-column * column) * smoothstep(0.02, 0.3, phase) * (1.0 - smoothstep(1.0, 1.9, phase));
   let torn = smoothstep(0.3, 0.72, strand.x * 0.5 + f1.w * 0.3 + f0.w * 0.25);
+  // Capillary veins in the turning lip. The texture is carried by the same material
+  // coordinates as the wake, so its leading edge follows the falling sheet.
+  let fold = exp(-abs(column) * 0.43) * smoothstep(-0.46, 0.32, phase) * (1.0 - smoothstep(1.0, 1.65, phase));
+  let veins = smoothstep(0.32, 0.85, strand.x * 0.42 + strand.w * 0.38 + f1.z * 0.2);
   let aged = v.light.w * mix(1.0, 0.16 + 0.95 * torn, curtain) * (1.0 - 0.62 * smoothstep(3.6, 11.0, phase) * smoothstep(0.35, 0.75, 1.0 - f0.w * 0.6));
-  let amount = clamp(max(max(aged, wake.w * 0.96 + rolling * 0.75), max(max(drift, spill), streak)), 0.0, 1.0);
+  let amount = clamp(max(max(aged, wake.w * 0.96 + rolling * 0.75), max(max(drift, spill), max(streak, fold * veins * 1.12))), 0.0, 1.0);
   // Keep pockets of clear water in thin foam. Fine grain tears through
   // mostly solid patches before the coarse islands themselves disperse.
   let churn = lace + 0.06 + (f1.y - 0.5) * 0.64;
@@ -273,6 +278,11 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let innerLight = (1.0 - skyVis) * (0.15 + 0.85 * tall) * (0.6 + 0.4 * towards);
   body += glow * (0.87 + 0.62 * caustic) + scatter * innerLight * (0.33 + 1.08 * caustic);
   body += scatter * margin * (0.24 + caustic) * (0.3 + 0.7 * tall);
+  // Forward scattering in aerated water under the rotating lip. Thicker sections
+  // retain their dark core. Submerged caustics still move behind the bright surface.
+  let rim = fold * (0.19 + 0.81 * towards) * (1.0 - 0.62 * MURK);
+  body += frame.sunColor.rgb * vec3f(0.018, 0.195, 0.285) * rim
+    * (0.23 + 0.52 * transmit + 0.25 * caustic) * (0.5 + 0.85 * veins);
   let bubbles = (ambient * 0.42 + frame.sunColor.rgb * (0.014 + 0.05 * sunVis)) * vec3f(0.3, 0.88, 0.84);
   body = mix(body, bubbles, aerated * 0.5 + entrained * 0.38);
 
@@ -297,6 +307,24 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let ridge = 0.09 + 0.05 * sin(R.x * 9.0 + frame.eye.x * 0.0009) + 0.03 * sin(R.x * 23.0 + 1.7);
   let shore = smoothstep(ridge + 0.05, ridge - 0.02, R.y) * smoothstep(0.04, 0.3, R.z) * step(0.0001, land.g);
   mirrored = mix(mirrored, land * (frame.ambient.rgb + frame.sunColor.rgb * 0.08) + frame.horizon.rgb * 0.34, shore * 0.8);
+  // Project the reflected ray into the view below mean sea level. The headlands are far
+  // enough away to ignore parallax from individual ripples. Fade to the horizon estimate
+  // at the border and on low, where no mirrored landscape is drawn.
+  if (textureDimensions(coast).x > 1u && R.z > 0.0 && R.y < 0.75 && skyVis > 0.05) {
+    let clip = frame.viewProj * vec4f(R.x, -R.y, R.z, 0.0);
+    let uv = clip.xy / max(0.01, clip.w) * vec2f(0.5, -0.5) + 0.5;
+    let border = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+    let coverage = (1.0 - smoothstep(0.38, 0.5, border)) * smoothstep(0.0, 0.16, R.z)
+      * (1.0 - smoothstep(0.5, 0.75, R.y)) * smoothstep(0.05, 0.45, skyVis);
+    let width = min(0.018, 0.002 + spreadR * 0.00004);
+    var seen = textureSampleLevel(coast, rippleSampler, uv, 0.0);
+    if (textureDimensions(coast).x > 512u) {
+      let o = vec2f(width, width * 0.56);
+      seen = (seen + textureSampleLevel(coast, rippleSampler, uv + o, 0.0)
+        + textureSampleLevel(coast, rippleSampler, uv - o, 0.0)) / 3.0;
+    }
+    mirrored = mix(mirrored, seen.rgb + mirrored * (1.0 - seen.a), coverage);
+  }
   // Even when the roof hides the sky above, ripples mirror the bright mouth of the tube.
   let opening = smoothstep(0.84, 0.995, R.x) * smoothstep(0.35, 1.0, phase) * (1.0 - below);
   let inner = mix(ambient * vec3f(0.05, 0.22, 0.24) + glow * 0.42, mirrored, opening * 0.72);

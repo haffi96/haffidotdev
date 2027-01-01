@@ -124,23 +124,24 @@ export class FollowCamera {
         fov = lerp(0.62, 0.95, tall);
         break;
       default:
-        offset = [lerp(-3.5, -3.1, inside) - 0.42 * tall, lerp(0.66, 0.3, inside) - 0.14 * this.#speed, lerp(1.5, 0.95, inside) - 0.52 * tall];
-        aim = [2.2, lerp(0.045, 0.19, tall), lerp(-0.1, -0.36, tall)];
+        offset = [lerp(-3.04, -2.92, inside) - 0.66 * tall, lerp(0.5, 0.27, inside) - 0.14 * this.#speed, lerp(1.5, 0.95, inside) - 0.52 * tall];
+        // Leave room for the trailing rail in a narrow viewport.
+        aim = [lerp(2.2, 1.38, tall), lerp(0.045, 0.19, tall), lerp(-0.1, -0.56, tall)];
         offset = add(offset, [
-          -0.82 * wide + 0.26 * arc - 0.5 * open,
+          -0.61 * wide + 0.22 * arc - 0.34 * open,
           wide * 0.32 + 0.10 * swing + 0.42 * open,
-          wide * 2.55 + 0.68 * arc + 0.74 * open,
+          wide * 2.05 + 0.58 * arc + 0.64 * open,
         ]);
         // Cross the curtain of spray with the rider on a return from the flats.
         const returning = open * smoothstep(-0.5, -3.5, velocity[2]);
         offset[2] -= returning * 2.4;
         aim = mix3(aim, [0.65, 0.05, -0.1], clamp(wide, 0, 1));
         aim[2] -= 0.24 * swing * (1 - 0.6 * tall);
-        fov = lerp(0.93, 1.21, tall) + inside * 0.1 + this.#speed * 0.13 * this.#motion + wide * 0.11;
+        fov = lerp(0.93, 1.21, tall) + inside * 0.1 + this.#speed * 0.13 * this.#motion + wide * 0.064;
     }
     // A fall is watched from further off, on the shore side, where both rider and board can be seen.
     this.#fall = board.manned ? 0 : this.#fall + (1 - this.#fall) * (1 - Math.exp(-dt * 2.2));
-    offset = mix3(scale(offset, 1 + this.#air * 0.16), [this.name === "ahead" ? 3 : -2.5, 2.1, 6.5], this.#fall);
+    offset = mix3(scale(offset, 1 + this.#air * 0.055), [this.name === "ahead" ? 3 : -2.5, 2.1, 6.5], this.#fall);
     aim = scale(aim, 1 - this.#air * 0.7);
     if (this.name === "chase" || this.name === "ahead") {
       aim[1] += lead * lerp(0.16, 0.42, this.#air);

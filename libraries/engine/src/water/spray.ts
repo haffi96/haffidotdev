@@ -20,7 +20,9 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
   if (which.x >= arrayLength(&puffs)) { return; }
   let id = f32(which.x);
   let kind = rnd(id, 1.0);
-  let drop = rnd(id, 8.0) < 0.57;
+  let fraction = rnd(id, 8.0);
+  let drop = fraction < 0.43;
+  let shred = fraction >= 0.43 && fraction < 0.67;
   let life = mix(0.82, 1.78, rnd(id, 2.0)) * select(1.0, 0.68, drop);
   let clock = frame.wave.w / life + rnd(id, 3.0);
   let cycle = floor(clock);
@@ -36,11 +38,11 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
   let impact = kind >= 0.47 && kind < 0.78;
   if (crest) {
     phase = mix(-1.2, 0.5, r4); u = ${CREST}.0 + mix(-9.0, 1.0, r5);
-    speed = vec3f((r6 - 0.5) * 2.0, 1.5 + r7 * 4.5, -0.7 - r6 * 4.5); size = 0.4 + r7 * 1.15; drag = 1.5; alpha = 0.1;
+    speed = vec3f((r6 - 0.5) * 2.0, 1.5 + r7 * 4.5, -0.7 - r6 * 4.5); size = 0.36 + r7 * 0.94; drag = 1.5; alpha = 0.18;
   } else if (lip) {
     // Droplets peel off the free edge, initially following its downward arc.
     phase = mix(0.09, 0.94, r4); u = ${TIP}.0;
-    speed = vec3f((r6 - 0.5) * 1.8, 0.6 - 12.0 * phase + r7 * 1.8, 5.0 + r5 * 3.0); size = 0.16 + r7 * 0.3; drag = 0.7; alpha = 0.16;
+    speed = vec3f((r6 - 0.5) * 1.8, 0.6 - 12.0 * phase + r7 * 1.8, 5.0 + r5 * 3.0); size = 0.19 + r7 * 0.42; drag = 0.7; alpha = 0.36;
   } else if (impact) {
     // The falling lip buries itself. Eject spray from the receiving water,
     // where the impact first throws a high fan then a low, broad roller.
@@ -48,7 +50,7 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
     let jet = 1.0 - smoothstep(1.03, 1.56, phase);
     let burst = 0.8 + 0.2 * sin(frontThen * 1.85);
     speed = vec3f((r6 - 0.45) * 5.0, 2.6 + r7 * (4.6 + 7.5 * jet) * burst, 2.0 + r5 * (8.0 - 4.5 * jet));
-    size = 0.55 + r7 * 1.75; drag = 1.1; alpha = 0.5;
+    size = 0.37 + r7 * 1.35; drag = 1.1; alpha = 0.5;
   } else {
     phase = mix(1.9, 7.0, r4); u = mix(${TIP}.0, ${CREST + 5}.0, r5);
     speed = vec3f((r6 - 0.5) * 3.0, 2.0 + r7 * 4.5, (r5 - 0.3) * 4.0); size = 0.8 + r7 * 2.1; drag = 1.0; alpha = 0.3;
@@ -64,17 +66,18 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
   let wind = vec3f(0.0, 0.0, -frame.wave.y * select(0.42, 0.06, impact || lip));
   let particle = ballistic(start.position, speed, age, wind, vec3f(0.0, -9.81, 0.0), drag);
   let p = particle.position;
-  let radius = select(size * (0.4 + 1.4 * sqrt(k)), 0.008 + select(0.03, 0.05, lip || impact) * r6 * r6 * r6, drop);
-  let axis = streakAxis(particle.velocity, normalize(frame.right.xyz), normalize(frame.up.xyz), radius, select(0.07, 0.004, drop));
+  let radius = select(select(size * (0.32 + 1.17 * sqrt(k)), 0.047 + r5 * 0.145, shred),
+    0.004 + select(0.014, 0.021, lip || impact) * r6 * r6 * r6, drop);
+  let axis = streakAxis(particle.velocity, normalize(frame.right.xyz), normalize(frame.up.xyz), radius, select(select(0.049, 0.027, shred), 0.007, drop));
   let gain = 3600.0 / f32(arrayLength(&puffs));
-  alpha = clamp(select(alpha * gain, 0.83, drop), 0.0, 1.0);
+  alpha = clamp(select(select(alpha, 0.78, shred) * gain, 0.78, drop), 0.0, 1.0);
   let toEye = frame.eye.xyz - p;
   let dist = length(toEye);
   let fade = smoothstep(0.0, 0.08, k) * pow(1.0 - k, 1.4) * smoothstep(radius * 2.0 + 0.45, radius * 4.0 + 3.8, dist) * (1.0 - smoothstep(260.0, 420.0, dist));
   let back = pow(max(dot(-toEye / dist, frame.sun.xyz), 0.0), 5.0);
   let light = mix(0.35, 1.0, smoothstep(0.0, 5.0, p.y));
   let exposed = mix(0.48, 1.0, max(start.light.y, smoothstep(0.0, 1.6, p.y - start.position.y)));
-  let lit = frame.ambient.rgb * (0.42 + 0.44 * exposed) + frame.sunColor.rgb * (0.044 + 0.32 * back) * light * exposed * select(1.0, 2.3, drop);
+  let lit = frame.ambient.rgb * (0.42 + 0.44 * exposed) + frame.sunColor.rgb * (0.075 + 0.37 * back) * light * exposed * select(1.0, 2.3, drop);
   puffs[which.x] = Puff(vec4f(p, radius), vec4f(lit, alpha * fade * smoothstep(0.6, 1.0, frame.ocean.z)), vec4f(axis, rnd(n, 10.0) + age * 0.03, select(0.0, 1.0, drop)));
 }`;
 
