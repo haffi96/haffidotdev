@@ -9,10 +9,12 @@ apps/
   mywebsite/     Personal website at haffi.dev
   agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
   tutor/         Language tutor at lingua.haffi.dev
+  games/         Browser sports games at games.haffi.dev
   job-agent/     Job application agent at jobs.haffi.dev
   next/          Next.js starter at next.haffi.dev
   tanstack/      TanStack Start starter at tanstack.haffi.dev
 libraries/
+  engine/        WebGPU engine and Blender animation sources
   shared/        Shared TypeScript package
 ```
 
@@ -46,6 +48,7 @@ Run one app:
 
 ```sh
 pnpm --filter @haffi/mywebsite dev
+pnpm --filter @haffi/games dev
 pnpm --filter @haffi/job-agent dev
 pnpm --filter @haffi/next dev
 pnpm --filter @haffi/tanstack dev
@@ -62,6 +65,7 @@ pnpm wrangler whoami
 
 The app configs define custom domains:
 
+- `apps/games/wrangler.jsonc` -> `games.haffi.dev`
 - `apps/mywebsite/wrangler.jsonc` -> `haffi.dev`
 - `apps/job-agent/wrangler.jsonc` -> `jobs.haffi.dev`
 - `apps/next/wrangler.jsonc` -> `next.haffi.dev`
@@ -71,6 +75,7 @@ Deploy locally:
 
 ```sh
 pnpm deploy:mywebsite
+pnpm deploy:games
 pnpm deploy:job-agent
 pnpm deploy:agent-runner
 pnpm deploy:tutor
@@ -88,7 +93,9 @@ pnpm deploy:tanstack
 
 Pushes to `main` run `.github/workflows/deploy.yml` (next, tanstack, mywebsite), `.github/workflows/deploy-agent-runner.yml` and `.github/workflows/deploy-tutor.yml` (agent-runner and tutor, when their files change).
 
-Pull requests that touch `apps/mywebsite` or `apps/tutor` get preview deploys on `*.preview.haffi.dev`. `.github/workflows/cloudflare-cleanup.yml` deletes a PR's previews (Workers, containers and images) when it closes, and sweeps daily for any whose PR is no longer open. To list or remove stale previews by hand:
+The [Games workflows](apps/games/README.md#deployments) build the game and engine on relevant changes. Pull requests get a preview and pushes to `main` deploy to `games.haffi.dev`.
+
+Pull requests that touch `apps/mywebsite` or `apps/tutor` also get preview deploys on `*.preview.haffi.dev`. `.github/workflows/cloudflare-cleanup.yml` deletes a PR's previews (Workers, containers and images) when it closes, and sweeps daily for any whose PR is no longer open. To list or remove stale previews by hand:
 
 ```sh
 node .github/scripts/prune-previews.mjs --dry-run   # list previews of PRs that are not open

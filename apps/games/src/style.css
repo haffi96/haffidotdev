@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/wdth.css";
+
+@theme {
+  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  /* The stripes on the boards. */
+  --color-deep: #071a2b;
+  --color-cream: #f6ecd6;
+  --color-coral: #f0522d;
+  --color-marigold: #f5a81c;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+body {
+  background: var(--color-deep);
+  color: var(--color-cream);
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 3px solid var(--color-marigold);
+  outline-offset: 3px;
+}
+.display {
+  font-family: var(--font-display);
+  font-stretch: 78%;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  line-height: 0.9;
+}
+.play {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.shade {
+  background: linear-gradient(to top, #071a2be6, #071a2b80 45%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .move-callout {
+    animation: settle-move 360ms ease-out;
+  }
+  @keyframes settle-move {
+    from { opacity: 0; transform: translateY(12px) scale(0.92); }
+    55% { opacity: 1; transform: translateY(-3px) scale(1.035); }
+    to { transform: none; }
+  }
+}
+
+@media (max-height: 500px) {
+  .surf-menu {
+    padding: 3rem max(1.25rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  }
+  .surf-menu h1 { font-size: 3.25rem; }
+  .surf-choices { margin-top: 0.75rem; }
+  .surf-choices legend { position: absolute; clip-path: inset(50%); }
+  .surf-choices fieldset > div { width: 11rem; }
+  .ride-feedback { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+  .ride-feedback > p.display, .ride-feedback .move-callout > p.display { font-size: 1.6rem; }
+  .ride-feedback .move-callout { margin-top: 0.5rem; }
+  .ride-feedback > div { max-width: 46%; }
+}
+
+.ocean-hud, .ocean-count {
+  position: absolute;
+  left: max(1rem, env(safe-area-inset-left));
+  background: linear-gradient(110deg, #071a2be0, #071a2b99);
+  padding: 0.65rem 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.ocean-hud {
+  bottom: max(2rem, env(safe-area-inset-bottom));
+  width: min(13rem, calc(100% - 9rem));
+}
+.ocean-count {
+  top: calc(max(1rem, env(safe-area-inset-top)) + 3.35rem);
+  padding-block: 0.35rem;
+}
+.paddle-back {
+  position: absolute;
+  right: max(1.5rem, env(safe-area-inset-right));
+  bottom: max(2rem, env(safe-area-inset-bottom));
+}
+@media (pointer: coarse) {
+  .paddle-back { bottom: calc(max(2rem, env(safe-area-inset-bottom)) + 6.75rem); }
+}
+@media (max-width: 639px) {
+  .surf-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .surf-choices > button { padding-inline: 0.45rem; }
+  .surf-choices fieldset > div { width: 100%; }
+  .surf-choices label { font-size: 0.875rem; }
+}

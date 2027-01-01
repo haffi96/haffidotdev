@@ -1,0 +1,34 @@
+name: Deploy games
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/games/**
+      - libraries/engine/**
+      - libraries/shared/**
+      - .github/actions/build-games/**
+      - .github/workflows/deploy-games.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-games
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy games to Cloudflare
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-games
+
+      - name: Deploy games.haffi.dev
+        working-directory: apps/games
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm wrangler deploy --env="" --message "${GITHUB_SHA::7}"

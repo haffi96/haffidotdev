@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "haffi-games",
+  "account_id": "7b90172cb4dfa9ecd9b6582bce068917",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "routes": [{ "pattern": "games.haffi.dev", "custom_domain": true }],
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  "env": {
+    // CI supplies only the PR domain, never the production route.
+    "preview": {
+      "routes": [],
+      "workers_dev": false,
+      "preview_urls": false
+    }
+  }
+}

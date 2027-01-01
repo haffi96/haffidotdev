@@ -1,0 +1,406 @@
+/** The surf session: one wave, one rider, one loop. Runs in a worker, or on the page where that is not possible. */
+import { openGpu, type Gpu } from "@haffi/engine/gpu/device";
+import { clamp, lerp, mad, mix3, smoothstep } from "@haffi/engine/math";
+import { QUALITY, Renderer } from "@haffi/engine/renderer";
+import { STEP } from "@haffi/engine/sim/board";
+import { CAST, type RiderId } from "@haffi/engine/rider/cast";
+import { decodeGlb } from "@haffi/engine/rider/glb";
+import { Rider } from "@haffi/engine/rider/rider";
+import { Wake } from "@haffi/engine/rider/wake";
+import { paddleOnBoard, popUp } from "@haffi/engine/rider/ride";
+import { Pose } from "@haffi/engine/rider/skeleton";
+import { catchView, FACE, FOLLOW, PLANT, STAND, STEER } from "../surf/takeoff.ts";
+import { PaddleBack } from "../surf/paddleBack.ts";
+import { Ocean } from "../surf/ocean.ts";
+import { FollowCamera, type CameraName } from "../surf/camera.ts";
+import { Coach } from "../surf/coach.ts";
+import { lookFor, waveFor } from "../surf/location.ts";
+import { EMPTY_SCORE, SurfScore } from "../surf/score.ts";
+import { Moves } from "../surf/moves.ts";
+import { soundFrame } from "../surf/sound.ts";
+import { HANDS_OFF, Surfer, type Controls } from "../surf/surfer.ts";
+import type { GameEvent, GameOptions, Stats } from "./messages.ts";
+
+export const loadRider = async (id: RiderId) => {
+  const response = await fetch(`/cast/${id}.glb`);
+  if (!response.ok) throw new Error(`Could not load the rider (${response.status}).`);
+  return decodeGlb(await response.arrayBuffer());
+};
+
+/** Rides with no one at the controls: long lines, a few turns, then back into the barrel. */
+export const demo = (t: number, line: { phase: number }): Controls => {
+  const beat = t % 16;
+  const steer = beat > 9 && beat < 14 ? Math.sin((beat - 9) * 2.5) * 0.8 : 0;
+  const goal = beat < 8 ? 1.15 : beat < 14 ? 0.1 : 0.5;
+  return { steer, pace: clamp((line.phase - goal) * 2, -1, 1), press: false };
+};
+
+/** Seconds a wipeout plays before the next wave. */
+const FALL = 2.4;
+const SUBMERGE = 0.46;
+
+export class Game {
+  controls: Controls = HANDS_OFF;
+  /** Whether the player has taken over from the demo. */
+  playing = false;
+  paused = false;
+  sound = false;
+  #heard = 0;
+  readonly #emit: (event: GameEvent) => void;
+  #screen: { canvas: OffscreenCanvas | HTMLCanvasElement; context: GPUCanvasContext } | undefined;
+  readonly #renderer: Renderer;
+  readonly #wave;
+  readonly #surfer: Surfer;
+  #ocean?: Ocean;
+  #reportOcean = 0;
+  #requested = false;
+  #back?: PaddleBack;
+  #wash = Infinity;
+  #catchTime = Infinity;
+  readonly #motion: boolean;
+  #prone?: Pose;
+  #releaseCatch = false;
+  #moves = new Moves();
+  #score = new SurfScore();
+  #coach: Coach | undefined;
+  readonly #camera: FollowCamera;
+  readonly #wake: Wake;
+  #rider: Rider;
+  #riders = new Map<RiderId, Promise<Rider>>();
+  #last = 0;
+  #frames: number[] = [];
+  #refresh = 1000 / 60;
+  #reported = 0;
+  #cpu = 0;
+  #stopped = false;
+
+  private constructor(o: { renderer: Renderer; wave: ReturnType<typeof waveFor>; reducedMotion?: boolean; wake: Wake; id: RiderId; rider: Rider; emit: (event: GameEvent) => void }) {
+    this.#renderer = o.renderer;
+    this.#motion = !o.reducedMotion;
+    this.#wave = o.wave;
+    this.#wake = o.wake;
+    this.#rider = o.rider;
+    this.#emit = o.emit;
+    this.#riders.set(o.id, Promise.resolve(o.rider));
+    this.#surfer = new Surfer(o.wave);
+    this.#camera = new FollowCamera(o.wave, o.reducedMotion);
+    this.#camera.cut("portrait");
+    o.renderer.actors = [o.rider, o.wake];
+  }
+
+  static async create(canvas: OffscreenCanvas | HTMLCanvasElement, options: GameOptions & { emit: (event: GameEvent) => void }) {
+    const gpu = await openGpu();
+    const context = canvas.getContext("webgpu") as GPUCanvasContext | null;
+    if (!context) throw new Error("This browser cannot draw WebGPU to this page.");
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    context.configure({ device: gpu.device, format, alphaMode: "opaque" });
+    gpu.device.addEventListener("uncapturederror", (e) => options.emit({ type: "error", message: (e as GPUUncapturedErrorEvent).error.message }));
+    void gpu.device.lost.then((info) => info.reason !== "destroyed" && options.emit({ type: "lost", message: info.message }));
+    const game = await Game.build(gpu, format, options);
+    game.#screen = { canvas, context };
+    return game;
+  }
+
+  /** Everything but the screen, so that single frames can also be drawn to an image. */
+  static async build(gpu: Gpu, output: GPUTextureFormat, options: GameOptions & { scale?: number; emit: (event: GameEvent) => void }) {
+    const wave = waveFor(options.breakName ?? "bay");
+    wave.setTime(20);
+    const quality = { ...QUALITY[options.quality], ...(options.scale && { maxScale: options.scale }) };
+    const [renderer, mesh] = await Promise.all([
+      Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output }), loadRider(options.rider),
+    ]);
+    const [rider, wake] = await Promise.all([Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave)]);
+    return new Game({ renderer, wave, wake, id: options.rider, rider, emit: options.emit, reducedMotion: options.reducedMotion });
+  }
+
+  async choose(id: RiderId) {
+    let rider = this.#riders.get(id);
+    if (!rider) {
+      rider = loadRider(id).then((mesh) => Rider.create(this.#renderer.context, CAST[id], mesh));
+      this.#riders.set(id, rider);
+    }
+    this.#rider = await rider;
+    this.#prone = undefined;
+    this.#renderer.actors = [this.#rider, this.#wake];
+  }
+
+  resize(width: number, height: number) {
+    if (this.#screen) Object.assign(this.#screen.canvas, { width, height });
+    this.#renderer.resize(width, height);
+  }
+  camera(name: CameraName) {
+    this.#camera.cut(name);
+  }
+  /** Starts the lessons from the beginning, or ends them. */
+  teach(on: boolean) {
+    this.#coach = on ? new Coach() : undefined;
+  }
+  play(on: boolean, ocean = false) {
+    if (this.#ocean) this.#renderer.fitWave();
+    this.#ocean = undefined;
+    this.#requested = false;
+    this.#back = undefined;
+    this.#wash = Infinity;
+    this.#renderer.ocean = undefined;
+    this.#releaseCatch = false;
+    this.#catchTime = Infinity;
+    this.#renderer.entry = undefined;
+    this.playing = on;
+    this.controls = HANDS_OFF;
+    if (on && ocean) this.#startPaddling(this.#openOcean());
+    else this.#restart(on ? "chase" : "portrait");
+  }
+
+  paddle() {
+    if (!this.playing || this.#renderer.ocean || this.#requested) return;
+    this.#requested = true;
+    this.#coach = undefined;
+    this.#emit({ type: "returning" });
+  }
+
+  #openOcean() {
+    const { height, celerity } = this.#wave.options;
+    return this.#ocean ??= new Ocean(height, celerity);
+  }
+
+  #startPaddling(ocean: Ocean) {
+    this.#renderer.ocean = ocean.sea;
+    this.#coach = undefined;
+    this.#catchTime = Infinity;
+    this.#renderer.entry = undefined;
+    this.#releaseCatch = this.controls.press;
+    this.#restart();
+    this.#back = undefined;
+    this.#requested = false;
+    this.#reportOcean = 0.08;
+    this.#emit({ type: "ocean", frame: ocean.frame });
+  }
+
+  #restart(camera?: CameraName) {
+    this.#moves = new Moves();
+    this.#score = new SurfScore();
+    this.#emit({ type: "score", score: EMPTY_SCORE });
+    this.#surfer.restart();
+    this.#wake.clear(!!this.#ocean?.riding || !!this.#back);
+    this.#camera.cut(camera);
+  }
+
+  start() {
+    const loop = (now: number) => {
+      if (this.#stopped || !this.#screen) return;
+      const { canvas, context } = this.#screen;
+      requestAnimationFrame(loop);
+      const gap = this.#last ? now - this.#last : 16;
+      this.#last = now;
+      if (this.paused) return;
+      const began = performance.now();
+      this.advance(Math.min(gap, 50) / 1000);
+      this.draw(context.getCurrentTexture().createView(), canvas.width / canvas.height, Math.min(gap, 50) / 1000);
+      // Smooth between snapshots on the audio clock. Sampling after pose
+      // includes the actual hand contact and keeps worker traffic bounded.
+      if (this.playing && this.sound && now - this.#heard >= 1000 / 30 - 1) {
+        this.#heard = now;
+        this.#emit({ type: "sound", frame: this.#soundFrame() });
+      }
+      this.#cpu += (performance.now() - began - this.#cpu) * 0.05;
+      if (gap < 250) this.#frames.push(gap);
+      if (now - this.#reported > 500) this.#report(now);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  #soundFrame() {
+    const ocean = this.#ocean;
+    if (ocean && this.#renderer.ocean) {
+      const paddle = ocean.sound();
+      paddle.cover = this.#renderer.immersion;
+      return paddle;
+    }
+    const ride = soundFrame(this.#surfer);
+    if (!ocean || (!this.#back && this.#catchTime >= FACE)) return ride;
+    const paddle = ocean.sound(this.#back ? 0 : this.#catchTime);
+    const t = this.#back?.face ?? smoothstep(0, FACE, this.#catchTime);
+    ride.speed = lerp(paddle.speed, ride.speed, t);
+    ride.pan = lerp(paddle.pan, ride.pan, t);
+    ride.rail *= t;
+    ride.cover *= t;
+    ride.pump *= t;
+    ride.hand = lerp(paddle.hand, ride.hand, this.#back?.brace ?? smoothstep(0, PLANT, this.#catchTime));
+    return ride;
+  }
+
+  get speed() {
+    const ocean = this.#ocean;
+    if (!ocean) return this.#surfer.board.speed;
+    if (this.#renderer.ocean) return ocean.speed;
+    return lerp(ocean.speed, this.#surfer.board.speed, this.#back?.face ?? smoothstep(0, FACE, this.#catchTime));
+  }
+
+  stop() {
+    this.#stopped = true;
+    // Each on-screen session owns its device. Release it when switching breaks.
+    if (this.#screen) {
+      this.#screen.context.unconfigure();
+      this.#renderer.gpu.device.destroy();
+    }
+  }
+
+  /** Moves the world on by `dt` seconds. */
+  advance(dt: number) {
+    const steps = Math.max(1, Math.ceil(dt / STEP - 1e-6));
+    const wave = this.#wave;
+    for (let i = 0; i < steps; i++) {
+      wave.setTime(wave.time + dt / steps);
+      this.#wash += dt / steps;
+      const s = this.#surfer;
+      // A request during takeoff or an aerial waits for the feet to land.
+      if (this.#requested && !this.#back && s.board.manned && s.board.afloat && this.#catchTime >= STAND) {
+        const sea = this.#openOcean();
+        this.#back = new PaddleBack(sea, s, this.#catchTime);
+      }
+      const ocean = this.#ocean;
+      if (ocean && this.#back) {
+        this.#back.step(dt / steps, ocean, s);
+        if (this.#back.done) this.#startPaddling(ocean);
+        continue;
+      }
+      if (!this.controls.press) this.#releaseCatch = false;
+      const input = this.#requested || this.#catchTime < STEER ? HANDS_OFF : this.#releaseCatch ? { ...this.controls, press: false } : this.controls;
+      if (ocean) {
+        const caught = ocean.step(dt / steps, input);
+        if (!ocean.riding) {
+          if ((this.#reportOcean -= dt / steps) <= 0) {
+            this.#emit({ type: "ocean", frame: ocean.frame });
+            this.#reportOcean = 0.08;
+          }
+          continue;
+        }
+        if (caught) {
+          this.#renderer.ocean = undefined;
+          // Board starts one tenth of a phase ahead of the curl.
+          const spacing = wave.options.phaseLength / wave.options.height;
+          this.#renderer.fitWave(caught.height, ocean.x - 0.1 * spacing * caught.height);
+          this.#restart();
+          this.#releaseCatch = true;
+          this.#catchTime = 0;
+          // Keep the water texture under the tail continuous when entering the moving frame.
+          this.#renderer.materialOrigin = ocean.z - this.#surfer.board.contact.material;
+          this.#emit({ type: "ocean", frame: ocean.frame });
+          continue;
+        }
+        this.#catchTime += dt / steps;
+      }
+      this.#surfer.step(dt / steps, this.playing ? input : demo(wave.time - 20, this.#surfer.line));
+      const moves = this.#moves.watch(this.#surfer, dt / steps);
+      if (this.playing) {
+        for (const move of moves) this.#emit({ type: "move", move });
+        const score = this.#score.step(moves, this.#surfer, dt / steps, input);
+        if (score) this.#emit({ type: "score", score });
+      }
+      const cue = this.playing && this.#coach?.watch(this.#surfer, this.controls, moves, dt / steps);
+      if (cue) this.#emit({ type: "lesson", cue });
+    }
+    const lost = this.#surfer.lost;
+    if (lost === undefined) return;
+    if (this.#ocean || this.#requested) {
+      if (!this.#requested && lost >= FALL - SUBMERGE) this.paddle();
+      if (!this.#requested) return;
+      // Hide the remount at the deepest part of the wash.
+      if (this.#wash > 1) this.#wash = 0;
+      if (this.#wash < SUBMERGE) return;
+      this.#emit({ type: "ride", barrel: this.#surfer.barrel, over: true });
+      const ocean = this.#openOcean();
+      ocean.paddle(this.#surfer.board.position);
+      // Resurface with a little headway and one recovery stroke.
+      ocean.effort = 1;
+      ocean.speed = 3;
+      ocean.stroke = -1.2;
+      this.#startPaddling(ocean);
+    } else if (lost > FALL) {
+      this.#emit({ type: "ride", barrel: this.#surfer.barrel, over: true });
+      this.#restart();
+    }
+  }
+
+  /** Poses the rider and moves the camera, without drawing. */
+  settle(aspect: number, dt: number) {
+    if (this.#renderer.ocean) {
+      const view = this.#ocean!.pose(this.#rider, this.#wake, aspect, dt);
+      if (this.#motion && this.#wash < 1.46) {
+        view.eye[1] -= 2.4 * (1 - smoothstep(SUBMERGE, 1.46, this.#wash));
+      }
+      return view;
+    }
+    const { board: sim } = this.#surfer;
+    const ocean = this.#ocean;
+    const back = this.#back;
+    const elapsed = this.#catchTime;
+    const glide = ocean && (back || elapsed < FACE) ? ocean.deck(back ? 0 : elapsed) : undefined;
+    const weight = back?.face ?? smoothstep(0, FACE, elapsed);
+    this.#surfer.pose(this.#rider, this.#wake, dt, glide && {
+      height: glide.position[1], rotation: glide.rotation, weight,
+    });
+    const { board, pose, light } = this.#rider;
+    const leaving = back && !this.#renderer.entry;
+    this.#renderer.entry = ocean && glide ? {
+      sea: ocean.sea, weight, dx: glide.position[0] - board.position[0],
+      z: glide.position[2], u: sim.contact.u, localZ: board.position[2],
+    } : undefined;
+    if (glide && ocean && sim.manned) {
+      if (leaving && this.#renderer.entry) this.#wake.leaveFace(this.#renderer.entry);
+      this.#wake.paddle(ocean.sea, mad(glide.position, glide.nose, -0.75), ocean.speed, dt, this.#renderer.entry);
+    }
+    const view = this.#camera.view(this.#surfer, aspect, dt);
+    if (!ocean || (!back && elapsed >= FOLLOW) || !sim.manned) return view;
+    if (back || elapsed < STAND) {
+      const prone = this.#prone ??= new Pose(pose.skeleton);
+      const brace = back?.brace ?? smoothstep(0, PLANT, elapsed);
+      const stroke = back ? ocean.stroke : ocean.stroke + elapsed * 6;
+      paddleOnBoard(prone, board.position, board.rotation, stroke, ocean.effort * (1 - brace), brace);
+      popUp(pose, prone, board.rotation, back?.standing ?? elapsed / STAND);
+      light.sky = lerp(1, light.sky, weight);
+      light.sun = lerp(0.62, light.sun, weight);
+      light.wet = lerp(1, light.wet, weight);
+    }
+    return catchView(ocean, board.position, view, aspect, back?.follow ?? elapsed, !this.#motion);
+  }
+
+  draw(target: GPUTextureView, aspect: number, dt: number) {
+    const s = this.#surfer;
+    const view = this.settle(aspect, dt);
+    const wash = smoothstep(0, SUBMERGE - 0.06, this.#wash) * (1 - smoothstep(SUBMERGE + 0.06, 1.12, this.#wash));
+    this.#renderer.immersion = wash;
+    this.#renderer.lens = Math.max(this.#camera.lens, this.#motion ? wash * 0.7 : 0);
+    const standing = this.#back?.standing ?? smoothstep(0, STAND, this.#catchTime);
+    const position = this.#renderer.ocean ? this.#rider.board.position : mix3(this.#rider.board.position, s.focus.position, standing);
+    this.#renderer.render(target, view, { position, speed: this.speed, radius: 1.9 }, this.#wave.time);
+  }
+
+  get renderer() {
+    return this.#renderer;
+  }
+  get surfer() {
+    return this.#surfer;
+  }
+
+  #report(now: number) {
+    this.#reported = now;
+    const sorted = [...this.#frames].sort((a, b) => a - b);
+    this.#frames.length = 0;
+    if (sorted.length < 5) return;
+    const middle = sorted[sorted.length >> 1]!;
+    // The shortest steady gap between frames is what the screen can do.
+    this.#refresh = Math.min(this.#refresh, Math.max(1000 / 165, sorted[Math.floor(sorted.length * 0.2)]!));
+    const r = this.#renderer;
+    // Leave room in every frame for the browser itself.
+    r.adapt(this.#refresh > 12 ? 11 : 7);
+    r.adaptToFrames(middle, this.#refresh);
+    const stats: Stats = {
+      fps: 1000 / (sorted.reduce((a, b) => a + b, 0) / sorted.length),
+      slowest: sorted[Math.floor(sorted.length * 0.95)]!,
+      gpu: r.gpuMs, passes: r.passMs, cpu: this.#cpu, scale: r.scale, ...r.size, quality: r.quality.name,
+      barrel: this.#surfer.barrel, covered: this.#surfer.covered, speed: this.speed,
+    };
+    this.#emit({ type: "stats", stats });
+  }
+}
