@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Haffi Games",
+  "short_name": "Games",
+  "description": "Pick a surf break, chase a barrel and land your next trick.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#071a2b",
+  "theme_color": "#071a2b",
+  "icons": [
+    { "src": "/games-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/games-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/games-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [{ "name": "Surf", "url": "/surf" }]
+}

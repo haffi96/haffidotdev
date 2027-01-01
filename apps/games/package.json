@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm cast && vite build",
+    "build": "pnpm cast && vite build && node --experimental-strip-types scripts/offline.ts",
     "cast": "node --experimental-strip-types scripts/cast.ts",
     "check": "tsc --noEmit && node --experimental-strip-types --test test/*.test.ts",
     "deploy": "pnpm build && wrangler deploy --env=\"\"",

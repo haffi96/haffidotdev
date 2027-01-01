@@ -1,25 +1,67 @@
 import { haffiDomain } from "@haffi/shared";
-import { For } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { BREAK_INFO, BREAKS } from "../surf/location.ts";
+import { challenges, completed, readCareer } from "../surf/career.ts";
+import { Logbook, Rank } from "./Logbook.tsx";
+import { Install } from "./Install.tsx";
 
-const next = ["Kayak", "Paddle board", "Snowboard"];
+const Arrow = () => <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" fill="none">
+  <path d="M3 17 17 3M4 3h13v13" />
+</svg>;
 
-export const Hub = () => (
-  <main class="relative flex min-h-full flex-col justify-end overflow-hidden">
-    <img src="/surf.jpg" alt="A surfer in a coral and navy suit riding inside a turquoise barrel" class="absolute inset-0 h-full w-full object-cover object-[38%_50%]" />
-    <div class="shade absolute inset-x-0 bottom-0 h-3/4" />
-    <p class="absolute left-6 top-6 text-sm font-medium sm:left-12 sm:top-10">games.{haffiDomain}</p>
-    <div class="relative grid gap-10 px-6 pb-10 sm:px-12 sm:pb-12 lg:grid-cols-[1fr_auto] lg:items-end">
-      <div>
-        <h1 class="display text-[clamp(4.5rem,17vw,13rem)]">Surf</h1>
-        <p class="mt-4 max-w-md text-lg leading-snug">Paddle out at three breaks, pick a wave and ride it. Chase a barrel or link tricks off the lip.</p>
-        <a href="/surf" class="display mt-7 inline-block bg-coral px-9 py-5 text-2xl text-deep transition-colors hover:bg-marigold">Paddle out</a>
-      </div>
-      <div class="text-sm">
-        <p class="opacity-75">Same riders, coming next</p>
-        <ul class="mt-1 flex gap-4 font-medium lg:block">
-          <For each={next}>{(name) => <li>{name}</li>}</For>
-        </ul>
-      </div>
-    </div>
-  </main>
-);
+export const Hub = () => {
+  const career = readCareer();
+  const [log, setLog] = createSignal(false);
+  return (
+    <main class="hub">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <img src="/games-192.png" width="48" height="48" alt="" />
+          <h1 class="display text-3xl">Games</h1>
+        </div>
+        <div class="flex items-center gap-4">
+          <button class="min-h-11 text-sm font-bold hover:text-marigold" onClick={() => setLog(true)}>Surf log</button>
+          <Install />
+        </div>
+      </header>
+      <section class="hub-cover relative isolate flex flex-col justify-end overflow-hidden">
+        <img src="/surf.jpg" alt="" class="absolute inset-0 -z-20 size-full object-cover object-[38%_50%]" />
+        <div class="shade absolute inset-0 -z-10" />
+        <div class="flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <h2 class="display text-[clamp(5rem,17vw,12rem)]">Surf</h2>
+            <p class="mt-3 font-medium">Three breaks. Nine challenges.</p>
+          </div>
+          <a href="/surf" class="display inline-flex items-center gap-6 bg-coral px-7 py-4 text-2xl text-deep hover:bg-marigold">Play Surf <Arrow /></a>
+        </div>
+      </section>
+      <section aria-label="Surf breaks" class="py-6">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="display text-3xl">Choose a break</h2>
+          <Rank career={career} />
+        </div>
+        <div class="grid gap-px bg-cream/20 sm:grid-cols-3">
+          <For each={BREAKS}>{(id, i) =>
+            <a href={"/surf?break=" + id} class="flex items-center gap-4 bg-[#102c40] p-4 hover:bg-[#194259] sm:flex-wrap">
+              <svg width="56" height="48" viewBox="0 0 56 48" fill="none" aria-hidden="true">
+                <circle cx={38 - i() * 9} cy={19 - i() * 4} r="9" fill={["#f0522d", "#f5a81c", "#f6ecd6"][i()]} />
+                <path d={["M2 36Q14 36 23 25T42 23Q30 33 54 36","M2 36C17 36 16 7 42 18Q23 20 54 36","M2 36C16 36 10 -4 45 13C25 17 34 36 54 36"][i()]} fill="#37b8b6" />
+                <path d="M8 41H44m4 0h5" stroke="#f6ecd6" stroke-width="2" />
+              </svg>
+              <div class="flex-1 whitespace-nowrap">
+                <h3 class="display text-2xl">{BREAK_INFO[id].name}</h3>
+                <p class="mt-1.5 text-sm">{BREAK_INFO[id].height} m · <span class="text-marigold">★ {completed(career, challenges[id])}/3</span></p>
+              </div>
+              <Arrow />
+            </a>}
+          </For>
+        </div>
+      </section>
+      <footer class="flex flex-wrap justify-between gap-2 border-t border-cream/20 pt-4 text-sm text-cream/75">
+        <p>On deck · Kayak, Paddle board, Snowboard</p>
+        <span>games.{haffiDomain}</span>
+      </footer>
+      <Show when={log()}><Logbook career={career} close={() => setLog(false)} /></Show>
+    </main>
+  );
+};
