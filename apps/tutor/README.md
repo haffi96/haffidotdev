@@ -64,7 +64,11 @@ The Quill wordmark and icon use outlines from [Great Vibes](https://fonts.google
 - The SDK owns sessions, history and turn execution. The adapter sends the teaching prompt and
   up to 25 recent conversation messages to [GLM-5.3 on Workers AI](https://developers.cloudflare.com/ai/models/%40cf/zai-org/glm-5.3/).
   Model use can incur charges, including during local development. The UI shows the latest
-  150 SDK records after filtering out internal events. Chat displays each reply once complete. Calls stream the same response to the voice agent.
+  150 SDK records after filtering out internal events.
+- Chat replies stream into the page over server-sent events as the model writes them. Example
+  buttons, reading guides and **Read aloud** appear once the reply is complete and saved. Requests
+  without `Accept: text/event-stream` get the lesson history as JSON after the reply finishes.
+  Calls stream the model's response to the voice agent.
 - Tool use is denied. The app has no binding to agent-runner, its files, credentials or backups.
   There is no public OpenCode API. No separate provider key or R2 bucket is required.
 
@@ -75,11 +79,12 @@ Components read signals and hold no audio code. `playback.ts`, `call-session.ts`
 `recorder.ts` are plain TypeScript that report their state through signals, and `lesson.ts`
 sends messages and switches lessons. Signals update after the current task, so code that
 measures or focuses the page right after a change calls `flush()` first. The voice client for
-calls is a separate file that loads once the page is idle.
+calls is a separate file that loads half a second after the app opens, or sooner if you point
+at or focus the call button.
 
 Vite writes content-hashed `app-*.js`, `app-*.css` and `index.html` to `dist` (cleaning stale
 `app-*` files without clearing the speech files there). The Worker serves `index.html` itself
-to set the lesson cookie, and caches hashed bundles and fonts as `immutable`.
+to set the lesson cookie, and caches hashed bundles, fonts and Device model files as `immutable`.
 
 The sun on the welcome screen and the orb on a call are the same canvas, drawn by the shader in
 `orb-shader.ts`. `orb.ts` moves it between screens. It draws one frame while resting, animates
@@ -99,11 +104,12 @@ pnpm dev
 ```
 
 The tutor's `pnpm check` runs the harness in Miniflare with simulated model responses
-and no external inference. It checks lesson isolation, voice-note retries, call streaming,
+and no external inference. It checks lesson isolation, voice-note retries, chat and call streaming,
 interruption and reopening the same SQLite storage after a restart.
 
 Run `node --test scripts/history.test.mjs` against the local dev server to check session
-isolation, reopening and deletion. This uses two Workers AI prompts with a fresh cookie.
+isolation, reopening, deletion and voice-note retries. This uses Workers AI for two typed prompts
+and a voice note, with fresh cookies.
 To work on the interface with hot reload, run `pnpm dev:worker` and `pnpm dev:ui` in two
 terminals after one `pnpm build`, then open the Vite address. Vite sends lessons, speech and
 calls to the local Worker. `pnpm dev:worker` leaves the speech container off, so choose **Basic**
@@ -220,8 +226,8 @@ still incur Cloudflare charges.
   Basic. The separate per-IP limits still return 429. The app does not persist phrases
   or audio from this route.
 - **Device** runs Lingua Neural for Farsi, Latin or Old Norse in a web worker. The first request
-  downloads about 61–74 MiB before compression including shared runtimes. Large files
-  allow private browser caching for one day.
+  downloads about 61–74 MiB before compression including shared runtimes. Browsers can cache the
+  versioned model files for a year and the shared runtimes for a day.
 - **Basic** uses [eSpeak NG](https://github.com/ianmarmour/espeak-ng.js) locally. It also
   plays automatically when neural synthesis fails. Neither local mode sends phrases to
   the speech server.
@@ -248,7 +254,7 @@ The three natural languages also offer **Lingua Neural** in the picker and in De
   Its modern Icelandic voice approximates reconstructed sounds. Stress, vowel length
   and consonants can differ. Compare against [spoken readings from Cambridge](https://www.asnc.cam.ac.uk/spokenword/texts_on.php).
 
-[Voice credits](voices/credits.txt) are available from the language label under the composer.
+[Voice credits](voices/credits.txt) are linked at the bottom of the playback settings.
 
 ## Voice practice
 
@@ -293,8 +299,9 @@ for each phrase independently of the harness.
 [Cloudflare Voice Agents](https://developers.cloudflare.com/agents/agent-class/communication-channels/voice/)
 connects the browser to a dedicated Durable Object over a same-origin WebSocket. Deepgram
 Flux detects turns and interruptions. Lingua keeps up to 25 seconds of microphone audio
-in memory per turn for a multilingual Whisper transcription. Short phrases in Farsi
-and Latin lessons also get a language-specific pass. If recognition takes more than
+in memory per turn for a multilingual Whisper transcription in natural-language lessons. Short
+phrases in Farsi and Latin lessons also get a language-specific pass. Fictional lessons use
+Flux’s English transcript directly. If recognition takes more than
 2.5 seconds, fails, or exceeds the audio buffer, Lingua can use Flux’s English transcript.
 Short phrases, historical forms and fictional languages can be misheard. Lingua does
 not grade pronunciation.

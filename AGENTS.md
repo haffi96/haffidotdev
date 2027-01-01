@@ -12,6 +12,7 @@ This repo hosts AI-built apps for `haffi.dev`. It is a pnpm + Turborepo monorepo
 apps/
   mywebsite/     Personal website at haffi.dev
   agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
+  tutor/         Language tutor at lingua.haffi.dev
   job-agent/     Job application agent at jobs.haffi.dev
   next/          Next.js starter at next.haffi.dev
   tanstack/      TanStack Start starter at tanstack.haffi.dev
@@ -64,9 +65,10 @@ Deploy apps:
 pnpm deploy:<app>
 ```
 
-Pushes to `main` deploy `next`, `tanstack` and `mywebsite` (`.github/workflows/deploy.yml`),
+Pushes to `main` deploy `next`, `tanstack` and `mywebsite` (`.github/workflows/deploy.yml`).
 `agent-runner` (`.github/workflows/deploy-agent-runner.yml`) and `tutor`
-(`.github/workflows/deploy-tutor.yml`). App-specific setup lives in each app's README.
+(`.github/workflows/deploy-tutor.yml`) deploy only when their files change. `job-agent` has no
+deploy workflow, so deploy it by hand. App-specific setup lives in each app's README.
 
 ## Cloudflare Notes
 
