@@ -109,9 +109,9 @@ export class FollowCamera {
       case "portrait": {
         // Drifts round the rider, from full figure to face and back.
         const near = 0.5 - 0.5 * Math.cos(this.#time * 0.32) * this.#motion;
-        const turn = 0.42 + 0.3 * Math.sin(this.#time * 0.21) * this.#motion;
+        const turn = 0.5 + 0.22 * Math.sin(this.#time * 0.21) * this.#motion;
         const far = lerp(2.7, 1.55, near);
-        offset = [Math.cos(turn) * far, lerp(0.35, 0.42, near), Math.sin(turn) * far];
+        offset = [Math.cos(turn) * far, lerp(0.02, 0.2, near), Math.sin(turn) * far];
         // The rider stands to the right of the menu, or above it on a phone.
         const aside = lerp(0.62, 0, tall) * (far / 2.7);
         aim = [-Math.sin(turn) * -aside, lerp(-0.02, 0.24, near) - tall * lerp(0.42, 0.24, near), -Math.cos(turn) * aside * -1];
@@ -140,7 +140,7 @@ export class FollowCamera {
     }
     // A fall is watched from further off, on the shore side, where both rider and board can be seen.
     this.#fall = board.manned ? 0 : this.#fall + (1 - this.#fall) * (1 - Math.exp(-dt * 2.2));
-    offset = mix3(scale(offset, 1 + this.#air * 0.45), [this.name === "ahead" ? 3 : -2.5, 2.1, 6.5], this.#fall);
+    offset = mix3(scale(offset, 1 + this.#air * 0.16), [this.name === "ahead" ? 3 : -2.5, 2.1, 6.5], this.#fall);
     aim = scale(aim, 1 - this.#air * 0.7);
     if (this.name === "chase" || this.name === "ahead") {
       aim[1] += lead * lerp(0.16, 0.42, this.#air);

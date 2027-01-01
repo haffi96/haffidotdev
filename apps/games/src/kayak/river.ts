@@ -118,7 +118,7 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
       // Mirror about the water a little ahead, where reflections show most.
       return height(target[0], eye[2] + 7) * 0.5 + level(eye[2] + 12) * 0.5;
     },
-    prepare(queue) { queue.writeBuffer(boat, 0, data); },
+    prepare(queue) { land.prepare(queue); queue.writeBuffer(boat, 0, data); },
     shadow() {},
     world(pass) { land.world!(pass); poles.world(pass); },
     mirror(pass) { land.mirror!(pass); poles.mirror(pass); },

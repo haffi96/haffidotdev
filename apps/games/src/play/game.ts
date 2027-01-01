@@ -18,6 +18,7 @@ import { PaddleBack } from "../surf/paddleBack.ts";
 import { Ocean } from "../surf/ocean.ts";
 import { FollowCamera, type CameraName } from "../surf/camera.ts";
 import { Coach } from "../surf/coach.ts";
+import { createCoast } from "../surf/coast.ts";
 import { lookFor, waveFor } from "../surf/location.ts";
 import { EMPTY_SCORE, SurfScore } from "../surf/score.ts";
 import { Moves } from "../surf/moves.ts";
@@ -119,7 +120,10 @@ export class Game {
     const [renderer, mesh] = await Promise.all([
       Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output }), loadRider(options.rider),
     ]);
-    const [rider, wake] = await Promise.all([Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave)]);
+    const [rider, wake, coast] = await Promise.all([
+      Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave), createCoast(renderer.context, options.breakName ?? "bay"),
+    ]);
+    renderer.scenery = coast;
     rider.equip(options.gear);
     return new Game({ renderer, wave, wake, id: options.rider, rider, emit: options.emit, reducedMotion: options.reducedMotion });
   }
@@ -379,14 +383,12 @@ export class Game {
       height: glide.position[1], rotation: glide.rotation, weight,
     });
     const { board, pose, light } = this.#rider;
-    const leaving = back && !this.#renderer.entry;
     this.#renderer.entry = ocean && glide ? {
       sea: ocean.sea, weight, dx: glide.position[0] - board.position[0],
       z: glide.position[2], u: sim.contact.u, localZ: board.position[2],
     } : undefined;
     if (glide && ocean && sim.manned) {
-      if (leaving && this.#renderer.entry) this.#wake.leaveFace(this.#renderer.entry);
-      this.#wake.paddle(ocean.sea, mad(glide.position, glide.nose, -0.75), ocean.speed, dt, this.#renderer.entry);
+      this.#wake.paddle(mad(glide.position, glide.nose, -0.75), ocean.speed, dt);
     }
     const view = this.#camera.view(this.#surfer, aspect, dt);
     if (!ocean || (!back && elapsed >= FOLLOW) || !sim.manned) return view;
@@ -420,6 +422,8 @@ export class Game {
     this.#renderer.lens = Math.max(this.#camera.lens, this.#motion ? wash * 0.7 : 0);
     const standing = this.#back?.standing ?? smoothstep(0, STAND, this.#catchTime);
     const position = this.#renderer.ocean ? this.#rider.board.position : mix3(this.#rider.board.position, s.focus.position, standing);
+    // The shore keeps its distance, however far the player paddles.
+    this.#renderer.sceneryAt = [0, this.#renderer.ocean ? this.#ocean!.z - 4 : 0];
     this.#renderer.render(target, view, { position, speed: this.speed, radius: 1.9 }, this.#wave.time);
   }
 
