@@ -99,7 +99,7 @@ Open `/` to pick a break, or link directly to `/surf?break=point`, `/surf?break=
 
 ## Gear, replays and clips
 
-Open **Gear** for Mara, Sol, Kai or Inés. Their proportions, hair, stance, reach and turn posture differ. They use the same physics and scoring. Level 2 unlocks the Reef board, 3 the Horizon outfit, 4 the Solstice board and 5 the Nightfall outfit. The selected rider and gear persist locally.
+Open **Gear** for Mara, Sol, Kai or Inés. Drag the preview to turn the rider and board together, or tap to see the other side. Switch between Rider, Board and Outfit to change the kit. Their proportions, hair, stance, reach and turn posture differ. They use the same physics and scoring. Level 2 unlocks the Reef board, 3 the Horizon outfit, 4 the Solstice board and 5 the Nightfall outfit. The selected rider and gear persist locally.
 
 End a ride of at least two seconds to see **Replay** at that break. The best ride is ranked by banked score, then barrel time and duration. IndexedDB keeps up to the last 60 seconds per break, sampled at up to 30 Hz. When persistent storage is unavailable, replays last for the visit. A ghost rides the matching section of a new wave when **Ghost on rides** is enabled. On a long recording it appears when you reach the saved portion.
 

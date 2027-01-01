@@ -269,7 +269,22 @@ export const skyPassWgsl =
   frameWgsl + fullscreenWgsl + /* wgsl */ `
 @group(0) @binding(1) var skyMap: texture_2d<f32>;
 @group(0) @binding(2) var skySampler: sampler;
+@group(0) @binding(3) var shadowMap: texture_depth_2d;
+@group(0) @binding(4) var shadowSampler: sampler_comparison;
 ` + skyLookupWgsl + /* wgsl */ `
+// Project the existing shadow map onto a matte floor, fading to a seamless backdrop.
+@fragment fn studio(v: V) -> @location(0) vec4f {
+  let p = vec2f(v.uv.x * 2.0 - 1.0, 1.0 - v.uv.y * 2.0);
+  let d = normalize(frame.forward.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y);
+  let floor = frame.eye.xyz - d * frame.eye.y / min(-0.001, d.y);
+  let q = frame.shadow * vec4f(floor, 1.0);
+  let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+  let falloff = 1.0 - smoothstep(0.37, 0.5, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+  let light = textureSampleCompareLevel(shadowMap, shadowSampler, uv, q.z + 0.0004);
+  let floorLight = 1.0 - 0.48 * (1.0 - light) * falloff;
+  let field = mix(vec3f(0.036, 0.11, 0.155), vec3f(0.28, 0.52, 0.54), v.uv.y);
+  return vec4f(field * floorLight * (1.0 - 0.14 * p.x * p.x), 1.0);
+}
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let p = vec2f(v.uv.x * 2.0 - 1.0, 1.0 - v.uv.y * 2.0);
   let d = normalize(frame.forward.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y);

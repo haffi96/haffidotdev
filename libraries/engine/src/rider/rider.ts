@@ -231,6 +231,9 @@ fn pores(p: vec3f) -> vec3f {
   if (near <= 0.0) { return vec3f(); }
   return (grit(p * 850.0) * 0.26 + grit(p * 300.0) * 0.12) * near;
 }
+// Distances on either side of a feature are signed. WGSL pow has no
+// defined result for a negative base, even when the exponent is two.
+fn falloff(d: f32) -> f32 { return exp(-(d * d)); }
 /** Skin is never one colour: blood and tan come and go under it. */
 fn flesh(p: vec3f, blood: f32) -> vec3f {
   let base = bones.skin.rgb;
@@ -259,7 +262,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
   let suit = edge(out);
   // Skin, redder over knees and elbows where bone sits close, paler inside the arms.
   let rough = 0.52;
-  let blood = exp(-pow((p.y - 0.497) / 0.035, 2.0)) * step(0.0, p.z) + 0.6 * exp(-pow((p.y - 0.09) / 0.03, 2.0)) + exp(-pow((x - 0.35 - bones.build.y) / 0.028, 2.0)) * step(0.9, p.y) * smoothstep(0.0, -0.03, p.z);
+  let blood = falloff((p.y - 0.497) / 0.035) * step(0.0, p.z) + 0.6 * falloff((p.y - 0.09) / 0.03) + falloff((x - 0.35 - bones.build.y) / 0.028) * step(0.9, p.y) * smoothstep(0.0, -0.03, p.z);
   if (suit <= 0.0) { return Paint(flesh(p, blood), rough, 1.0, 0.62, pores(p)); }
   let yoke = 1.386 - 0.034 * smoothstep(0.02, 0.14, x) - p.y;
   var suitColor = bones.main.rgb;
@@ -316,7 +319,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
     suitColor = mix(suitColor, bones.trim.rgb, edge(select(sun, waves, shorts)));
   }
   // Fine creases between the sculpted folds, and the knit of the cloth itself.
-  let waist = exp(-pow((p.y - 1.07) / 0.075, 2.0)) + 0.8 * exp(-pow((p.y - 0.9) / 0.06, 2.0)) + 0.7 * exp(-pow(along / 0.05, 2.0)) * step(0.13, x);
+  let waist = falloff((p.y - 1.07) / 0.075) + 0.8 * falloff((p.y - 0.9) / 0.06) + 0.7 * falloff(along / 0.05) * step(0.13, x);
   let q = p * vec3f(9.0, 62.0, 9.0) + noise(p * 14.0) * 5.0;
   let close = clamp(0.0016 / pixel - 0.3, 0.0, 1.0);
   var fold = vec3f(0.0, (noise(q) - 0.5) * waist * 0.5, 0.0) + grit(p * 90.0) * 0.07;
@@ -331,7 +334,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
 ${edgesWgsl}
 fn headPaint(p: vec3f, n: vec3f) -> Paint {
   let x = abs(p.x);
-    let front = smoothstep(0.02, 0.05, p.z);
+  let front = smoothstep(0.02, 0.05, p.z);
   // Sun on cheeks and nose, freckles across them.
   let cheek = exp(-dot((vec2f(x, p.y) - vec2f(0.038, 1.592)) / vec2f(0.021, 0.015), (vec2f(x, p.y) - vec2f(0.038, 1.592)) / vec2f(0.021, 0.015)));
   let nose = exp(-dot((p.xy - vec2f(0.0, 1.587)) / vec2f(0.014, 0.013), (p.xy - vec2f(0.0, 1.587)) / vec2f(0.014, 0.013)));
@@ -348,7 +351,10 @@ fn headPaint(p: vec3f, n: vec3f) -> Paint {
   let out_ = max(p.y - l.y, l.z - p.y);
   let lips = smoothstep(0.0009, -0.0012, max(out_, (l.w - 0.985) * 0.02)) * front;
   c = mix(c, c * mix(vec3f(0.9, 0.56, 0.58), vec3f(0.95, 0.62, 0.63), noise(vec3f(p.x * 900.0, p.y * 90.0, 2.0))), lips * mix(0.8, 0.5, bones.face.z));
-  c *= 1.0 - 0.7 * exp(-pow((p.y - l.x) / 0.0007, 2.0)) * smoothstep(1.04, 0.92, l.w) * front;
+  let seam = abs(p.y - l.x);
+  if (seam < 0.003) {
+    c *= 1.0 - 0.7 * falloff(seam / 0.0007) * (1.0 - smoothstep(0.92, 1.04, l.w)) * front;
+  }
   // Stubble along the jaw and over the lip: a shadow under the skin, then separate hairs up close.
   if (bones.face.z > 0.0) {
     let jaw = smoothstep(1.594, 1.562, p.y - x * 0.32 - max(0.03 - p.z, 0.0) * 0.9) * smoothstep(1.51, 1.535, p.y + x * 0.1);
@@ -470,9 +476,9 @@ fn boardPaint(p: vec3f, n: vec3f) -> Paint {
     c = mix(c, bones.second.rgb * 1.6, edge(k + 0.66) * deck);
   }
   c = mix(c, vec3f(0.35, 0.22, 0.12), edge(abs(p.x) - 0.0022) * 0.8);
-  // Worn wax where feet go.
+  // Show the clean deck in the dry preview and worn wax on the water.
   let wax = noise(p * vec3f(34.0, 1.0, 34.0)) * noise(p * vec3f(110.0, 1.0, 110.0));
-  let waxed = deck * smoothstep(0.62, 0.45, abs(t)) * smoothstep(0.2, 0.14, abs(p.x)) * smoothstep(0.12, 0.42, wax) * smoothstep(0.34, 0.3, k);
+  let waxed = step(0.01, frame.wave.y) * deck * smoothstep(0.62, 0.45, abs(t)) * smoothstep(0.2, 0.14, abs(p.x)) * smoothstep(0.12, 0.42, wax) * smoothstep(0.34, 0.3, k);
   c = mix(c, vec3f(0.9, 0.88, 0.84), waxed * 0.55);
   var rough = mix(0.16, 0.6, waxed);
   // Traction pad.

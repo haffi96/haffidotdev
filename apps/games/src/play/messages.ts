@@ -74,6 +74,7 @@ export type GameCommand =
   | { type: "controls"; controls: Controls }
   | { type: "resize"; width: number; height: number }
   | { type: "camera"; name: CameraName }
+  | { type: "fitting"; turn?: number }
   | { type: "rider"; id: RiderId; gear?: Gear }
   | { type: "replay"; action: ReplayAction }
   | { type: "play"; on: boolean; ocean?: boolean }

@@ -8,6 +8,7 @@ import { decodeGlb } from "@haffi/engine/rider/glb";
 import type { Gear } from "@haffi/engine/rider/gear";
 import { Reel } from "./reel.ts";
 import type { ReplayAction } from "../surf/replay.ts";
+import { previewKit } from "@haffi/engine/rider/preview";
 import { Rider } from "@haffi/engine/rider/rider";
 import { Wake } from "@haffi/engine/rider/wake";
 import { paddleOnBoard, popUp } from "@haffi/engine/rider/ride";
@@ -47,6 +48,8 @@ export class Game {
   /** Whether the player has taken over from the demo. */
   playing = false;
   paused = false;
+  fitting?: number;
+  #studioTime = 0;
   sound = false;
   #heard = 0;
   readonly #emit: (event: GameEvent) => void;
@@ -220,7 +223,7 @@ export class Game {
       this.#last = now;
       if (this.paused) return;
       const began = performance.now();
-      if (!this.#reel.active) this.advance(Math.min(gap, 50) / 1000);
+      if (this.fitting === undefined && !this.#reel.active) this.advance(Math.min(gap, 50) / 1000);
       this.draw(context.getCurrentTexture().createView(), canvas.width / canvas.height, Math.min(gap, 50) / 1000);
       // Smooth between snapshots on the audio clock. Sampling after pose
       // includes the actual hand contact and keeps worker traffic bounded.
@@ -400,6 +403,11 @@ export class Game {
 
   draw(target: GPUTextureView, aspect: number, dt: number) {
     const s = this.#surfer;
+    if (this.fitting !== undefined) {
+      if (this.#motion) this.#studioTime += dt;
+      const view = previewKit(this.#rider, this.fitting, this.#studioTime, aspect);
+      return this.#renderer.render(target, view, { position: view.target, speed: 0, radius: 1.55 }, this.#studioTime, this.#rider);
+    }
     if (this.#reel.active) return this.#reel.draw(target, aspect, dt);
     const view = this.settle(aspect, dt);
     if (this.playing && !this.#renderer.ocean && !this.#requested && this.#catchTime >= FACE) {

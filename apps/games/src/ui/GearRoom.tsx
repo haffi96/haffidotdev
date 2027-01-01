@@ -1,6 +1,6 @@
 import { CAST, RIDER_IDS, type RiderId } from "@haffi/engine/rider/cast";
 import { availableGear, BOARDS, DEFAULT_GEAR, GEAR_UNLOCKS, OUTFITS, palette, type Gear } from "@haffi/engine/rider/gear";
-import { For, Show, onSettled } from "solid-js";
+import { createSignal, For, Show, onSettled } from "solid-js";
 import "./gear.css";
 
 const key = "games.surf.gear.v1";
@@ -62,58 +62,105 @@ type Props = {
   busy?: boolean;
   problem?: string;
   change: (id: RiderId, gear: Gear) => void;
+  turn: (angle?: number) => void;
   close: () => void;
 };
 
 export const GearRoom = (props: Props) => {
   let dialog!: HTMLDialogElement;
+  const categories = ["Rider", "Board", "Outfit"] as const;
+  const [category, setCategory] = createSignal<typeof categories[number]>("Rider");
+  const hint = () => {
+    if (props.problem) return props.problem;
+    if (props.busy) return "Loading rider…";
+    if (category() === "Rider") return styles[props.rider];
+    return GEAR_UNLOCKS.some(item => item.level > props.level && item.kind === category().toLowerCase())
+      ? "Earn stars in your surf log to unlock gear." : "Tap the preview to see the other side.";
+  };
+  let angle = 0;
+  let start = 0;
+  let initial = 0;
+  let dragged = false;
   onSettled(() => {
+    props.turn(angle);
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      props.turn(undefined);
+      dialog.close();
+    };
   });
   return <dialog ref={dialog} class="gear-room" aria-labelledby="gear-title" onCancel={props.close}>
-    <header class="sticky top-0 z-10 flex items-center justify-between gap-3 bg-deep py-3">
-      <h2 id="gear-title" class="display text-3xl">Rider &amp; gear</h2>
-      <span class="ml-auto text-sm font-bold text-marigold">Lv. {props.level}</span>
-      <button type="button" class="min-h-11 bg-coral px-4 font-bold text-deep hover:bg-marigold" onClick={props.close}>Done</button>
-    </header>
-    <fieldset>
-      <legend class="sr-only">Rider</legend>
-      <div class="grid grid-cols-4 gap-px">
-        <For each={RIDER_IDS}>{id => (
-          <button type="button" aria-pressed={props.rider === id ? "true" : "false"} onClick={() => props.change(id, props.gear)}>
-            <span class="h-1.5 w-7" style={{ background: swatch(CAST[id].colors.main) }} />{CAST[id].name}
-          </button>
+    <button type="button" class="gear-turn" aria-label="Turn rider and board"
+      onPointerDown={e => {
+        if (!e.isPrimary) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start = e.clientX;
+        initial = angle;
+        dragged = false;
+      }}
+      onPointerMove={e => {
+        if (!e.isPrimary || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        const dx = e.clientX - start;
+        if (!dragged && Math.abs(dx) < 5) return;
+        dragged = true;
+        angle = initial + dx * 2 * Math.PI / e.currentTarget.clientWidth;
+        props.turn(angle);
+      }}
+      onClick={e => {
+        if (dragged && e.detail !== 0) return;
+        angle += Math.PI;
+        props.turn(angle);
+      }}>
+      <span>↔ Drag to turn</span>
+    </button>
+    <section class="gear-panel">
+      <header class="sticky top-0 z-10 flex items-center justify-between gap-3 bg-deep py-3">
+        <h2 id="gear-title" class="display text-3xl">Rider &amp; gear</h2>
+        <span class="ml-auto text-sm font-bold text-marigold">Lv. {props.level}</span>
+        <button type="button" class="min-h-11 bg-coral px-4 font-bold text-deep hover:bg-marigold" onClick={props.close}>Done</button>
+      </header>
+      <div class="gear-categories" role="group" aria-label="Choose what to change">
+        <For each={categories}>{name => (
+          <button type="button" aria-pressed={category() === name ? "true" : "false"} onClick={() => setCategory(name)}>{name}</button>
         )}</For>
       </div>
-    </fieldset>
-    <p role="status" class="mt-2 text-sm text-cream/85">{props.problem || (props.busy ? "Loading rider…" : styles[props.rider])}</p>
-    <fieldset>
-      <legend>Board</legend>
-      <div class="grid grid-cols-3 gap-px">
-        <For each={BOARDS}>{item => (
-          <button type="button" aria-pressed={props.gear.board === item.id ? "true" : "false"} disabled={props.level < item.level}
-            onClick={() => props.change(props.rider, { ...props.gear, board: item.id })}>
-            <Board rider={props.rider} gear={{ ...props.gear, board: item.id }} />
-            {item.name}
-            <Show when={props.level < item.level}><small>Level {item.level}</small></Show>
-          </button>
-        )}</For>
-      </div>
-    </fieldset>
-    <fieldset>
-      <legend>Outfit</legend>
-      <div class="grid grid-cols-3 gap-px">
-        <For each={OUTFITS}>{item => (
-          <button type="button" aria-pressed={props.gear.outfit === item.id ? "true" : "false"} disabled={props.level < item.level}
-            onClick={() => props.change(props.rider, { ...props.gear, outfit: item.id })}>
-            <Outfit rider={props.rider} outfit={item.id} />
-            {item.name}
-            <Show when={props.level < item.level}><small>Level {item.level}</small></Show>
-          </button>
-        )}</For>
-      </div>
-    </fieldset>
-    <Show when={GEAR_UNLOCKS.some(item => item.level > props.level)}><p class="mt-3 text-sm text-cream/85">Earn stars in your surf log to unlock gear.</p></Show>
+      <fieldset hidden={category() !== "Rider"}>
+        <legend class="sr-only">Rider</legend>
+        <div class="grid grid-cols-4 gap-px">
+          <For each={RIDER_IDS}>{id => (
+            <button type="button" aria-pressed={props.rider === id ? "true" : "false"} onClick={() => props.change(id, props.gear)}>
+              <span class="h-1.5 w-7" style={{ background: swatch(CAST[id].colors.main) }} />{CAST[id].name}
+            </button>
+          )}</For>
+        </div>
+      </fieldset>
+      <fieldset hidden={category() !== "Board"}>
+        <legend class="sr-only">Board</legend>
+        <div class="grid grid-cols-3 gap-px">
+          <For each={BOARDS}>{item => (
+            <button type="button" aria-pressed={props.gear.board === item.id ? "true" : "false"} disabled={props.level < item.level}
+              onClick={() => props.change(props.rider, { ...props.gear, board: item.id })}>
+              <Board rider={props.rider} gear={{ ...props.gear, board: item.id }} />
+              {item.name}
+              <Show when={props.level < item.level}><small>Level {item.level}</small></Show>
+            </button>
+          )}</For>
+        </div>
+      </fieldset>
+      <fieldset hidden={category() !== "Outfit"}>
+        <legend class="sr-only">Outfit</legend>
+        <div class="grid grid-cols-3 gap-px">
+          <For each={OUTFITS}>{item => (
+            <button type="button" aria-pressed={props.gear.outfit === item.id ? "true" : "false"} disabled={props.level < item.level}
+              onClick={() => props.change(props.rider, { ...props.gear, outfit: item.id })}>
+              <Outfit rider={props.rider} outfit={item.id} />
+              {item.name}
+              <Show when={props.level < item.level}><small>Level {item.level}</small></Show>
+            </button>
+          )}</For>
+        </div>
+      </fieldset>
+      <p role="status" class="mt-2 text-sm text-cream/85">{hint()}</p>
+    </section>
   </dialog>;
 };

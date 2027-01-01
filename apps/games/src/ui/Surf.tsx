@@ -345,7 +345,7 @@ export const Surf = () => {
   const button = "min-h-11 bg-deep/55 px-2 text-xs min-[390px]:px-3 min-[390px]:text-sm sm:px-4 font-medium backdrop-blur-sm transition-colors hover:bg-deep/80";
   return (
     <main class="fixed inset-0 select-none overflow-hidden">
-      <div ref={holder} class="absolute inset-0" />
+      <div ref={holder} class={["absolute inset-0", fitting() && "gear-viewport"]} />
       <div ref={pad} class="play absolute inset-0" />
       <div
         ref={jump}
@@ -496,7 +496,8 @@ export const Surf = () => {
       </Show>
 
       <Show when={fitting()}>
-        <GearRoom rider={rider()} gear={gear()} level={level()} change={choose} busy={busy()} problem={gearError()} close={() => setFitting(false)} />
+        <GearRoom rider={rider()} gear={gear()} level={level()} change={choose} busy={busy()} problem={gearError()}
+          turn={turn => session?.send({ type: "fitting", turn })} close={() => setFitting(false)} />
       </Show>
       <Show when={notice() && !replay.active()}>
         <p class="award pointer-events-none absolute bg-deep/90 px-4 py-2 text-center text-sm font-bold text-marigold" role="status">{notice()}</p>
