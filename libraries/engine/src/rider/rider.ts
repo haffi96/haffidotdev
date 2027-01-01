@@ -5,6 +5,7 @@ import type { Quat, Vec3 } from "../math.ts";
 import { boardMesh } from "./board.ts";
 import { jointIndex, JOINTS, Pose, skeletonFor } from "./skeleton.ts";
 import type { Character } from "./cast.ts";
+import { BOARDS, DEFAULT_GEAR, OUTFITS, palette, type Gear } from "./gear.ts";
 import { BROW, edgesWgsl, EYE, EYE_RADIUS, FACE, HAIR, LID, OUTFIT } from "./landmarks.ts";
 import type { RiderMesh } from "./sculpt.ts";
 import { KIND, POINTS, PRECISION, type Strands } from "./strands.ts";
@@ -17,8 +18,8 @@ const FLOATS = BONES * 8 + 11 * 4;
 const skinWgsl = /* wgsl */ `
 struct Bones {
   q: array<vec4f, ${BONES * 2}>,
-  light: vec4f,
-  build: vec4f,  // height, extra shoulder width, outfit (0 springsuit, 1 boardshorts), hair (0 ponytail, 1 crop)
+  light: vec4f,  // sky, sun, wetness, ghost
+  build: vec4f,  // height, extra shoulder width, outfit cut, clipped hairline
   face: vec4f,   // lips, brow hair, stubble, lashes
   skin: vec4f,   // colour, freckles
   hair: vec4f, tips: vec4f, iris: vec4f, main: vec4f, second: vec4f, trim: vec4f, board: vec4f,
@@ -89,6 +90,10 @@ struct Out {
 struct Flow { along: vec3f, angle: f32, far: f32 }
 // Hair runs away from one point on the head, then down the ponytail.
 fn hairFlow(p: vec3f) -> Flow {
+  if (bones.hair.w > 0.5 && p.z < -0.105) {
+    let r = p - ${v(HAIR.knot)};
+    return Flow(normalize(vec3f(-r.z, 0.001, r.x)), atan2(r.y, length(r.xz)), r.z * 20.0);
+  }
   if (bones.build.w < 0.5 && p.z < -0.112) {
     const T = array<vec3f, 4>(${HAIR.tail.map(v).join(", ")});
     var best = Flow(vec3f(0.0, -1.0, 0.0), 0.0, 0.0); var least = 1e9;
@@ -109,11 +114,33 @@ fn hairFlow(p: vec3f) -> Flow {
   let c = dot(r, D);
   return Flow(normalize(D - r * c + vec3f(1e-5)), atan2(dot(r, X), dot(r, cross(D, X))), c);
 }
+// Both lids and their lashes follow the eyeball. The wave clock makes blinks
+// reproducible when replaying a shot. The lids close faster than they reopen.
+fn blink(position: vec3f) -> vec3f {
+  let phase = fract(frame.wave.w / 8.4) * 8.4;
+  let t = phase - select(2.0, 5.2, phase > 4.0);
+  if (t < 0.0 || t > 0.26) { return position; }
+  let p = position / bones.build.x;
+  let x = abs(p.x) - ${f(EYE[0])};
+  let y = p.y - ${f(EYE[1])};
+  if (abs(x) > ${f(LID.half)} || abs(y) > 0.021 || p.z < 0.065) { return position; }
+  let close = smoothstep(0.0, 0.082, t) * (1.0 - smoothstep(0.109, 0.26, t));
+  let edgeY = lidEdges(x);
+  let top = y > (edgeY.x + edgeY.y) * 0.5;
+  let margin = abs(y - select(edgeY.y, edgeY.x, top));
+  let weight = (1.0 - smoothstep(0.003, 0.015, margin)) * smoothstep(0.065, 0.073, p.z);
+  let shift = close * weight * (edgeY.x - edgeY.y) * select(0.225, -0.83, top);
+  let arc = (y * y - (y + shift) * (y + shift)) / (2.0 * ${f(EYE_RADIUS)});
+  return position + vec3f(0.0, shift, arc) * bones.build.x;
+}
 @vertex fn vs(v: In) -> Out {
-  let p = posed(v.joints, v.weights, v.position, v.normal.xyz);
+  var bind = v.position;
+  if (v.paint.x == 1u) { bind = blink(bind); }
+  let p = posed(v.joints, v.weights, bind, v.normal.xyz);
   var o: Out;
   o.clip = frame.viewProj * vec4f(p.position, 1.0);
-  o.position = p.position; o.normal = p.normal; o.bind = v.position / bones.build.x; o.part = v.paint.x;
+  // Board paint uses the same metre coordinates regardless of the rider's height.
+  o.position = p.position; o.normal = p.normal; o.bind = v.position / select(bones.build.x, 1.0, v.paint.x == 6u); o.part = v.paint.x;
   o.open = f32(v.paint.y) / 255.0; o.bindNormal = v.normal.xyz;
   o.grain = vec3f(0.0);
   if (v.paint.x == 2u) { o.grain = turn(p.turn, hairFlow(o.bind).along); }
@@ -149,7 +176,9 @@ fn strandLight(position: vec3f, N: vec3f, open: f32) -> vec4f {
   return vec4f(light, shadow * smoothstep(-0.2, 0.45, nl) * (0.3 + 0.7 * open));
 }
 @vertex fn hair(v: Hair) -> Lock {
-  let p = posed(v.joints, v.weights, v.position, v.normal.xyz);
+  var bind = v.position;
+  if (u32(round(v.look.x * 255.0)) == 2u) { bind = blink(bind); }
+  let p = posed(v.joints, v.weights, bind, v.normal.xyz);
   let away = frame.eye.xyz - p.position;
   let T = normalize(turn(p.turn, v.tangent.xyz));
   let side = normalize(cross(T, away) + vec3f(1e-6));
@@ -202,6 +231,9 @@ fn pores(p: vec3f) -> vec3f {
   if (near <= 0.0) { return vec3f(); }
   return (grit(p * 850.0) * 0.26 + grit(p * 300.0) * 0.12) * near;
 }
+// Distances on either side of a feature are signed. WGSL pow has no
+// defined result for a negative base, even when the exponent is two.
+fn falloff(d: f32) -> f32 { return exp(-(d * d)); }
 /** Skin is never one colour: blood and tan come and go under it. */
 fn flesh(p: vec3f, blood: f32) -> vec3f {
   let base = bones.skin.rgb;
@@ -230,7 +262,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
   let suit = edge(out);
   // Skin, redder over knees and elbows where bone sits close, paler inside the arms.
   let rough = 0.52;
-  let blood = exp(-pow((p.y - 0.497) / 0.035, 2.0)) * step(0.0, p.z) + 0.6 * exp(-pow((p.y - 0.09) / 0.03, 2.0)) + exp(-pow((x - 0.35 - bones.build.y) / 0.028, 2.0)) * step(0.9, p.y) * smoothstep(0.0, -0.03, p.z);
+  let blood = falloff((p.y - 0.497) / 0.035) * step(0.0, p.z) + 0.6 * falloff((p.y - 0.09) / 0.03) + falloff((x - 0.35 - bones.build.y) / 0.028) * step(0.9, p.y) * smoothstep(0.0, -0.03, p.z);
   if (suit <= 0.0) { return Paint(flesh(p, blood), rough, 1.0, 0.62, pores(p)); }
   let yoke = 1.386 - 0.034 * smoothstep(0.02, 0.14, x) - p.y;
   var suitColor = bones.main.rgb;
@@ -263,6 +295,17 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
     suitColor = mix(suitColor, bones.trim.rgb, edge(lace - 0.0021) * step(0.0, p.z));
     weave = 1.0;
   }
+  if (bones.main.w == 1.0) {
+    // Horizon: a cream yoke and two diagonal bands continuing across the sleeves.
+    let stripe = p.y - 1.22 + 0.5 * p.x;
+    suitColor = mix(suitColor, bones.second.rgb, edge(stripe + 0.048) * edge(1.0 - p.y));
+    suitColor = mix(suitColor, bones.trim.rgb, edge(abs(stripe) - 0.029) + edge(abs(stripe + 0.067) - 0.006));
+  } else if (bones.main.w == 2.0) {
+    // Nightfall: reflective chevrons along the ribcage and cuff flashes.
+    let panel = x - 0.09 + 0.15 * cos((p.y - 1.24) * 9.0) * 0.42;
+    suitColor = mix(suitColor, bones.second.rgb, edge(-panel) * edge(0.995 - p.y));
+    suitColor = mix(suitColor, bones.trim.rgb, max(edge(abs(panel) - 0.006) * edge(0.995 - p.y), edge(abs(out + 0.018) - 0.008)));
+  }
   suitColor = mix(suitColor, bones.trim.rgb, edge(abs(collar + 0.006) - 0.0052));
   suitColor *= 1.0 - 0.45 * stitch(abs(collar + 0.0128), atan2(p.x, p.z) * 0.08);
   // A mark on the back, big enough to read from the chase camera: a setting sun, or three waves.
@@ -276,7 +319,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
     suitColor = mix(suitColor, bones.trim.rgb, edge(select(sun, waves, shorts)));
   }
   // Fine creases between the sculpted folds, and the knit of the cloth itself.
-  let waist = exp(-pow((p.y - 1.07) / 0.075, 2.0)) + 0.8 * exp(-pow((p.y - 0.9) / 0.06, 2.0)) + 0.7 * exp(-pow(along / 0.05, 2.0)) * step(0.13, x);
+  let waist = falloff((p.y - 1.07) / 0.075) + 0.8 * falloff((p.y - 0.9) / 0.06) + 0.7 * falloff(along / 0.05) * step(0.13, x);
   let q = p * vec3f(9.0, 62.0, 9.0) + noise(p * 14.0) * 5.0;
   let close = clamp(0.0016 / pixel - 0.3, 0.0, 1.0);
   var fold = vec3f(0.0, (noise(q) - 0.5) * waist * 0.5, 0.0) + grit(p * 90.0) * 0.07;
@@ -291,7 +334,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
 ${edgesWgsl}
 fn headPaint(p: vec3f, n: vec3f) -> Paint {
   let x = abs(p.x);
-    let front = smoothstep(0.02, 0.05, p.z);
+  let front = smoothstep(0.02, 0.05, p.z);
   // Sun on cheeks and nose, freckles across them.
   let cheek = exp(-dot((vec2f(x, p.y) - vec2f(0.038, 1.592)) / vec2f(0.021, 0.015), (vec2f(x, p.y) - vec2f(0.038, 1.592)) / vec2f(0.021, 0.015)));
   let nose = exp(-dot((p.xy - vec2f(0.0, 1.587)) / vec2f(0.014, 0.013), (p.xy - vec2f(0.0, 1.587)) / vec2f(0.014, 0.013)));
@@ -308,7 +351,10 @@ fn headPaint(p: vec3f, n: vec3f) -> Paint {
   let out_ = max(p.y - l.y, l.z - p.y);
   let lips = smoothstep(0.0009, -0.0012, max(out_, (l.w - 0.985) * 0.02)) * front;
   c = mix(c, c * mix(vec3f(0.9, 0.56, 0.58), vec3f(0.95, 0.62, 0.63), noise(vec3f(p.x * 900.0, p.y * 90.0, 2.0))), lips * mix(0.8, 0.5, bones.face.z));
-  c *= 1.0 - 0.7 * exp(-pow((p.y - l.x) / 0.0007, 2.0)) * smoothstep(1.04, 0.92, l.w) * front;
+  let seam = abs(p.y - l.x);
+  if (seam < 0.003) {
+    c *= 1.0 - 0.7 * falloff(seam / 0.0007) * (1.0 - smoothstep(0.92, 1.04, l.w)) * front;
+  }
   // Stubble along the jaw and over the lip: a shadow under the skin, then separate hairs up close.
   if (bones.face.z > 0.0) {
     let jaw = smoothstep(1.594, 1.562, p.y - x * 0.32 - max(0.03 - p.z, 0.0) * 0.9) * smoothstep(1.51, 1.535, p.y + x * 0.1);
@@ -408,17 +454,31 @@ fn boardPaint(p: vec3f, n: vec3f) -> Paint {
   let t = p.z / 0.93;
   var c = bones.board.rgb;
   let deck = step(0.0, n.y);
-  // Retro sunset bands across the nose, one long stripe, and a dark tail.
   let k = p.z + abs(p.x) * 0.55;
-  c = mix(c, bones.main.rgb, edge(0.36 - k) * edge(k - 0.50));
-  c = mix(c, vec3f(0.93, 0.42, 0.06), edge(0.515 - k) * edge(k - 0.575));
-  c = mix(c, vec3f(0.94, 0.66, 0.16), edge(0.59 - k) * edge(k - 0.625));
-  c = mix(c, bones.second.rgb * 1.6, edge(0.66 - k));
-  c = mix(c, bones.second.rgb * 1.6, edge(k + 0.66) * deck);
+  if (bones.board.w == 1.0) {
+    // Reef: bands of breaking water wrap around both rails.
+    let crest = p.z + 0.08 * sin(19.0 * p.x + 1.8 * p.z);
+    let curl = abs(fract(crest / 0.24) - 0.5) * 0.24;
+    c = mix(c, vec3f(0.012, 0.06, 0.19), edge(curl - 0.039));
+    c = mix(c, vec3f(0.87, 0.99, 0.74), edge(abs(curl - 0.063) - 0.009));
+  } else if (bones.board.w == 2.0) {
+    // Solstice: an indigo deck, a warm disc at the nose and a pair of gold pinstripes.
+    let sun = length(p.xz - vec2f(0.0, 0.48));
+    let pin = abs(abs(p.x) - 0.12);
+    c = mix(c, vec3f(0.98, 0.08, 0.023), edge(sun - 0.135));
+    c = mix(c, vec3f(1.0, 0.57, 0.04), max(edge(abs(sun - 0.155) - 0.008), edge(pin - 0.009) * edge(p.z - 0.29)));
+    c = mix(c, vec3f(0.8, 0.21, 0.045), edge(k + 0.64));
+  } else {
+    c = mix(c, bones.main.rgb, edge(0.36 - k) * edge(k - 0.50));
+    c = mix(c, vec3f(0.93, 0.42, 0.06), edge(0.515 - k) * edge(k - 0.575));
+    c = mix(c, vec3f(0.94, 0.66, 0.16), edge(0.59 - k) * edge(k - 0.625));
+    c = mix(c, bones.second.rgb * 1.6, edge(0.66 - k));
+    c = mix(c, bones.second.rgb * 1.6, edge(k + 0.66) * deck);
+  }
   c = mix(c, vec3f(0.35, 0.22, 0.12), edge(abs(p.x) - 0.0022) * 0.8);
-  // Worn wax where feet go.
+  // Show the clean deck in the dry preview and worn wax on the water.
   let wax = noise(p * vec3f(34.0, 1.0, 34.0)) * noise(p * vec3f(110.0, 1.0, 110.0));
-  let waxed = deck * smoothstep(0.62, 0.45, abs(t)) * smoothstep(0.2, 0.14, abs(p.x)) * smoothstep(0.12, 0.42, wax) * smoothstep(0.34, 0.3, k);
+  let waxed = step(0.01, frame.wave.y) * deck * smoothstep(0.62, 0.45, abs(t)) * smoothstep(0.2, 0.14, abs(p.x)) * smoothstep(0.12, 0.42, wax) * smoothstep(0.34, 0.3, k);
   c = mix(c, vec3f(0.9, 0.88, 0.84), waxed * 0.55);
   var rough = mix(0.16, 0.6, waxed);
   // Traction pad.
@@ -518,6 +578,12 @@ fn shade(m: Paint, s: Surface) -> vec3f {
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let bn = normalize(v.bindNormal);
   pixel = max(length(fwidth(v.bind)) * 0.75, 1e-5);
+  if (bones.light.w > 0.5) {
+    // Screen-door transparency keeps depth testing against the wave and live rider.
+    if ((u32(v.clip.x) + u32(v.clip.y)) % 2u == 0u) { discard; }
+    let rim = 1.0 - abs(dot(normalize(v.normal), normalize(frame.eye.xyz - v.position)));
+    return vec4f(mix(vec3f(0.045, 0.43, 0.51), vec3f(0.57, 0.93, 0.95), rim), 1.0);
+  }
   var m: Paint;
   switch (v.part) {
     case 0u: { m = bodyPaint(v.bind, bn); }
@@ -660,7 +726,11 @@ const upload = (device: GPUDevice, meshes: RiderMesh[]): Buffers => {
 type Pipelines = Record<"solid" | "strands" | "solidShadow" | "strandsShadow", GPURenderPipeline>;
 
 export class Rider implements Actor {
+  static #pipelineCache = new WeakMap<ActorContext, Promise<Pipelines>>();
   readonly pose: Pose;
+  readonly character: Character;
+  ghost = false;
+  #gear: Gear = DEFAULT_GEAR;
   board: { position: Vec3; rotation: Quat } = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
   /** Share of sky and sun reaching the rider, and how wet they are. */
   light = { sky: 1, sun: 1, wet: 0.6 };
@@ -673,13 +743,15 @@ export class Rider implements Actor {
 
   private constructor(c: ActorContext, who: Character, mesh: RiderMesh, pipelines: Pipelines) {
     const { device } = c.gpu;
-    this.pose = new Pose(skeletonFor(who.build));
+    this.character = who;
+    this.pose = new Pose(skeletonFor(who.build), who.style);
     const { colors: k, face, build } = who;
     this.#data.set([
-      build.height, build.shoulders, Number(who.outfit === "boardshorts"), Number(who.hair === "crop"),
+      build.height, build.shoulders, Number(who.outfit === "boardshorts"), Number(who.hair === "crop" || who.hair === "curls"),
       face.lips, face.browHair, face.stubble, face.lashes, ...k.skin, face.freckles,
-      ...k.hair, 1, ...k.hairTips, 1, ...k.iris, 1, ...k.main, 1, ...k.second, 1, ...k.trim, 1, ...k.board, 1,
+      ...k.hair, Number(who.hair === "knot"), ...k.hairTips, 1, ...k.iris, 1,
     ], BONES * 8 + 4);
+    this.equip();
     this.#mesh = upload(device, [mesh, boardMesh(JOINTS.length)]);
     if (mesh.strands) this.#strands = ribbons(device, mesh.strands, c.detail);
     this.#bones = device.createBuffer({ size: FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -693,7 +765,28 @@ export class Rider implements Actor {
     this.#group = { solid: group("solid", lit), strands: group("strands", lit.filter(({ binding }) => binding !== 2 && binding !== 3)), solidShadow: group("solidShadow", shared), strandsShadow: group("strandsShadow", shared) };
   }
 
+  get gear() { return this.#gear; }
+
+  equip(gear: Gear = DEFAULT_GEAR) {
+    this.#gear = gear;
+    const { main, second, trim, board } = palette(this.character, gear);
+    // The unused fourth colour lanes carry the garment and deck pattern ids.
+    this.#data.set([
+      ...main, OUTFITS.findIndex(item => item.id === gear.outfit), ...second, 1, ...trim, 1,
+      ...board, BOARDS.findIndex(item => item.id === gear.board),
+    ], FLOATS - 16);
+  }
+
   static async create(c: ActorContext, who: Character, mesh: RiderMesh) {
+    let pipelines = this.#pipelineCache.get(c);
+    if (!pipelines) {
+      pipelines = this.#compile(c);
+      this.#pipelineCache.set(c, pipelines);
+    }
+    return new Rider(c, who, mesh, await pipelines);
+  }
+
+  static async #compile(c: ActorContext): Promise<Pipelines> {
     const { device, hdr } = c.gpu;
     const layout = (arrayStride: number, ...formats: GPUVertexFormat[]): GPUVertexBufferLayout[] => {
       let offset = 0;
@@ -721,7 +814,7 @@ export class Rider implements Actor {
       lit("rider", "vs", "fs", solid, "back"), lit("strands", "hair", "threads", strand, "none"),
       shadow("rider shadow", "vs", solid), shadow("strands shadow", "hair", strand),
     ]);
-    return new Rider(c, who, mesh, { solid: a, strands: b, solidShadow: d, strandsShadow: e });
+    return { solid: a, strands: b, solidShadow: d, strandsShadow: e };
   }
 
   prepare(queue: GPUQueue) {
@@ -737,6 +830,7 @@ export class Rider implements Actor {
     d[o + 8] = this.light.sky;
     d[o + 9] = this.light.sun;
     d[o + 10] = this.light.wet;
+    d[o + 11] = Number(this.ghost);
     queue.writeBuffer(this.#bones, 0, d);
   }
   #record(pass: GPURenderPassEncoder, name: keyof Pipelines, { vertices, indices, count }: Buffers) {
@@ -747,11 +841,12 @@ export class Rider implements Actor {
     pass.drawIndexed(count);
   }
   shadow(pass: GPURenderPassEncoder) {
+    if (this.ghost) return;
     this.#record(pass, "solidShadow", this.#mesh);
     if (this.#strands) this.#record(pass, "strandsShadow", this.#strands);
   }
   draw(pass: GPURenderPassEncoder) {
     this.#record(pass, "solid", this.#mesh);
-    if (this.#strands) this.#record(pass, "strands", this.#strands);
+    if (this.#strands && !this.ghost) this.#record(pass, "strands", this.#strands);
   }
 }

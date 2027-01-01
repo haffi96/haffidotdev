@@ -8,6 +8,35 @@ import { CAMERAS, FollowCamera } from "../src/surf/camera.ts";
 import { BREAKS, waveFor } from "../src/surf/location.ts";
 import { HANDS_OFF, Surfer } from "../src/surf/surfer.ts";
 
+test("the chase camera leads a jump without snapping, and landing spray respects reduced motion", () => {
+  const wave = waveFor("bay");
+  wave.setTime(20);
+  const surfer = new Surfer(wave);
+  surfer.restart();
+  const chase = new FollowCamera(wave);
+  const steady = new FollowCamera(wave, true);
+  const aspect = 390 / 844;
+  let last = chase.view(surfer, aspect, 0);
+  let peak = 0;
+  for (let i = 0; i < 390; i++) {
+    const launch = i > 80 && i < 160;
+    for (let k = 0; k < 4; k++) {
+      wave.setTime(wave.time + STEP);
+      surfer.step(STEP, { steer: launch ? 1 : 0, press: launch, pace: 0 });
+    }
+    const view = chase.view(surfer, aspect, STEP * 4);
+    steady.view(surfer, aspect, STEP * 4);
+    assert.equal(steady.lens, 0);
+    const before = normalize(sub(last.target, last.eye));
+    const after = normalize(sub(view.target, view.eye));
+    assert.ok(dot(before, after) > Math.cos(Math.PI / 90), `chase jumped at frame ${i}`);
+    assert.ok(Math.abs(last.fov - view.fov) < 0.015);
+    peak = Math.max(peak, chase.lens);
+    last = view;
+  }
+  assert.ok(peak > 0.05 && chase.lens < peak * 0.1);
+});
+
 for (const name of BREAKS) {
   test(`${name} chase view stays smooth cutting back through the lip`, () => {
     const wave = waveFor(name);

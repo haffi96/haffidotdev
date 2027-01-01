@@ -52,7 +52,25 @@ export const comb = ({ hair, face, build }: Character, head: Solid, cap: Solid):
   const line = (p: Vec3) => hairline(p[0], p[1], p[2], hair);
   const steps = Array.from({ length: POINTS }, (_, i) => i / (POINTS - 1));
 
-  if (hair === "ponytail") {
+  if (hair === "curls") {
+    // Short wet curls spring out of the cap then turn back into it.
+    for (let i = 0; i < 3400;) {
+      const d = anyway();
+      const root = add(C, scale(d, reach(d, cap.distance)));
+      if (root[1] < 1.603 || line(root) < -0.005 || head.distance(...root) < 0) continue;
+      const normal = slope(root, cap.distance);
+      const x = normalize(cross(normal, anyway()));
+      const y = cross(normal, x);
+      const size = 0.003 + next() * 0.006;
+      const points = steps.map(t => {
+        const a = t * Math.PI * 2.5;
+        const p = add(scale(x, Math.cos(a)), scale(y, Math.sin(a)));
+        return add(root, scale(add(p, scale(normal, 1.4 * Math.sin(t * Math.PI) - 0.32)), size));
+      });
+      strands.push({ points, normals: points.map(() => normal), kind: KIND.hair, width: 0.55 + 0.4 * next(), shade: 0.78 });
+      i++;
+    }
+  } else if (hair === "ponytail" || hair === "knot") {
     const T = HAIR.tail;
     const knot = sub(T[0]!, C);
     const pole = normalize(knot);
@@ -102,46 +120,61 @@ export const comb = ({ hair, face, build }: Character, head: Solid, cap: Solid):
       back(d, 0.35 + 0.65 * next(), 0.002, 0.16, 0.16, 0.003 + next() ** 2 * 0.011);
       i++;
     }
-    const curve = (points: Vec3[], t: number): Vec3 => {
-      const at = (i: number) => points[clamp(i, 0, points.length - 1)]!;
-      const q = clamp(t, 0, 1) * (points.length - 1);
-      const i = Math.min(points.length - 2, Math.floor(q));
-      const u = q - i;
-      const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-      return [0, 1, 2].map((k) => 0.5 * (2 * b[k]! + (c[k]! - a[k]!) * u + (2 * a[k]! - 5 * b[k]! + 4 * c[k]! - d[k]!) * u * u + (3 * b[k]! - a[k]! - 3 * c[k]! + d[k]!) * u ** 3)) as Vec3;
-    };
-    // The tail: locks that wander, part, and end at different lengths.
-    const wide = [0.0135, 0.0215, 0.0255, 0.0265, 0.0245, 0.0195, 0.013];
-    const locks = Array.from({ length: 15 }, () => ({ a: next() * Math.PI * 2, r: 0.35 + 0.65 * next(), reach: 0.88 + 0.16 * next() }));
-    for (let i = 0; i < 560; i++) {
-      const lock = locks[i % locks.length]!;
-      const a0 = next() * Math.PI * 2;
-      const rim = i % 5 ? 1 - 0.32 * next() ** 1.6 : next();
-      const loose = i > 510;
-      const end = 3 * (loose ? 0.6 + 0.5 * next() : lock.reach * (0.8 + 0.22 * next() ** 0.5));
-      const phase = next() * 6;
-      const points: Vec3[] = [];
-      const normals: Vec3[] = [];
-      const along: number[] = [];
-      for (const t of steps) {
-        const q = t * end;
-        const middle = q > 3 ? add(T[3]!, scale(sub(T[3]!, T[2]!), q - 3)) : curve(T, q / 3);
-        const ahead = curve(T, Math.min(1, q / 3 + 0.02));
-        const behind = curve(T, Math.min(0.98, q / 3));
-        const d = normalize(sub(ahead, behind));
-        const N = normalize(cross([1, 0, 0], d));
-        const pull = smoothstep(0.6, 3, q) * (loose ? 0.2 : 0.72);
-        const own: Vec3 = [Math.cos(a0) * rim, Math.sin(a0) * rim, 0];
-        const [lx, ly] = [lerp(own[0], Math.cos(lock.a) * lock.r, pull), lerp(own[1], Math.sin(lock.a) * lock.r, pull)];
-        const k = Math.min(q * 2, wide.length - 1.001);
-        const w = lerp(wide[Math.floor(k)]!, wide[Math.floor(k) + 1]!, k % 1) * (loose ? 1.12 : 1);
-        const swing = 0.0022 * t * (loose ? 2.6 : 1);
-        const [ox, oy] = [lx * w + Math.sin(q * 2.6 + phase) * swing, ly * w + Math.cos(q * 2.1 + phase) * swing];
-        points.push(add(add(middle, [ox, 0, 0]), scale(N, oy)));
-        normals.push(normalize(add(add([ox, 0, 0], scale(N, oy)), scale(N, 0.002))));
-        along.push(Math.min(3, q));
+    if (hair === "knot") {
+      // Spiralling locks pinned to the head, so they don't swing with the ponytail joints.
+      for (let i = 0; i < 520; i++) {
+        const start = next() * 2 * Math.PI;
+        const pitch = either();
+        const normals: Vec3[] = steps.map(t => {
+          const a = start + t * 2.5;
+          const b = pitch + (t - 0.5) * 0.72;
+          return [Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)];
+        });
+        const points = normals.map((n, j) => add(HAIR.knot, scale(n, 0.042 + 0.004 * Math.sin(steps[j]! * Math.PI))));
+        strands.push({ points, normals, kind: KIND.hair, width: 0.73, shade: 0.84 });
       }
-      strands.push({ points, normals, kind: KIND.hair, width: loose ? 0.2 : 0.75 + 0.4 * next(), along, shade: 0.35 + 0.65 * rim });
+    } else {
+      const curve = (points: Vec3[], t: number): Vec3 => {
+        const at = (i: number) => points[clamp(i, 0, points.length - 1)]!;
+        const q = clamp(t, 0, 1) * (points.length - 1);
+        const i = Math.min(points.length - 2, Math.floor(q));
+        const u = q - i;
+        const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+        return [0, 1, 2].map((k) => 0.5 * (2 * b[k]! + (c[k]! - a[k]!) * u + (2 * a[k]! - 5 * b[k]! + 4 * c[k]! - d[k]!) * u * u + (3 * b[k]! - a[k]! - 3 * c[k]! + d[k]!) * u ** 3)) as Vec3;
+      };
+      // The tail: locks that wander, part, and end at different lengths.
+      const wide = [0.0135, 0.0215, 0.0255, 0.0265, 0.0245, 0.0195, 0.013];
+      const locks = Array.from({ length: 15 }, () => ({ a: next() * Math.PI * 2, r: 0.35 + 0.65 * next(), reach: 0.88 + 0.16 * next() }));
+      for (let i = 0; i < 560; i++) {
+        const lock = locks[i % locks.length]!;
+        const a0 = next() * Math.PI * 2;
+        const rim = i % 5 ? 1 - 0.32 * next() ** 1.6 : next();
+        const loose = i > 510;
+        const end = 3 * (loose ? 0.6 + 0.5 * next() : lock.reach * (0.8 + 0.22 * next() ** 0.5));
+        const phase = next() * 6;
+        const points: Vec3[] = [];
+        const normals: Vec3[] = [];
+        const along: number[] = [];
+        for (const t of steps) {
+          const q = t * end;
+          const middle = q > 3 ? add(T[3]!, scale(sub(T[3]!, T[2]!), q - 3)) : curve(T, q / 3);
+          const ahead = curve(T, Math.min(1, q / 3 + 0.02));
+          const behind = curve(T, Math.min(0.98, q / 3));
+          const d = normalize(sub(ahead, behind));
+          const N = normalize(cross([1, 0, 0], d));
+          const pull = smoothstep(0.6, 3, q) * (loose ? 0.2 : 0.72);
+          const own: Vec3 = [Math.cos(a0) * rim, Math.sin(a0) * rim, 0];
+          const [lx, ly] = [lerp(own[0], Math.cos(lock.a) * lock.r, pull), lerp(own[1], Math.sin(lock.a) * lock.r, pull)];
+          const k = Math.min(q * 2, wide.length - 1.001);
+          const w = lerp(wide[Math.floor(k)]!, wide[Math.floor(k) + 1]!, k % 1) * (loose ? 1.12 : 1);
+          const swing = 0.0022 * t * (loose ? 2.6 : 1);
+          const [ox, oy] = [lx * w + Math.sin(q * 2.6 + phase) * swing, ly * w + Math.cos(q * 2.1 + phase) * swing];
+          points.push(add(add(middle, [ox, 0, 0]), scale(N, oy)));
+          normals.push(normalize(add(add([ox, 0, 0], scale(N, oy)), scale(N, 0.002))));
+          along.push(Math.min(3, q));
+        }
+        strands.push({ points, normals, kind: KIND.hair, width: loose ? 0.2 : 0.75 + 0.4 * next(), along, shade: 0.35 + 0.65 * rim });
+      }
     }
   } else {
     // Full on top, pushed forwards and up in clumps, clipped short at the sides.

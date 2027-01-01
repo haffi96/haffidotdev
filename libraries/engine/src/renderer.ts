@@ -2,6 +2,7 @@
 import { bakeSky, skyPassWgsl, type SkyLook } from "./world/sky.ts";
 import { bloomWgsl, finishWgsl, shaftsWgsl } from "./gpu/post.wgsl.ts";
 import { FRAME_FLOATS, type Gpu } from "./gpu/device.ts";
+import { Resolution } from "./gpu/resolution.ts";
 import { bakeFoam, POINT, sheetWgsl, waterGrid, waterWgsl } from "./water/water.ts";
 import { PUFF, puffsWgsl, sprayWgsl } from "./water/spray.ts";
 import { Waves } from "./water/waves.ts";
@@ -53,6 +54,11 @@ export type ActorContext = {
 };
 
 const SHADOW = 1024;
+// Neutral light for comparing colours between locations.
+const STUDIO = {
+  sun: normalize([-0.42, 0.78, 0.59]), sunColor: [6.2, 5.8, 5.3] as Vec3,
+  ambient: [0.64, 0.73, 0.8] as Vec3, horizon: [0.32, 0.42, 0.46] as Vec3, haze: 0, exposure: 1,
+};
 const BLOOM = 5;
 
 type Targets = {
@@ -78,6 +84,7 @@ export class Renderer {
   /** Share of the output size the scene is drawn at. */
   scale: number;
   adaptive = true;
+  #resolution = new Resolution();
   /** Smoothed GPU milliseconds, or 0 when the browser does not measure it. */
   gpuMs = 0;
   /** The same for each part: shaping the sea, shadow, scene, finish. */
@@ -102,9 +109,9 @@ export class Renderer {
 
   #frame: GPUBuffer;
   #data = new Float32Array(FRAME_FLOATS);
-  #pipelines!: Record<"sky" | "down" | "first" | "up" | "shafts" | "finish", GPURenderPipeline> &
+  #pipelines!: Record<"sky" | "studio" | "down" | "first" | "up" | "shafts" | "finish", GPURenderPipeline> &
     Partial<Record<"water" | "spray", GPURenderPipeline>>;
-  #groups!: { sky: GPUBindGroup; water?: GPUBindGroup; spray?: GPUBindGroup };
+  #groups!: { sky: GPUBindGroup; studio: GPUBindGroup; water?: GPUBindGroup; spray?: GPUBindGroup };
   #grid: ReturnType<typeof waterGrid> | undefined;
   #waves: Waves | undefined;
   /** Shapes the sheet and the spray before they are drawn. */
@@ -180,25 +187,29 @@ export class Renderer {
       device.createRenderPipelineAsync({ label, layout: "auto", vertex: { module: vertex }, fragment });
     const additive: GPUBlendComponent = { srcFactor: "one", dstFactor: "one" };
 
-    const [skyP, first, down, up, shaftsP, finishP] = await Promise.all([
-      device.createRenderPipelineAsync({
-        label: "sky", layout: "auto", vertex: { module: skyModule }, fragment: { module: skyModule, targets: [scene] },
-        depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater-equal" }, multisample,
-      }),
+    const backdrop = (entryPoint: string) => device.createRenderPipelineAsync({
+      label: entryPoint, layout: "auto", vertex: { module: skyModule }, fragment: { module: skyModule, entryPoint, targets: [scene] },
+      depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater-equal" }, multisample,
+    });
+    const [skyP, studio, first, down, up, shaftsP, finishP] = await Promise.all([
+      backdrop("fs"), backdrop("studio"),
       post({ module: bloom, entryPoint: "down", targets: [scene], constants: { FIRST: 1 } }, bloom, "bloom first"),
       post({ module: bloom, entryPoint: "down", targets: [scene], constants: { FIRST: 0 } }, bloom, "bloom down"),
       post({ module: bloom, entryPoint: "up", targets: [{ ...scene, blend: { color: additive, alpha: additive } }] }, bloom, "bloom up"),
       post({ module: shafts, targets: [{ ...scene, blend: { color: additive, alpha: additive } }] }, shafts, "shafts"),
       post({ module: finish, targets: [{ format: output }], constants: { TO_SRGB: output.endsWith("srgb") ? 0 : 1 } }, finish, "finish"),
     ]);
-    this.#pipelines = { sky: skyP, first, down, up, shafts: shaftsP, finish: finishP };
+    this.#pipelines = { sky: skyP, studio, first, down, up, shafts: shaftsP, finish: finishP };
     const group = (pipeline: GPURenderPipeline, resources: Record<number, GPUBindingResource>) =>
       device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
         entries: Object.entries(resources).map(([binding, resource]) => ({ binding: Number(binding), resource })),
       });
     const frame = { buffer: this.#frame };
-    this.#groups = { sky: group(skyP, { 0: frame, 1: sky.createView(), 2: skySampler }) };
+    this.#groups = {
+      sky: group(skyP, { 0: frame, 1: sky.createView(), 2: skySampler }),
+      studio: group(studio, { 0: frame, 3: this.#shadowView, 4: compare }),
+    };
 
     if (wave && waves && foam) {
       this.#waves = waves;
@@ -308,37 +319,34 @@ export class Renderer {
     };
   }
 
+  #rescale(elapsed: number, budget: number, gpu: boolean) {
+    const wanted = this.#resolution.update(this.scale, this.quality, elapsed, budget, gpu);
+    if (wanted === this.scale) return;
+    this.scale = wanted;
+    this.#build();
+  }
+
   /** Nudges drawing resolution so that GPU time stays inside `budget` milliseconds. */
   adapt(budget: number) {
-    if (!this.adaptive || !this.gpuMs) return;
-    const { minScale, maxScale } = this.quality;
-    const wanted = clamp(this.scale * Math.sqrt((budget * 0.9) / this.gpuMs), minScale, maxScale);
-    // Rebuilding the images costs a frame, so ignore small changes.
-    if (Math.abs(wanted - this.scale) < 0.06 && !(wanted === maxScale && this.scale < maxScale - 0.01)) return;
-    this.scale = clamp(wanted, this.scale * 0.85, this.scale * 1.1);
-    this.#build();
+    if (this.adaptive && this.gpuMs) this.#rescale(this.gpuMs, budget, true);
   }
 
   /** The same without GPU timing: watches how long frames take against what the screen can show. */
   adaptToFrames(frameMs: number, refreshMs: number) {
-    if (!this.adaptive || this.gpuMs) return;
-    const { minScale, maxScale } = this.quality;
-    const late = frameMs > refreshMs * 1.2;
-    const wanted = clamp(this.scale * (late ? 0.88 : 1.03), minScale, maxScale);
-    if (wanted === this.scale) return;
-    this.scale = wanted;
-    this.#build();
+    if (this.adaptive && !this.gpuMs) this.#rescale(frameMs, refreshMs, false);
   }
 
   get size() {
     return { width: this.#targets?.width ?? 0, height: this.#targets?.height ?? 0 };
   }
 
-  render(target: GPUTextureView, view: View, subject: { position: Vec3; speed: number; radius: number }, time: number) {
+  render(target: GPUTextureView, view: View, subject: { position: Vec3; speed: number; radius: number }, time: number, studio?: Actor) {
     const t = this.#targets;
     if (!t) return;
     const { device } = this.gpu;
-    const { look, wave } = this;
+    const look = studio ? STUDIO : this.look;
+    const wave = studio ? undefined : this.wave;
+    const actors = studio ? [studio] : this.actors;
     const aspect = t.width / t.height;
     const tan = Math.tan(view.fov / 2);
     const forward = normalize(sub(view.target, view.eye));
@@ -354,12 +362,12 @@ export class Renderer {
     put(32, view.eye, look.exposure);
     put(36, scale(right, tan * aspect), t.width);
     put(40, scale(up, tan), (2 * tan) / t.height);
-    put(44, forward, this.lens);
+    put(44, forward, studio ? 0 : this.lens);
     // The mesh is densest a little way in front of the camera.
     const flat = Math.hypot(forward[0], forward[2]) || 1;
     put(48, look.sun, view.eye[0] + (forward[0] / flat) * 7);
     put(52, look.sunColor, wave?.options.peel ?? 0);
-    put(56, look.ambient, this.immersion);
+    put(56, look.ambient, studio ? 0 : this.immersion);
     put(60, look.horizon, look.haze);
     d.set([wave?.front ?? 0, wave?.options.celerity ?? 0, wave ? 1 / wave.options.phaseLength : 0, time], 64);
     put(68, subject.position, subject.speed);
@@ -374,7 +382,7 @@ export class Renderer {
     d[78] = entry?.u ?? 41;
     d[79] = entry?.localZ ?? subject.position[2];
     device.queue.writeBuffer(this.#frame, 0, d);
-    for (const actor of this.actors) actor.prepare(device.queue);
+    for (const actor of actors) actor.prepare(device.queue);
 
     const encoder = device.createCommandEncoder();
     const read = this.#query && this.#reads.pop();
@@ -382,12 +390,14 @@ export class Renderer {
       read && { querySet: this.#query!, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 };
 
     const shape = encoder.beginComputePass({ label: "shape", timestampWrites: stamp(0) });
-    this.#waves?.run(shape, time);
-    for (const { pipeline, group, count, spray } of this.#shape) {
-      if (this.ocean && spray) continue;
-      shape.setPipeline(pipeline);
-      shape.setBindGroup(0, group);
-      shape.dispatchWorkgroups(count);
+    if (wave) {
+      this.#waves?.run(shape, time);
+      for (const { pipeline, group, count, spray } of this.#shape) {
+        if (this.ocean && spray) continue;
+        shape.setPipeline(pipeline);
+        shape.setBindGroup(0, group);
+        shape.dispatchWorkgroups(count);
+      }
     }
     shape.end();
 
@@ -395,7 +405,7 @@ export class Renderer {
       label: "shadow", colorAttachments: [], timestampWrites: stamp(1),
       depthStencilAttachment: { view: this.#shadowView, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
     });
-    for (const actor of this.actors) actor.shadow(shadow);
+    for (const actor of actors) actor.shadow(shadow);
     shadow.end();
 
     const main = encoder.beginRenderPass({
@@ -405,25 +415,26 @@ export class Renderer {
       }],
       depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "discard" },
     });
-    for (const actor of this.actors) actor.draw(main);
+    for (const actor of actors) actor.draw(main);
     const p = this.#pipelines;
-    if (p.water && this.#grid) {
+    if (wave && p.water && this.#grid) {
       main.setPipeline(p.water);
       main.setBindGroup(0, this.#groups.water!);
       main.setVertexBuffer(0, this.#grid.points);
       main.setIndexBuffer(this.#grid.indices, "uint32");
       main.drawIndexed(this.#grid.count);
     }
-    main.setPipeline(p.sky);
-    main.setBindGroup(0, this.#groups.sky);
+    const backdrop = studio ? "studio" : "sky";
+    main.setPipeline(p[backdrop]);
+    main.setBindGroup(0, this.#groups[backdrop]);
     main.draw(3);
-    if (!this.ocean && p.spray && this.#puffs) {
+    if (wave && !this.ocean && p.spray && this.#puffs) {
       main.setVertexBuffer(0, this.#puffs);
       main.setPipeline(p.spray);
       main.setBindGroup(0, this.#groups.spray!);
       main.draw(4, this.quality.spray);
     }
-    for (const actor of this.actors) actor.over?.(main);
+    for (const actor of actors) actor.over?.(main);
     main.end();
 
     const quad = (label: string, out: GPUTextureView, pipeline: GPURenderPipeline, group: GPUBindGroup, load: GPULoadOp, writes?: GPURenderPassTimestampWrites) => {
@@ -436,7 +447,7 @@ export class Renderer {
       pass.end();
     };
     t.bloom.forEach((b, i) => quad("bloom", b.view, i ? p.down : p.first, b.down, "clear"));
-    quad("shafts", t.bloom[1]!.view, p.shafts, t.shafts, "load");
+    if (!studio) quad("shafts", t.bloom[1]!.view, p.shafts, t.shafts, "load");
     for (let i = BLOOM - 1; i > 0; i--) quad("bloom", t.bloom[i - 1]!.view, p.up, t.bloom[i]!.up, "load");
     quad("finish", target, p.finish, t.finish, "clear", stamp(3));
 

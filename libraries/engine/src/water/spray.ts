@@ -5,7 +5,7 @@
 import { frameWgsl } from "../gpu/device.ts";
 import { particlesWgsl } from "../gpu/particles.wgsl.ts";
 import { breakerWgsl } from "../surface/breaker.wgsl.ts";
-import { CREST, TIP } from "../surface/profile.ts";
+import { CREST, TIP, TROUGH } from "../surface/profile.ts";
 
 /** Floats per puff. */
 export const PUFF = 12;
@@ -42,13 +42,22 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
     phase = mix(0.09, 0.94, r4); u = ${TIP}.0;
     speed = vec3f((r6 - 0.5) * 1.8, 0.6 - 12.0 * phase + r7 * 1.8, 5.0 + r5 * 3.0); size = 0.1 + r7 * 0.23; drag = 0.7; alpha = 0.12;
   } else if (impact) {
-    phase = mix(0.97, 2.2, r4 * r4); u = ${TIP}.0 + 2.0 * r5;
-    speed = vec3f((r6 - 0.45) * 5.0, 3.0 + r7 * 7.5, 2.0 + r5 * 6.0); size = 0.32 + r7 * 0.78; drag = 1.1; alpha = 0.29;
+    // The falling lip buries itself. Eject spray from the receiving water,
+    // where the impact first throws a high fan then a low, broad roller.
+    phase = mix(1.03, 2.2, r4 * r4); u = ${TROUGH}.0 - 4.0 * r5;
+    let jet = 1.0 - smoothstep(1.03, 1.56, phase);
+    let burst = 0.8 + 0.2 * sin(frontThen * 1.85);
+    speed = vec3f((r6 - 0.45) * 5.0, 2.4 + r7 * (4.2 + 5.5 * jet) * burst, 2.0 + r5 * (8.0 - 4.5 * jet));
+    size = 0.32 + r7 * 0.78; drag = 1.1; alpha = 0.29;
   } else {
     phase = mix(1.9, 7.0, r4); u = mix(${TIP}.0, ${CREST + 5}.0, r5);
     speed = vec3f((r6 - 0.5) * 3.0, 2.0 + r7 * 4.5, (r5 - 0.3) * 4.0); size = 0.5 + r7 * 1.25; drag = 1.0; alpha = 0.25;
   }
-  let x = frontThen - phase / frame.wave.z;
+  var x = frontThen - phase / frame.wave.z;
+  if (impact) {
+    // Follow meanders along the crest so the jet doesn't fire into empty air.
+    x += (wavePhase(x, frontThen).x - phase) / frame.wave.z;
+  }
   let start = sheetAtTime(x, u, frontThen, frame.wave.w - age);
   // Linear air drag with gravity. Large drops retain momentum longer than mist.
   drag *= select(1.0, 0.42, drop);
@@ -64,7 +73,8 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
   let fade = smoothstep(0.0, 0.08, k) * pow(1.0 - k, 1.4) * smoothstep(radius * 2.0 + 0.45, radius * 4.0 + 3.8, dist) * (1.0 - smoothstep(260.0, 420.0, dist));
   let back = pow(max(dot(-toEye / dist, frame.sun.xyz), 0.0), 5.0);
   let light = mix(0.35, 1.0, smoothstep(0.0, 5.0, p.y));
-  let lit = frame.ambient.rgb * 0.86 + frame.sunColor.rgb * (0.044 + 0.32 * back) * light * select(1.0, 2.3, drop);
+  let exposed = mix(0.48, 1.0, max(start.light.y, smoothstep(0.0, 1.6, p.y - start.position.y)));
+  let lit = frame.ambient.rgb * (0.42 + 0.44 * exposed) + frame.sunColor.rgb * (0.044 + 0.32 * back) * light * exposed * select(1.0, 2.3, drop);
   puffs[which.x] = Puff(vec4f(p, radius), vec4f(lit, alpha * fade * smoothstep(0.6, 1.0, frame.ocean.z)), vec4f(axis, rnd(n, 10.0) + age * 0.03, select(0.0, 1.0, drop)));
 }`;
 
@@ -92,5 +102,8 @@ struct Out {
   let d = textureSample(foamMap, linearRepeat, v.uv * 0.3 + v.seed.x * 1.7);
   let body = clamp((1.0 - r) * 1.7 - (1.0 - t.w) * 1.05 - (1.0 - d.y) * 0.5, 0.0, 1.0);
   let a = mix(smoothstep(0.0, 0.62, body), smoothstep(1.0, 0.24, r), v.seed.y) * v.tint.a;
-  return vec4f(v.tint.rgb * a, a);
+  let rim = smoothstep(0.62, 0.95, r) * max(0.0, v.uv.y);
+  let dazzle = smoothstep(0.45, 0.0, length(v.uv - vec2f(-0.14, 0.32)));
+  let sparkle = mix(0.76 + 0.46 * t.w, 0.78 + 1.9 * dazzle + rim, v.seed.y);
+  return vec4f(v.tint.rgb * a * sparkle, a);
 }`;

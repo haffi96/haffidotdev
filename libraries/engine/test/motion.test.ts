@@ -62,3 +62,16 @@ test("a shove rotates the nose and a tre adds a roll, both under lifted feet", (
     }
   }
 });
+
+test("heel rotation reverses and the double catches after two complete rolls", () => {
+  const up: Vec3 = [0, 1, 0];
+  const deck = (kind: "heel" | "kick" | "double", phase: number) =>
+    qRotate(boardRelease([0,0,0], [0,0,0,1], up, 0.055, phase, kind).board.rotation, up);
+  assert.ok(deck("kick", 0.25)[0] * deck("heel", 0.25)[0] < 0);
+  let inversions = 0;
+  for (let i = 1; i <= 100; i++) {
+    if (deck("double", (i-1)/100)[1] >= 0 && deck("double", i/100)[1] < 0) inversions++;
+  }
+  assert.equal(inversions, 2);
+  assert.ok(deck("double", 1)[1] > 0.999);
+});

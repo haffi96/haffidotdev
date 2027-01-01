@@ -18,6 +18,8 @@ export class FollowCamera {
   #boom = new Spring(0.98, 5);
   #heave = new Spring(1.8, 6);
   #swing = new Spring(0.95, 7.5);
+  #lead = new Spring(0.78, 7);
+  #hood = new Spring(0.85, 9);
   #speed = 0;
   readonly #motion: number;
   #bank = 0;
@@ -41,12 +43,14 @@ export class FollowCamera {
     this.#boom.reset();
     this.#heave.reset();
     this.#swing.reset();
+    this.#lead.reset();
+    this.#hood.reset();
     this.#air = this.#fall = this.#speed = this.#bank = this.#spray = 0;
     this.#wasFlying = false;
   }
 
   get lens() {
-    return this.name === "chase" ? this.#spray : 0;
+    return this.name === "chase" ? this.#spray * this.#motion : 0;
   }
 
   view(surfer: Surfer, aspect: number, dt: number): View {
@@ -71,7 +75,14 @@ export class FollowCamera {
       ? add(position, scale(sub(this.#chest, position), Math.exp(-dt * lerp(60, 5, this.#air))))
       : position;
     const chest: Vec3 = [lerp(position[0], this.#chest[0], 0.5), this.#chest[1], lerp(position[2], this.#chest[2], 0.7)];
-    const inside = surfer.enclosure;
+    // Filter the curl crossing itself. The edge can whip across the
+    // rider in a frame, much faster than a camera operator would reframe.
+    if (!this.#offset) this.#hood.reset(surfer.enclosure);
+    const inside = clamp(this.#hood.step(surfer.enclosure, dt), 0, 1);
+    // Tip towards the launch on the way up, then reveal the landing.
+    // No added horizon oscillation when the board skips over chop.
+    const lead = this.#lead.step(board.manned ? clamp(velocity[1] / 6, -1, 1) : 0, dt)
+      * this.#motion * (1 - inside);
     // Swing out towards open water on the shoulder. Follow the launch late,
     // then catch the impact and settle back into the close barrel view.
     const climb = smoothstep(1.25, this.#wave.options.height * 0.63, position[1]) * (1 - inside);
@@ -97,8 +108,8 @@ export class FollowCamera {
         break;
       case "portrait": {
         // Drifts round the rider, from full figure to face and back.
-        const near = 0.5 - 0.5 * Math.cos(this.#time * 0.32);
-        const turn = 0.42 + 0.3 * Math.sin(this.#time * 0.21);
+        const near = 0.5 - 0.5 * Math.cos(this.#time * 0.32) * this.#motion;
+        const turn = 0.42 + 0.3 * Math.sin(this.#time * 0.21) * this.#motion;
         const far = lerp(2.7, 1.55, near);
         offset = [Math.cos(turn) * far, lerp(0.35, 0.42, near), Math.sin(turn) * far];
         // The rider stands to the right of the menu, or above it on a phone.
@@ -114,7 +125,7 @@ export class FollowCamera {
         break;
       default:
         offset = [lerp(-3.5, -3.1, inside) - 0.42 * tall, lerp(0.66, 0.3, inside) - 0.14 * this.#speed, lerp(1.5, 0.95, inside) - 0.52 * tall];
-        aim = [2.2, 0.24, lerp(-0.1, -0.36, tall)];
+        aim = [2.2, lerp(0.045, 0.19, tall), lerp(-0.1, -0.36, tall)];
         offset = add(offset, [
           -0.82 * wide + 0.26 * arc - 0.5 * open,
           wide * 0.32 + 0.10 * swing + 0.42 * open,
@@ -125,12 +136,15 @@ export class FollowCamera {
         offset[2] -= returning * 2.4;
         aim = mix3(aim, [0.65, 0.05, -0.1], clamp(wide, 0, 1));
         aim[2] -= 0.24 * swing * (1 - 0.6 * tall);
-        fov = lerp(0.93, 1.21, tall) + inside * 0.1 + this.#speed * 0.13 + wide * 0.11;
+        fov = lerp(0.93, 1.21, tall) + inside * 0.1 + this.#speed * 0.13 * this.#motion + wide * 0.11;
     }
     // A fall is watched from further off, on the shore side, where both rider and board can be seen.
     this.#fall = board.manned ? 0 : this.#fall + (1 - this.#fall) * (1 - Math.exp(-dt * 2.2));
     offset = mix3(scale(offset, 1 + this.#air * 0.45), [this.name === "ahead" ? 3 : -2.5, 2.1, 6.5], this.#fall);
     aim = scale(aim, 1 - this.#air * 0.7);
+    if (this.name === "chase" || this.name === "ahead") {
+      aim[1] += lead * lerp(0.16, 0.42, this.#air);
+    }
     const cut = !this.#offset;
     const ease = this.#offset ? 1 - Math.exp(-dt * 5) : 1;
     // Lags behind height changes, so that drops and climbs read as motion.
@@ -145,6 +159,12 @@ export class FollowCamera {
       const gap = dot(sub(eye, near.position), near.normal);
       const room = this.name === "beach" ? 1 : 0.55;
       const far = Math.hypot(...sub(eye, near.position));
+      // The tube can wet the lens without a landing. Accumulate a light
+      // mist only near active foam, clearing as the camera leaves the lip.
+      if (far < 1.8 && near.foam > 0.1) {
+        const mist = 0.37 * near.foam * smoothstep(1.8, 0.2, far);
+        this.#spray += Math.max(0, mist - this.#spray) * (1 - Math.exp(-dt * 9));
+      }
       // The lip folds back on itself. Never shove the camera through it
       // when the nearest point switches to the far side of the curl.
       const contact = near === this.#high ? smoothstep(-0.9, 0, gap) : 1;

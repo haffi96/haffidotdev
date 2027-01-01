@@ -1,3 +1,5 @@
+import type { Gear } from "@haffi/engine/rider/gear";
+import type { BestRide, ReplayAction } from "../surf/replay.ts";
 import type { View } from "@haffi/engine/renderer";
 import type { RiderId } from "@haffi/engine/rider/cast";
 import type { CameraName } from "../surf/camera.ts";
@@ -21,6 +23,7 @@ export type ShotOptions = {
   /** Draw the rider alone on a turntable instead of the sea. Degrees. */
   turntable?: number;
   rider?: RiderId;
+  gear?: Gear;
   stance?: { crouch?: number; lean?: number; side?: 1 | -1; bind?: boolean };
   /** Surf for `time` seconds first. Each entry holds its controls until its own time, then the next takes over. */
   ride?: { ocean?: boolean; paddleAt?: number; camera: CameraName; script: [until: number, steer: number, pace: number, press?: 0 | 1][] };
@@ -49,6 +52,11 @@ export type Stats = {
 
 /** What a running game tells the page. */
 export type GameEvent =
+  | { type: "riderReady"; id: RiderId; gear: Gear }
+  | { type: "riderFailed"; id: RiderId; gear: Gear; message: string }
+  | { type: "bestRide"; ride: BestRide }
+  | { type: "playhead"; time: number; paused: boolean; sound: SoundFrame; clip: boolean }
+  | { type: "replayFailed"; ghost: boolean }
   | { type: "returning" }
   | { type: "ocean"; frame: OceanFrame }
   | { type: "score"; score: ScoreFrame }
@@ -66,13 +74,15 @@ export type GameCommand =
   | { type: "controls"; controls: Controls }
   | { type: "resize"; width: number; height: number }
   | { type: "camera"; name: CameraName }
-  | { type: "rider"; id: RiderId }
+  | { type: "fitting"; turn?: number }
+  | { type: "rider"; id: RiderId; gear?: Gear }
+  | { type: "replay"; action: ReplayAction }
   | { type: "play"; on: boolean; ocean?: boolean }
   | { type: "paddle" }
   | { type: "teach"; on: boolean }
   | { type: "pause"; on: boolean };
 
-export type GameOptions = { rider: RiderId; quality: QualityName; breakName?: BreakName; reducedMotion?: boolean };
+export type GameOptions = { rider: RiderId; gear?: Gear; quality: QualityName; breakName?: BreakName; reducedMotion?: boolean };
 export type StartOptions = GameOptions & { width: number; height: number };
 
 export type ToWorker =

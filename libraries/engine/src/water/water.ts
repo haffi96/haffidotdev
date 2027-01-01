@@ -176,12 +176,17 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
 
   // Foam: a threshold on the lace pattern, so that it breaks up instead of fading.
   let f0 = textureSample(foamMap, linearRepeat, m * vec2f(0.105, 0.07));
-  let f1 = textureSample(foamMap, linearRepeat, m * vec2f(0.29, 0.21) + 0.37);
+  // Foam on the face is pulled up with the sheet. At the impact line the
+  // undertow folds the fine froth back through those larger, moving islands.
+  let froth = smoothstep(0.35, 0.98, v.light.w) * smoothstep(0.84, 1.4, phase);
+  let eddy = vec2f(f0.w - 0.5, w0.z * 2.0 + f0.x - 0.5);
+  let strands = m * vec2f(0.29, 0.148) + 0.37;
+  let f1 = textureSample(foamMap, linearRepeat, strands + eddy * (0.022 + 0.095 * froth));
   let lace = f0.x * 0.62 + f1.x * 0.38;
   let drift = smoothstep(0.54, 0.9, f0.w) * 0.46 * (1.0 - steep);
   // Bubbles stretch into thin filaments near the lip as water climbs the face.
   let margin = smoothstep(-1.6, 0.45, phase) * steep;
-  let streak = smoothstep(0.37, 0.83, f0.x * 0.67 + f1.w * 0.33) * margin * 0.61;
+  let streak = smoothstep(0.37, 0.83, f0.x * 0.67 + f1.w * 0.33) * margin * (0.54 + 0.24 * f1.z);
   // Crests that pinch together spill.
   let spill = smoothstep(0.17, 0.53, w0.w * wind) * 0.82 * smoothstep(0.25, 0.64, f0.w);
   // Whitewater thins to lace as it ages.
@@ -194,6 +199,11 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let cover = smoothstep(0.95 - amount, 1.35 - amount * 0.86, churn) * smoothstep(0.02, 0.12, amount)
     * mix(pockets, 1.0, smoothstep(0.48, 0.96, amount));
   let aerated = smoothstep(0.15, 0.95, amount) * (0.45 + 0.55 * f0.w);
+  // Air remains just below the leading edge, spilling out of the whitewater
+  // and dispersing into thin turquoise swirls before the foam reaches it.
+  let plume = smoothstep(0.91, 1.26, phase) * (1.0 - smoothstep(2.0, 4.4, phase));
+  let front = (v.normal.w - ${TROUGH}.0) * 0.102 + (f0.w - 0.5) * 0.44;
+  let entrained = plume * max(0.0, 1.0 - front * front) * (0.28 + 0.72 * f1.w);
 
   // Light through the water. Thin folds concentrate light into turquoise bands as they roll over.
   let sigma = vec3f(1.65, 0.39, 0.36);
@@ -218,7 +228,8 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let innerLight = (1.0 - skyVis) * (0.15 + 0.85 * tall) * (0.6 + 0.4 * towards);
   body += glow * (0.87 + 0.62 * caustic) + scatter * innerLight * (0.33 + 1.08 * caustic);
   body += scatter * margin * (0.24 + caustic) * (0.3 + 0.7 * tall);
-  body = mix(body, (ambient * 0.42 + frame.sunColor.rgb * (0.014 + 0.05 * sunVis)) * vec3f(0.3, 0.88, 0.84), aerated * 0.5);
+  let bubbles = (ambient * 0.42 + frame.sunColor.rgb * (0.014 + 0.05 * sunVis)) * vec3f(0.3, 0.88, 0.84);
+  body = mix(body, bubbles, aerated * 0.5 + entrained * 0.38);
 
   // Reflection. Inside the barrel, most of what it mirrors is more water.
   let facing = dot(N, V);
@@ -251,7 +262,12 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   color += frame.sunColor.rgb * min(spec * 0.29, 3.0) * sunVis * clamp(dot(N0, L) * 6.0 + 0.6, 0.0, 1.0);
 
   // Foam is lit like snow, and lets sunlight through from behind.
-  let bump = normalize(N0 - T * (fine.x * 1.2 + (f1.y - 0.5) * 0.7) - B * (fine.y * 1.2 + (f1.x - 0.5) * 0.6));
+  // Light the actual displaced whitewater. Fold the geometric normal back
+  // into the same hemisphere as the smooth sheet where the lip turns over.
+  let facet = cross(dpdx(v.position.xyz), dpdy(v.position.xyz));
+  let face = facet * sign(dot(facet, N0)) * inverseSqrt(max(dot(facet, facet), 1e-20));
+  let foamNormal = mix(N0, face, froth * 0.56);
+  let bump = normalize(foamNormal - T * (fine.x * 1.2 + (f1.y - 0.5) * 0.7) - B * (fine.y * 1.2 + (f1.x - 0.5) * 0.6));
   let wrap = clamp(dot(bump, L) * 0.62 + 0.38, 0.0, 1.0);
   // Light that arrives through the wave has lost its red.
   let foamLight = frame.sunColor.rgb * wrap * sunVis * 0.24
@@ -261,7 +277,10 @@ const TURN = mat2x2f(0.857, 0.515, -0.515, 0.857);
   let white = foamLight * mix(vec3f(0.7, 0.88, 0.9), vec3f(0.96, 0.97, 0.96), cover) * (0.82 + 0.3 * f1.y);
   // Old bubbles leave gaps and shadows, so that wide foam never reads as a flat sheet.
   let cells = smoothstep(0.26, 0.86, f1.x * 0.42 + f0.x * 0.35 + f1.y * 0.23);
-  color = mix(color, white * mix(0.62, 1.12, cells), cover * mix(0.7, 0.97, smoothstep(0.1, 0.4, cells)));
+  let edge = f1.z * (1.0 - cells) * amount;
+  let crestLight = frame.sunColor.rgb * (0.028 + 0.11 * towards) * (0.35 + 0.65 * sunVis);
+  let laceLight = edge * crestLight * (0.26 + margin + froth);
+  color = mix(color, white * mix(0.62, 1.12, cells), cover * mix(0.7, 0.97, smoothstep(0.1, 0.4, cells))) + laceLight;
 
   let haze = 1.0 - exp(-max(dist - 40.0, 0.0) * frame.horizon.w);
   let hazeColor = mix(frame.horizon.rgb, skyColor(normalize(vec3f(-V.x, 0.02, -V.z)), 4.0), 0.85);

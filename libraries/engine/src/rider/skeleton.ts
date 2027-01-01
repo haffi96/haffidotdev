@@ -1,5 +1,6 @@
 /** One skeleton for every rider and every sport. Metres, Y up, facing +Z, the rider's left is +X. */
 import { add, qMul, qRotate, scale, sub, type Quat, type Vec3 } from "../math.ts";
+import type { RidingStyle } from "./cast.ts";
 
 const arm: Vec3 = [0.66, -0.75, 0.02];
 const along = (from: Vec3, d: Vec3, l: number): Vec3 => add(from, scale(d, l));
@@ -73,9 +74,11 @@ export class Pose {
   readonly rotation: Quat[] = JOINTS.map(() => [0, 0, 0, 1]);
   readonly position: Vec3[];
   readonly skeleton: Skeleton;
+  readonly style: RidingStyle;
 
-  constructor(skeleton: Skeleton) {
+  constructor(skeleton: Skeleton, style: RidingStyle = { compression: 0, turn: 1, reach: 1 }) {
     this.skeleton = skeleton;
+    this.style = style;
     this.position = skeleton.bind.map((p) => [...p]);
   }
 

@@ -1,0 +1,85 @@
+/* The canvas and modal share a boundary so the controls never cover the kit. */
+:root { --gear-panel: min(48dvh, calc(15.5rem + env(safe-area-inset-bottom))); }
+.gear-viewport { bottom: var(--gear-panel); }
+.gear-room {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  color: var(--color-cream);
+}
+.gear-room[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--gear-panel);
+}
+.gear-room::backdrop { background: transparent; }
+.gear-turn {
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+  outline-offset: -3px;
+}
+.gear-turn:active { cursor: grabbing; }
+.gear-turn span {
+  position: absolute;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-deep);
+}
+.gear-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 max(1rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: var(--color-deep);
+}
+.gear-categories {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 0.75rem;
+}
+.gear-categories button {
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  border-bottom: 2px solid #f6ecd630;
+}
+.gear-categories button[aria-pressed="true"] {
+  color: var(--color-marigold);
+  border-color: currentColor;
+}
+.gear-room fieldset button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 5.25rem;
+  padding: 0.45rem 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: #f6ecd61a;
+}
+.gear-room fieldset button:hover:enabled { background: #f6ecd635; }
+.gear-room fieldset button[aria-pressed="true"]:enabled { background: var(--color-cream); color: var(--color-deep); }
+.gear-room fieldset button:disabled { color: #f6ecd6ca; background: #f6ecd60a; }
+.gear-room fieldset button:disabled svg { opacity: 0.5; }
+.gear-room small { color: var(--color-marigold); line-height: 1; }
+@media (orientation: landscape) {
+  :root { --gear-panel: min(26rem, 48vw); }
+  .gear-viewport { left: var(--gear-panel); bottom: 0; }
+  .gear-room[open] {
+    grid-template-columns: var(--gear-panel) minmax(0, 1fr);
+    grid-template-rows: 1fr;
+  }
+  .gear-panel {
+    grid-column: 1;
+    grid-row: 1;
+    padding-top: env(safe-area-inset-top);
+    align-content: safe center;
+  }
+}

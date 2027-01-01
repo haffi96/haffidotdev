@@ -35,6 +35,7 @@ The arrows beside the break name cycle between Emerald Bay (6 m), Glass Point (7
 | Climb, drop | Left, right | Drag left, right |
 | Slow down into the barrel, speed up | Down, up | Drag down, up |
 | Jump | Hold left and Space, let go in the air | Drag left and hold Jump, let go in the air |
+| Heelflip or double kickflip | Tap Space while rising, holding up or down respectively | Drag up or down and tap Jump while rising |
 | Spin, flip | Left and right, up and down in the air | Drag in the air |
 | Grab, which also spins faster | Hold Space in the air | Hold Jump in the air |
 | Nose reach or tail tweak | Hold Space and spin left or right | Hold Jump and drag left or right |
@@ -53,7 +54,7 @@ Let go of everything to line up for the landing. Landing sideways, tilted or sti
 
 ### Scoring
 
-Link turns, barrel exits and landed airs within four seconds. Each new move name in a chain increases the multiplier on the whole chain and refreshes the timer. Repeats give half points and leave the timer running. The clock pauses during a jump. A chain banks at ×5 or when time runs out. A fall loses the active chain and ends the ride. The best banked ride total stays on this device.
+Link turns, barrel exits and landed airs within four seconds. Each new move name in a chain increases the multiplier on the whole chain and refreshes the timer. Repeats give half points and leave the timer running. The clock pauses during a jump. A chain banks at ×5 or when time runs out. A fall loses the active chain and ends the ride. The best banked ride total stays on this device. One named combination per chain earns another 100 base points. Link a barrel exit to an air for Barrel launch, a lip rebound to an air for Springboard or an air to a bottom turn for Touchdown.
 
 ## Riders
 
@@ -94,3 +95,18 @@ Headless Chrome on Linux cannot show WebGPU on the page itself, so check `/surf`
 Open `/` to pick a break, or link directly to `/surf?break=point`, `/surf?break=bay` or `/surf?break=outer`. Surf log displays challenges, achievements, personal records and the last session until a new session or reload. Every goal awards one star. Levels start at 0, 1, 3, 6 and 10 stars. The engine's `progress` module handles cumulative and best results across games. Each game supplies namespaced metrics and stable goal IDs. Progress stays in local storage on the current origin. Preview and production have separate saves.
 
 **Install** on the hub offers home screen installation and an optional offline download. The latter caches the complete production build on this device, including all riders. Close all Games windows between versions. A new cache activates only after its download finishes and the old version is no longer open. Offline play still requires WebGPU. To test, use `pnpm --filter @haffi/games build` then `pnpm --filter @haffi/games exec vite preview`. The development server does not register a service worker.
+
+
+## Gear, replays and clips
+
+Open **Gear** for Mara, Sol, Kai or Inés. Drag the preview to turn the rider and board together, or tap to see the other side. Switch between Rider, Board and Outfit to change the kit. Their proportions, hair, stance, reach and turn posture differ. They use the same physics and scoring. Level 2 unlocks the Reef board, 3 the Horizon outfit, 4 the Solstice board and 5 the Nightfall outfit. The selected rider and gear persist locally.
+
+End a ride of at least two seconds to see **Replay** at that break. The best ride is ranked by banked score, then barrel time and duration. IndexedDB keeps up to the last 60 seconds per break, sampled at up to 30 Hz. When persistent storage is unavailable, replays last for the visit. A ghost rides the matching section of a new wave when **Ghost on rides** is enabled. On a long recording it appears when you reach the saved portion.
+
+Choose Director for automatic cuts, or Chase, Ahead, Shore or Crane. Tap the picture to hide controls, scrub the timeline, or select 1×, 0.5× or 0.25×. **Record clip** captures up to ten seconds of playback from the playhead, with game audio if enabled. Browsers with canvas recording can export MP4 or WebM. Share the file using the device share sheet where supported, or download it. No microphone or server upload is involved.
+
+Reuse `@haffi/engine/replay` for bounded numeric snapshots with quaternion interpolation, `replayStore` for per-course records and `clip` for browser capture. The engine also exposes gear selection rules in `rider/gear`, timing summaries in `gpu/benchmark` and adaptive resolution in `gpu/resolution`. The surf camera director and wave placement live in the game.
+
+## Phone testing
+
+Open `/surf?stats` for detail controls before a ride. Tap the frame rate during play or afterwards and choose **Copy report**. The report includes setup time after the page script starts, frame rate, CPU time, internal scale and GPU time when supported. Compare the opening and latest minute after ten minutes of play. Time while hidden is excluded.

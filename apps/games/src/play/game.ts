@@ -5,6 +5,10 @@ import { QUALITY, Renderer } from "@haffi/engine/renderer";
 import { STEP } from "@haffi/engine/sim/board";
 import { CAST, type RiderId } from "@haffi/engine/rider/cast";
 import { decodeGlb } from "@haffi/engine/rider/glb";
+import type { Gear } from "@haffi/engine/rider/gear";
+import { Reel } from "./reel.ts";
+import type { ReplayAction } from "../surf/replay.ts";
+import { previewKit } from "@haffi/engine/rider/preview";
 import { Rider } from "@haffi/engine/rider/rider";
 import { Wake } from "@haffi/engine/rider/wake";
 import { paddleOnBoard, popUp } from "@haffi/engine/rider/ride";
@@ -44,6 +48,8 @@ export class Game {
   /** Whether the player has taken over from the demo. */
   playing = false;
   paused = false;
+  fitting?: number;
+  #studioTime = 0;
   sound = false;
   #heard = 0;
   readonly #emit: (event: GameEvent) => void;
@@ -66,6 +72,8 @@ export class Game {
   readonly #camera: FollowCamera;
   readonly #wake: Wake;
   #rider: Rider;
+  readonly #reel: Reel;
+  #choice = 0;
   #riders = new Map<RiderId, Promise<Rider>>();
   #last = 0;
   #frames: number[] = [];
@@ -81,6 +89,8 @@ export class Game {
     this.#wake = o.wake;
     this.#rider = o.rider;
     this.#emit = o.emit;
+    this.#reel = new Reel(o.renderer, o.wave, o.wake, this.#motion,
+      async (id) => Rider.create(o.renderer.context, CAST[id], await loadRider(id)), o.emit);
     this.#riders.set(o.id, Promise.resolve(o.rider));
     this.#surfer = new Surfer(o.wave);
     this.#camera = new FollowCamera(o.wave, o.reducedMotion);
@@ -110,18 +120,35 @@ export class Game {
       Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output }), loadRider(options.rider),
     ]);
     const [rider, wake] = await Promise.all([Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave)]);
+    rider.equip(options.gear);
     return new Game({ renderer, wave, wake, id: options.rider, rider, emit: options.emit, reducedMotion: options.reducedMotion });
   }
 
-  async choose(id: RiderId) {
+  async choose(id: RiderId, gear?: Gear) {
+    const choice = ++this.#choice;
     let rider = this.#riders.get(id);
     if (!rider) {
       rider = loadRider(id).then((mesh) => Rider.create(this.#renderer.context, CAST[id], mesh));
       this.#riders.set(id, rider);
     }
-    this.#rider = await rider;
-    this.#prone = undefined;
-    this.#renderer.actors = [this.#rider, this.#wake];
+    try {
+      const next = await rider;
+      if (choice !== this.#choice || this.#stopped) return;
+      next.equip(gear);
+      this.#rider = next;
+      this.#prone = undefined;
+      if (!this.#reel.active) this.#renderer.actors = [next, this.#wake];
+      this.#emit({ type: "riderReady", id, gear: next.gear });
+    } catch {
+      if (this.#riders.get(id) === rider) this.#riders.delete(id);
+      if (choice !== this.#choice || this.#stopped) return;
+      this.#emit({ type: "riderFailed", id: this.#rider.character.id as RiderId, gear: this.#rider.gear,
+        message: "Could not load that rider. Check your connection and try again." });
+    }
+  }
+
+  replay(action: ReplayAction) {
+    if (!this.playing || action.type === "restore" || action.type === "ghost") this.#reel.command(action, this.#rider);
   }
 
   resize(width: number, height: number) {
@@ -136,6 +163,7 @@ export class Game {
     this.#coach = on ? new Coach() : undefined;
   }
   play(on: boolean, ocean = false) {
+    if (this.playing) this.#reel.finish();
     if (this.#ocean) this.#renderer.fitWave();
     this.#ocean = undefined;
     this.#requested = false;
@@ -153,6 +181,7 @@ export class Game {
 
   paddle() {
     if (!this.playing || this.#renderer.ocean || this.#requested) return;
+    this.#reel.finish();
     this.#requested = true;
     this.#coach = undefined;
     this.#emit({ type: "returning" });
@@ -194,7 +223,7 @@ export class Game {
       this.#last = now;
       if (this.paused) return;
       const began = performance.now();
-      this.advance(Math.min(gap, 50) / 1000);
+      if (this.fitting === undefined && !this.#reel.active) this.advance(Math.min(gap, 50) / 1000);
       this.draw(context.getCurrentTexture().createView(), canvas.width / canvas.height, Math.min(gap, 50) / 1000);
       // Smooth between snapshots on the audio clock. Sampling after pose
       // includes the actual hand contact and keeps worker traffic bounded.
@@ -295,7 +324,10 @@ export class Game {
       if (this.playing) {
         for (const move of moves) this.#emit({ type: "move", move });
         const score = this.#score.step(moves, this.#surfer, dt / steps, input);
-        if (score) this.#emit({ type: "score", score });
+        if (score) {
+          this.#reel.recorder.score = score.total;
+          this.#emit({ type: "score", score });
+        }
       }
       const cue = this.playing && this.#coach?.watch(this.#surfer, this.controls, moves, dt / steps);
       if (cue) this.#emit({ type: "lesson", cue });
@@ -316,7 +348,11 @@ export class Game {
       ocean.speed = 3;
       ocean.stroke = -1.2;
       this.#startPaddling(ocean);
-    } else if (lost > FALL) {
+    } else {
+      // Cover the quick ride reset with the same wash as the paddle remount.
+      if (lost >= FALL - SUBMERGE && this.#wash > 1) this.#wash = 0;
+      if (lost <= FALL) return;
+      if (this.playing) this.#reel.finish();
       this.#emit({ type: "ride", barrel: this.#surfer.barrel, over: true });
       this.#restart();
     }
@@ -367,7 +403,16 @@ export class Game {
 
   draw(target: GPUTextureView, aspect: number, dt: number) {
     const s = this.#surfer;
+    if (this.fitting !== undefined) {
+      if (this.#motion) this.#studioTime += dt;
+      const view = previewKit(this.#rider, this.fitting, this.#studioTime, aspect);
+      return this.#renderer.render(target, view, { position: view.target, speed: 0, radius: 1.55 }, this.#studioTime, this.#rider);
+    }
+    if (this.#reel.active) return this.#reel.draw(target, aspect, dt);
     const view = this.settle(aspect, dt);
+    if (this.playing && !this.#renderer.ocean && !this.#requested && this.#catchTime >= FACE) {
+      this.#reel.capture(this.#rider, s);
+    }
     const wash = smoothstep(0, SUBMERGE - 0.06, this.#wash) * (1 - smoothstep(SUBMERGE + 0.06, 1.12, this.#wash));
     this.#renderer.immersion = wash;
     this.#renderer.lens = Math.max(this.#camera.lens, this.#motion ? wash * 0.7 : 0);

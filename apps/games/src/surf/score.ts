@@ -12,12 +12,13 @@ export type ScoreFrame = {
   /** Most recent settlement. Positive on a bank, negative on a wipeout. */
   change: number;
   full: boolean;
+  link?: string;
 };
 
 export const EMPTY_SCORE: ScoreFrame = { total: 0, pending: 0, count: 0, multiplier: 0, remaining: 0, change: 0, full: false };
 
 const MAX_COMBO = 5;
-const releases = { Kickflip: 240, "360 Shove-it": 300, "Tre flip": 450 };
+const releases = { Kickflip: 240, Heelflip: 275, "Double kickflip": 520, "360 Shove-it": 300, "Tre flip": 450 };
 
 /** Reward the actual rotation, time, height and landing, even for a
  * compound trick. A completed air is one link, regardless of its parts. */
@@ -44,6 +45,8 @@ export const points = (move: Move) => {
  * still break the chain. Send immediate results and a 10 Hz timer to the HUD. */
 export class SurfScore {
   #combo = new Combo(4, MAX_COMBO);
+  #last?: Move;
+  #link?: string;
   #steering = 0;
   #full = false;
   #change = 0;
@@ -66,6 +69,7 @@ export class SurfScore {
     if (moves.some((move) => move.type === "fall")) {
       change = -combo.pending;
       combo.drop();
+      this.#link = undefined;
     } else {
       if (combo.count && !surfer.sent) {
         change = combo.advance(dt);
@@ -73,7 +77,12 @@ export class SurfScore {
       }
       for (const move of moves) {
         if (move.type === "turn" && !this.#steering) continue;
-        combo.add(move.name, points(move));
+        // One named transition per chain, paid only when the chain banks.
+        if (!combo.count) this.#link = undefined;
+        const link = combo.count && !this.#link ? transition(this.#last, move) : undefined;
+        this.#link ??= link;
+        this.#last = move;
+        combo.add(move.name, points(move) + (link ? 100 : 0));
         changed = true;
         if (combo.multiplier === MAX_COMBO) {
           change += combo.bank();
@@ -90,6 +99,12 @@ export class SurfScore {
     if (!changed) return;
     this.#next = 0.1;
     const { total, pending, count, multiplier, remaining } = combo;
-    return { total, pending, count, multiplier, remaining, change: this.#change, full: this.#full };
+    return { total, pending, count, multiplier, remaining, change: this.#change, full: this.#full, link: pending ? this.#link : undefined };
   }
+}
+
+function transition(last: Move | undefined, next: Move) {
+  if (last?.type === "barrel" && next.type === "air") return "Barrel launch";
+  if (last?.name === "Lip rebound" && next.type === "air") return "Springboard";
+  if (last?.type === "air" && next.name === "Bottom turn") return "Touchdown";
 }

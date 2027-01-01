@@ -56,6 +56,8 @@ const CONTROLS: { what: string; keys: string[]; join?: string; keyboard?: string
   { what: "Nose reach in a spin", keys: ["Space", "←"], join: "and", touch: "Hold Jump and drag left" },
   { what: "Tail tweak in a spin", keys: ["Space", "→"], join: "and", touch: "Hold Jump and drag right" },
   { what: "Kickflip", keys: [], keyboard: "Release, then tap Space on the way up", touch: "Release, then tap Jump on the way up" },
+  { what: "Heelflip", keys: [], keyboard: "Hold ↑ and tap Space", touch: "Drag up and tap Jump" },
+  { what: "Double kickflip", keys: [], keyboard: "Hold ↓ and tap Space", touch: "Drag down and tap Jump" },
   { what: "360 Shove-it", keys: [], keyboard: "Hold ← and tap Space", touch: "Drag left and tap Jump" },
   { what: "Tre flip", keys: [], keyboard: "Hold → and tap Space", touch: "Drag right and tap Jump" },
   { what: "Land", keys: [], touch: "Let go of everything" },
@@ -83,7 +85,7 @@ export const HowToPlay = (props: { touch: boolean; close: () => void; practise: 
       </dl>
       <div class="mt-6 max-w-2xl space-y-3 leading-relaxed">
         <p><strong class="text-marigold">Board tricks.</strong> Let go after takeoff. While rising, tap {props.touch ? "Jump" : "Space"} again to release the board, or hold it to grab. Use a direction to change the trick.</p>
-        <p><strong class="text-marigold">Combos.</strong> Link turns, barrel exits and landed tricks within four seconds. New moves raise the multiplier and reset the timer. Repeats earn half points. The timer pauses in the air. Bank your points by reaching ×5 or riding out the timer. A wipeout costs the unbanked combo.</p>
+        <p><strong class="text-marigold">Combos.</strong> Link turns, barrel exits and landed tricks within four seconds. New moves raise the multiplier and reset the timer. Repeats earn half points. The timer pauses in the air. Bank your points by reaching ×5 or riding out the timer. A wipeout costs the unbanked combo. Earn 100 extra base points once per chain by going from a barrel exit or lip rebound into an air, or from an air into a bottom turn.</p>
       </div>
       <div class="mt-8 flex flex-wrap gap-4">
         <button type="button" class="display bg-coral px-8 py-4 text-2xl text-deep hover:bg-marigold" onClick={props.practise}>Teach me on the wave</button>
