@@ -32,8 +32,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # The Next.js deploy runs its own OpenNext build.
+      # Games builds its rider models in deploy-games.yml.
       - name: Build
-        run: pnpm build --filter='!@haffi/next'
+        run: pnpm build --filter='!@haffi/next' --filter='!@haffi/games'
 
       - name: Deploy Next.js app
         run: pnpm deploy:next

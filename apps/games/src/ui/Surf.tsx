@@ -1,0 +1,433 @@
+import { SPACING } from "@haffi/engine/surface/swell";
+import { audioSession } from "@haffi/engine/audio/sound";
+import type { RiderId } from "@haffi/engine/rider/cast";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { startSession, type Session } from "../play/host.ts";
+import type { GameEvent, QualityName, Stats } from "../play/messages.ts";
+import { CAMERAS } from "../surf/camera.ts";
+import type { Cue } from "../surf/coach.ts";
+import { BREAK_INFO, BREAKS, type BreakName } from "../surf/location.ts";
+import { EMPTY_SCORE, type ScoreFrame } from "../surf/score.ts";
+import { readBestScore, ScoreHud } from "./ScoreHud.tsx";
+import type { OceanFrame } from "../surf/ocean.ts";
+import type { Move } from "../surf/moves.ts";
+import { surfMix } from "../surf/sound.ts";
+import { listen } from "./input.ts";
+import { HowToPlay, LessonCard } from "./Teach.tsx";
+
+const RIDERS: { id: RiderId; name: string }[] = [{ id: "woman", name: "Woman" }, { id: "man", name: "Man" }];
+const QUALITIES: QualityName[] = ["low", "medium", "high"];
+const CAMERA_NAMES: Record<(typeof CAMERAS)[number], string> = { chase: "Chase", ahead: "From ahead", beach: "From the water" };
+
+const saved = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
+  try {
+    const value = localStorage.getItem(key) as T | null;
+    return value && allowed.includes(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+};
+const save = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private windows can refuse storage. The choice then lasts for this visit.
+  }
+};
+const touch = matchMedia("(pointer: coarse)").matches;
+
+const FALLS: Record<string, string> = { landing: "Let go sooner to line up the landing", lip: "Caught by the lip", nose: "Buried the nose", balance: "Lost balance" };
+
+const describe = (m: Move) => {
+  if (m.type === "air") return `${m.quality > 0.85 ? "Clean" : m.quality > 0.5 ? "Solid" : "Scrappy"} landing, ${m.seconds.toFixed(1)} seconds in the air`;
+  if (m.type === "turn") return `${m.load.toFixed(1)} g`;
+  return m.type === "barrel" ? `${m.seconds.toFixed(1)} seconds` : FALLS[m.cause] ?? "";
+};
+
+export const Surf = () => {
+  const [state, setState] = createSignal<"loading" | "menu" | "playing" | "failed">("loading");
+  const audio = audioSession(surfMix);
+  const [sound, setSound] = createSignal(saved("surfSound", ["on", "off"], "on") === "on");
+  const [problem, setProblem] = createSignal("");
+  const [rider, setRider] = createSignal<RiderId>(saved("rider", ["woman", "man"], "woman"));
+  const [spot, setSpot] = createSignal<BreakName>(saved("surfBreak", BREAKS, "bay"));
+  const beach = () => BREAK_INFO[spot()];
+  const [score, setScore] = createSignal<ScoreFrame>(EMPTY_SCORE);
+  const [record, setRecord] = createSignal(readBestScore());
+  const [camera, setCamera] = createSignal<(typeof CAMERAS)[number]>("chase");
+  const [quality, setQuality] = createSignal<QualityName>(saved("quality", QUALITIES, touch ? "medium" : "high"));
+  const [stats, setStats] = createSignal<Stats>();
+  const [readout, setReadout] = createSignal(new URLSearchParams(location.search).has("stats"));
+  const [copied, setCopied] = createSignal("");
+  const [cue, setCue] = createSignal<Cue>();
+  const [help, setHelp] = createSignal(false);
+  const [ocean, setOcean] = createSignal<OceanFrame>();
+  const [returning, setReturning] = createSignal(false);
+  const paddling = () => ocean()?.paddling;
+  const [move, setMove] = createSignal<Move>();
+  const [last, setLast] = createSignal(0);
+  const [best, setBest] = createSignal(0);
+  let holder!: HTMLDivElement;
+  let pad!: HTMLDivElement;
+  let jump!: HTMLDivElement;
+  let fade = 0;
+  let over = 0;
+  let session: Session | undefined;
+  let run = 0;
+
+  /** Lessons speak for themselves, so the clock only joins them in the barrel. */
+  const scored = () => {
+    const now = cue()?.lesson;
+    return !now || now === "barrel" || now === "over";
+  };
+  const size = () => {
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    return { width: Math.max(1, Math.round(holder.clientWidth * ratio)), height: Math.max(1, Math.round(holder.clientHeight * ratio)) };
+  };
+  const heard = (e: GameEvent) => {
+    if (e.type === "returning") setReturning(true);
+    if (e.type === "ocean" && state() === "playing") {
+      if (e.frame.paddling) setReturning(false);
+      if (e.frame.paddling && !paddling()) {
+        setCue(undefined);
+        setMove(undefined);
+        setLast(0);
+      }
+      setOcean(e.frame);
+    }
+    if (e.type === "score") return setScore(e.score);
+    if (e.type === "sound") return audio.update(e.frame);
+    if (e.type === "stats") setStats(e.stats);
+    if (e.type === "ride" && state() === "playing") {
+      setLast(e.barrel);
+      setBest((b) => Math.max(b, e.barrel));
+    }
+    if (e.type === "move" && state() === "playing" && !(e.move.type === "turn" && e.move.name === "Bottom turn")) {
+      setMove(e.move);
+      clearTimeout(fade);
+      fade = window.setTimeout(() => setMove(undefined), 2200);
+    }
+    if (e.type === "lesson" && state() === "playing") {
+      setCue(e.cue);
+      if (e.cue.lesson === "over") {
+        save("taught", "yes");
+        over = window.setTimeout(finish, 5000);
+      }
+    }
+    if (e.type === "error") console.error(e.message);
+    if (e.type === "lost") {
+      audio.stop();
+      setProblem("The graphics driver stopped. Reload to carry on.");
+      setState("failed");
+    }
+  };
+  const open = async (selected = spot(), detail = quality()) => {
+    const mine = ++run;
+    audio.stop();
+    session?.stop();
+    session = undefined;
+    setState("loading");
+    if (mine > 1) setReadout(false);
+    setStats(undefined);
+    document.title = BREAK_INFO[selected].name + " · Surf";
+    try {
+      const started = await startSession(holder, {
+        rider: rider(), quality: detail, breakName: selected, ...size(),
+        reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      }, (event) => { if (mine === run) heard(event); });
+      if (mine !== run) return started.stop();
+      session = started;
+      session.send({ type: "resize", ...size() });
+      setState("menu");
+    } catch (error) {
+      console.error(error);
+      if (mine !== run) return;
+      setProblem("gpu" in navigator
+        ? "The game could not start its graphics. Close other heavy tabs, then reload."
+        : "This game needs WebGPU, which this browser does not have. It works in up-to-date Chrome on Android and desktop, and in Safari on iOS 26 or later.");
+      setState("failed");
+    }
+  };
+  const finish = () => {
+    clearTimeout(over);
+    session?.send({ type: "teach", on: false });
+    setCue(undefined);
+  };
+  const skip = () => {
+    save("taught", "yes");
+    finish();
+  };
+  const enableAudio = (on: boolean) => {
+    if (!on) audio.stop();
+    const enabled = on && audio.start();
+    if (on && !enabled) setSound(false);
+    session?.send({ type: "sound", on: enabled });
+  };
+  const toggleAudio = () => {
+    const on = !sound();
+    setSound(on);
+    save("surfSound", on ? "on" : "off");
+    if (state() === "playing") enableAudio(on);
+  };
+  const play = (teach: boolean, free = false) => {
+    setReturning(false);
+    setOcean(undefined);
+    setState("playing");
+    setStats(undefined);
+    if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+    enableAudio(sound());
+    setHelp(false);
+    clearTimeout(over);
+    setCue(undefined);
+    session?.send({ type: "teach", on: teach });
+    session?.send({ type: "play", on: true, ocean: free });
+    session?.send({ type: "camera", name: camera() });
+    setScore(EMPTY_SCORE);
+    setMove(undefined);
+    setLast(0);
+    setBest(0);
+  };
+  const leave = () => {
+    enableAudio(false);
+    finish();
+    setRecord(readBestScore());
+    session?.send({ type: "play", on: false });
+    setState("menu");
+  };
+  const paddle = () => {
+    finish();
+    session?.send({ type: "paddle" });
+    if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+  };
+  const look = () => {
+    const name = CAMERAS[(CAMERAS.indexOf(camera()) + 1) % CAMERAS.length]!;
+    setCamera(name);
+    session?.send({ type: "camera", name });
+  };
+  const choose = (id: RiderId) => {
+    setRider(id);
+    save("rider", id);
+    session?.send({ type: "rider", id });
+  };
+  const changeBreak = (direction: number) => {
+    const next = BREAKS[(BREAKS.indexOf(spot()) + BREAKS.length + direction) % BREAKS.length]!;
+    setSpot(next);
+    save("surfBreak", next);
+    void open(next);
+  };
+  const copy = async () => {
+    const s = stats();
+    const report = JSON.stringify({ ...s, breakName: spot(), runs: session?.where, screen: [innerWidth, innerHeight, devicePixelRatio], browser: navigator.userAgent }, (_, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v), 1);
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopied("Copied");
+    } catch {
+      setCopied("Could not copy");
+    }
+    setTimeout(() => setCopied(""), 2000);
+  };
+
+  onSettled(() => {
+    void open();
+    const watch = new ResizeObserver(() => session?.send({ type: "resize", ...size() }));
+    watch.observe(holder);
+    const quiet = listen(pad, jump, (controls) => state() === "playing" && session?.send({ type: "controls", controls }));
+    const hide = () => {
+      audio.pause(document.hidden);
+      session?.send({ type: "pause", on: document.hidden });
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.code === "KeyM" && !e.repeat && !e.metaKey && !e.ctrlKey) toggleAudio();
+      if (state() !== "playing") return;
+      audio.resume();
+      if (e.code === "KeyC" && !paddling() && !returning()) look();
+      if (e.code === "KeyP" && !paddling()) paddle();
+      if (e.code === "Escape") leave();
+    };
+    document.addEventListener("visibilitychange", hide);
+    // A phone may require another gesture after an interruption.
+    addEventListener("pointerup", audio.resume);
+    addEventListener("keydown", key);
+    return () => {
+      run++;
+      clearTimeout(over);
+      clearTimeout(fade);
+      audio.stop();
+      removeEventListener("pointerup", audio.resume);
+      session?.stop();
+      watch.disconnect();
+      quiet();
+      document.removeEventListener("visibilitychange", hide);
+      removeEventListener("keydown", key);
+    };
+  });
+
+  const button = "min-h-11 bg-deep/55 px-2 text-xs min-[390px]:px-3 min-[390px]:text-sm sm:px-4 font-medium backdrop-blur-sm transition-colors hover:bg-deep/80";
+  return (
+    <main class="fixed inset-0 select-none overflow-hidden">
+      <div ref={holder} class="absolute inset-0" />
+      <div ref={pad} class="play absolute inset-0" />
+      <div
+        ref={jump}
+        aria-hidden="true"
+        class={["play display absolute bottom-[max(2rem,env(safe-area-inset-bottom))] right-[max(1.5rem,env(safe-area-inset-right))] size-24 place-items-center rounded-full bg-coral/85 text-xl text-deep active:bg-marigold", state() === "playing" && !returning() && (touch || paddling()) ? "grid" : "hidden", paddling() && ocean()?.ready && "ring-4 ring-marigold"]}
+      >
+        {paddling() ? "Catch" : "Jump"}
+      </div>
+
+      <div class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 pt-[max(1rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] *:pointer-events-auto">
+        <Show when={state() === "playing"} fallback={<a href="/" class={`${button} inline-flex items-center`}>All games</a>}>
+          <button type="button" class={button} onClick={leave}>End session</button>
+        </Show>
+        <div class="flex gap-1 sm:gap-2">
+          <button
+            type="button" class={`${button} grid min-w-11 place-items-center`}
+            aria-label="Game sound" aria-pressed={sound() ? "true" : "false"}
+            title={sound() ? "Mute sound (M)" : "Enable sound (M)"} onClick={toggleAudio}
+          >
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+              <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" />
+              <path d={sound() ? "M15 9a4.5 4.5 0 0 1 0 6 M18 5a9.5 9.5 0 0 1 0 14" : "M16 9l6 6m0-6-6 6"} />
+            </svg>
+          </button>
+          <Show when={state() === "playing" && !paddling() && !returning()}>
+            <button type="button" class={button} onClick={look} title="Change camera (C)">{CAMERA_NAMES[camera()]}</button>
+          </Show>
+          <button type="button" class={button} aria-expanded={readout() ? "true" : "false"} onClick={() => setReadout((v) => !v)}>
+            {stats() ? `${Math.round(stats()!.fps)} fps` : "Performance"}
+          </button>
+        </div>
+      </div>
+
+      <Show when={readout()}>
+        <section class="absolute right-4 top-48 w-60 bg-deep/80 p-4 text-sm backdrop-blur-sm sm:top-20" aria-label="Performance">
+          <Show when={stats()} fallback={<p>Measuring…</p>}>
+            {(s) => (
+              <dl class="grid grid-cols-[1fr_auto] gap-y-1 tabular-nums">
+                <dt>Slowest 5% of frames</dt><dd>{s().slowest.toFixed(1)} ms</dd>
+                <dt>GPU</dt><dd>{s().gpu ? `${s().gpu.toFixed(1)} ms` : "not measured"}</dd>
+                <dt>CPU</dt><dd>{s().cpu.toFixed(1)} ms</dd>
+                <dt>Drawn at</dt><dd>{s().width} × {s().height}</dd>
+              </dl>
+            )}
+          </Show>
+          <fieldset class="mt-3">
+            <legend>Detail</legend>
+            <div class="mt-1 grid grid-cols-3 gap-px">
+              <For each={QUALITIES}>
+                {(name) => (
+                  <label class="cursor-pointer bg-cream/10 py-2.5 text-center capitalize has-checked:bg-cream has-checked:text-deep has-focus-visible:outline-3 has-focus-visible:outline-marigold">
+                    <input type="radio" name="quality" class="sr-only" checked={quality() === name} onChange={() => { setQuality(name); save("quality", name); void open(spot(), name); }} />
+                    {name}
+                  </label>
+                )}
+              </For>
+            </div>
+          </fieldset>
+          <button type="button" class="mt-3 min-h-11 w-full bg-cream/15 font-medium hover:bg-cream/25" onClick={copy}>{copied() || "Copy report"}</button>
+        </section>
+      </Show>
+
+      <Show when={state() === "playing"}>
+        <Show when={paddling()} fallback={
+          <>
+            <ScoreHud score={score()} />
+            <Show when={!returning()}>
+              <button type="button" class={`${button} paddle-back`} title="Leave this wave (P)" onClick={paddle}>Paddle back</button>
+            </Show>
+          </>
+        }>
+          <div class="ocean-hud pointer-events-none">
+            <div class="flex items-baseline gap-2">
+              <strong class="display text-3xl text-marigold">{ocean()!.height.toFixed(1)} m</strong>
+              <span class="text-xs font-semibold tabular-nums">{Math.ceil(ocean()!.distance)} m away</span>
+            </div>
+            <div class="my-1.5 h-1 bg-cream/25"><div class={["h-full origin-left transition-transform", ocean()?.ready ? "bg-marigold" : "bg-cream"]} style={{ transform: `scaleX(${Math.max(0, 1 - ocean()!.distance / SPACING)})` }} /></div>
+            <p class="text-sm font-semibold">{ocean()?.turning ? "Keep holding…" : ocean()?.ready ? (touch ? "Hold Catch now" : "Hold Space now") : (touch ? "Drag to paddle" : "Paddle with WASD")}</p>
+          </div>
+          <p class="ocean-count pointer-events-none text-sm font-semibold">{ocean()?.caught} {ocean()?.caught === 1 ? "wave" : "waves"} caught</p>
+        </Show>
+        <Show when={!paddling()}>
+          <div class="ride-feedback pointer-events-none absolute left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] top-[calc(max(1rem,env(safe-area-inset-top))+3.75rem)] text-center">
+            <Show when={cue()}>{(c) => <div class="mb-5" aria-live="polite"><LessonCard cue={c()} touch={touch} skip={skip} /></div>}</Show>
+            <Show when={(stats()?.barrel || last()) && scored()}>
+              <p class={["display text-5xl tabular-nums drop-shadow-lg sm:text-6xl", { "text-marigold": !!stats()?.covered }]}>{(stats()?.barrel || last()).toFixed(1)}</p>
+              <p class="mt-1 text-sm font-medium drop-shadow">seconds in the barrel{best() ? `, best ${best().toFixed(1)}` : ""}</p>
+            </Show>
+            <Show keyed when={!cue() || move()?.type === "fall" ? move() : undefined}>
+              {(result) => (
+                <div class="move-callout mt-5" aria-live="polite">
+                  <p class="display text-balance text-3xl drop-shadow-lg sm:text-5xl">{result.name}</p>
+                  <p class="mt-1 text-sm font-medium drop-shadow">{describe(result)}</p>
+                </div>
+              )}
+            </Show>
+          </div>
+        </Show>
+      </Show>
+
+      <Show when={state() === "menu"}>
+        <div class="surf-menu shade absolute inset-x-0 bottom-0 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-24 sm:px-12 sm:pb-10">
+          <div class="flex items-center gap-2 text-sm font-semibold">
+            <svg width="24" height="16" viewBox="0 0 24 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" class="text-marigold">
+              <path d="M1 13C8 13 8 2 16 2c3 0 5 2 6 4-7-2-8 7 1 7M5 14c4 0 6-5 7-6" />
+            </svg>
+            <span class="text-marigold">{beach().height} m</span>
+            <span>{beach().description}</span>
+            <Show when={record() > 0}><span class="border-l border-cream/40 pl-2 text-xs">Best {record().toLocaleString("en")}</span></Show>
+          </div>
+          <div class="mt-2 flex items-center gap-3 sm:gap-6">
+            <h1 class="display text-[clamp(2rem,11.8vw,6rem)]">{beach().name}</h1>
+            <nav aria-label="Choose a surf break" class="flex shrink-0 gap-1">
+              <For each={[-1, 1]}>
+                {(dir) => (
+                  <button type="button" class="grid size-11 place-items-center bg-cream/15 backdrop-blur-sm hover:bg-marigold hover:text-deep"
+                    aria-label={dir < 0 ? "Previous break" : "Next break"} onClick={() => changeBreak(dir)}>
+                    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d={dir < 0 ? "M13 3l-7 7 7 7" : "M7 3l7 7-7 7"} />
+                    </svg>
+                  </button>
+                )}
+              </For>
+            </nav>
+          </div>
+          <div class="surf-choices mt-5 flex flex-wrap items-end gap-3 sm:gap-4">
+            <fieldset>
+              <legend class="text-sm font-medium">Your rider</legend>
+              <div class="mt-2 grid w-56 grid-cols-2 gap-px">
+                <For each={RIDERS}>
+                  {({ id, name }) => (
+                    <label class="cursor-pointer bg-cream/15 py-4 text-center font-medium backdrop-blur-sm has-checked:bg-cream has-checked:text-deep has-focus-visible:outline-3 has-focus-visible:outline-marigold">
+                      <input type="radio" name="rider" class="sr-only" checked={rider() === id} onChange={() => choose(id)} />
+                      {name}
+                    </label>
+                  )}
+                </For>
+              </div>
+            </fieldset>
+            <button type="button" class="display bg-coral px-6 py-4 text-2xl text-deep hover:bg-marigold" onClick={() => play(false, true)}>Paddle out</button>
+            <button type="button" class="min-h-11 bg-cream/15 px-6 py-4 font-medium backdrop-blur-sm hover:bg-cream/25" onClick={() => play(saved("taught", ["yes", "no"], "no") === "no")}>Quick ride</button>
+            <button type="button" class="min-h-11 bg-cream/15 px-6 py-4 font-medium backdrop-blur-sm hover:bg-cream/25" onClick={() => setHelp(true)}>How to play</button>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={state() === "menu" && help()}>
+        <HowToPlay touch={touch} close={() => setHelp(false)} practise={() => play(true)} />
+      </Show>
+
+      <Show when={state() === "loading"}>
+        <p class="absolute inset-0 grid place-items-center bg-deep font-medium" role="status">Loading {beach().name}…</p>
+      </Show>
+      <Show when={state() === "failed"}>
+        <div class="absolute inset-0 grid place-items-center bg-deep p-8">
+          <div class="max-w-md">
+            <h1 class="display text-5xl">No surf today</h1>
+            <p class="mt-4 leading-relaxed">{problem()}</p>
+            <button type="button" class="display mt-6 bg-coral px-7 py-4 text-xl text-deep hover:bg-marigold" onClick={() => location.reload()}>Reload</button>
+          </div>
+        </div>
+      </Show>
+    </main>
+  );
+};

@@ -13,10 +13,12 @@ apps/
   mywebsite/     Personal website at haffi.dev
   agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
   tutor/         Language tutor at lingua.haffi.dev
+  games/         Browser sports games in WebGPU, surfing first, at games.haffi.dev
   job-agent/     Job application agent at jobs.haffi.dev
   next/          Next.js starter at next.haffi.dev
   tanstack/      TanStack Start starter at tanstack.haffi.dev
 libraries/
+  engine/        WebGPU engine for apps/games: waves, water, riders, board physics (@haffi/engine)
   shared/        Shared TypeScript package imported as @haffi/shared
 ```
 
@@ -67,7 +69,8 @@ pnpm deploy:<app>
 
 Pushes to `main` deploy `next`, `tanstack` and `mywebsite` (`.github/workflows/deploy.yml`).
 `agent-runner` (`.github/workflows/deploy-agent-runner.yml`) and `tutor`
-(`.github/workflows/deploy-tutor.yml`) deploy only when their files change. `job-agent` has no
+(`.github/workflows/deploy-tutor.yml`) deploy only when their files change. Games deploys via `.github/workflows/deploy-games.yml`
+when the app, engine or shared library changes. `job-agent` has no
 deploy workflow, so deploy it by hand. App-specific setup lives in each app's README.
 
 ## Cloudflare Notes

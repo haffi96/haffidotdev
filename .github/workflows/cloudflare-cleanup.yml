@@ -58,6 +58,15 @@ jobs:
           message: |
             **mywebsite preview** for this PR has been deleted.
 
+      - name: Update games preview comment
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: preview-games
+          only_update: true
+          message: |
+            The games preview for this PR has been deleted.
+
       - name: Update tutor preview comment
         if: github.event_name == 'pull_request'
         uses: marocchino/sticky-pull-request-comment@v2

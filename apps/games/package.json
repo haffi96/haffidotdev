@@ -1,0 +1,31 @@
+{
+  "name": "@haffi/games",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm cast && vite build",
+    "cast": "node --experimental-strip-types scripts/cast.ts",
+    "check": "tsc --noEmit && node --experimental-strip-types --test test/*.test.ts",
+    "deploy": "pnpm build && wrangler deploy --env=\"\"",
+    "dev": "pnpm cast && vite",
+    "shoot": "node --experimental-strip-types scripts/shoot.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.0",
+    "@haffi/engine": "workspace:*",
+    "@haffi/shared": "workspace:*",
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "latest",
+    "@webgpu/types": "latest",
+    "tailwindcss": "latest",
+    "typescript": "^5.9.3",
+    "vite": "8.4.5",
+    "wrangler": "4.176.2"
+  }
+}

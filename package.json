@@ -13,6 +13,7 @@
     "deploy:mywebsite": "pnpm --filter @haffi/mywebsite run deploy",
     "deploy:job-agent": "pnpm --filter @haffi/job-agent run deploy",
     "deploy:agent-runner": "pnpm --filter @haffi/agent-runner run deploy",
+    "deploy:games": "pnpm --filter @haffi/games run deploy",
     "deploy:tutor": "pnpm --filter @haffi/tutor run deploy"
   },
   "devDependencies": {

@@ -1,0 +1,31 @@
+name: Build games
+description: Check the game and its workspace dependencies, generate the riders and build the site.
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 9.15.4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile --filter "@haffi/games..."
+
+    - name: Check game and engine
+      shell: bash
+      run: pnpm --filter "@haffi/games..." check
+
+    - name: Cache sculpted riders
+      uses: actions/cache@v4
+      with:
+        path: apps/games/public/cast
+        key: games-riders-${{ hashFiles('apps/games/scripts/cast.ts', 'libraries/engine/src/rider/**', 'libraries/engine/src/math.ts', 'libraries/engine/package.json', 'pnpm-lock.yaml') }}
+
+    - name: Build game and rider models
+      shell: bash
+      run: pnpm --filter @haffi/games build

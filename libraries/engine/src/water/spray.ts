@@ -1,0 +1,96 @@
+/**
+ * Spray without simulation state. Each puff works out where it is from its birth time alone, so any moment can be
+ * drawn on its own, paused or replayed.
+ */
+import { frameWgsl } from "../gpu/device.ts";
+import { particlesWgsl } from "../gpu/particles.wgsl.ts";
+import { breakerWgsl } from "../surface/breaker.wgsl.ts";
+import { CREST, TIP } from "../surface/profile.ts";
+
+/** Floats per puff. */
+export const PUFF = 12;
+
+export const puffsWgsl = frameWgsl + particlesWgsl + breakerWgsl(0, 1) + /* wgsl */ `
+struct Puff { at: vec4f, tint: vec4f, turn: vec4f }
+@group(0) @binding(2) var<storage, read_write> puffs: array<Puff>;
+
+fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 43758.5453); }
+
+@compute @workgroup_size(64) fn blow(@builtin(global_invocation_id) which: vec3u) {
+  if (which.x >= arrayLength(&puffs)) { return; }
+  let id = f32(which.x);
+  let kind = rnd(id, 1.0);
+  let drop = rnd(id, 8.0) < 0.57;
+  let life = mix(0.82, 1.78, rnd(id, 2.0)) * select(1.0, 0.68, drop);
+  let clock = frame.wave.w / life + rnd(id, 3.0);
+  let cycle = floor(clock);
+  let age = (clock - cycle) * life;
+  let k = age / life;
+  let n = id + cycle * 17.31;
+  let frontThen = frame.wave.x - age * frame.sunColor.w;
+
+  var phase = 0.0; var u = 0.0; var speed = vec3f(); var size = 0.0; var drag = 1.0; var alpha = 0.0;
+  let r4 = rnd(n, 4.0); let r5 = rnd(n, 5.0); let r6 = rnd(n, 6.0); let r7 = rnd(n, 7.0);
+  let crest = kind < 0.3;
+  let lip = kind >= 0.3 && kind < 0.47;
+  let impact = kind >= 0.47 && kind < 0.78;
+  if (crest) {
+    phase = mix(-1.2, 0.5, r4); u = ${CREST}.0 + mix(-9.0, 1.0, r5);
+    speed = vec3f((r6 - 0.5) * 2.0, 1.5 + r7 * 4.5, -0.7 - r6 * 4.5); size = 0.21 + r7 * 0.54; drag = 1.5; alpha = 0.22;
+  } else if (lip) {
+    // Droplets peel off the free edge, initially following its downward arc.
+    phase = mix(0.09, 0.94, r4); u = ${TIP}.0;
+    speed = vec3f((r6 - 0.5) * 1.8, 0.6 - 12.0 * phase + r7 * 1.8, 5.0 + r5 * 3.0); size = 0.1 + r7 * 0.23; drag = 0.7; alpha = 0.12;
+  } else if (impact) {
+    phase = mix(0.97, 2.2, r4 * r4); u = ${TIP}.0 + 2.0 * r5;
+    speed = vec3f((r6 - 0.45) * 5.0, 3.0 + r7 * 7.5, 2.0 + r5 * 6.0); size = 0.32 + r7 * 0.78; drag = 1.1; alpha = 0.29;
+  } else {
+    phase = mix(1.9, 7.0, r4); u = mix(${TIP}.0, ${CREST + 5}.0, r5);
+    speed = vec3f((r6 - 0.5) * 3.0, 2.0 + r7 * 4.5, (r5 - 0.3) * 4.0); size = 0.5 + r7 * 1.25; drag = 1.0; alpha = 0.25;
+  }
+  let x = frontThen - phase / frame.wave.z;
+  let start = sheetAtTime(x, u, frontThen, frame.wave.w - age);
+  // Linear air drag with gravity. Large drops retain momentum longer than mist.
+  drag *= select(1.0, 0.42, drop);
+  let wind = vec3f(0.0, 0.0, -frame.wave.y * select(0.42, 0.06, impact || lip));
+  let particle = ballistic(start.position, speed, age, wind, vec3f(0.0, -9.81, 0.0), drag);
+  let p = particle.position;
+  let radius = select(size * (0.4 + 1.4 * sqrt(k)), 0.009 + 0.039 * r6 * r6, drop);
+  let axis = streakAxis(particle.velocity, normalize(frame.right.xyz), normalize(frame.up.xyz), radius, select(0.07, 0.004, drop));
+  let gain = 3600.0 / f32(arrayLength(&puffs));
+  alpha = clamp(select(alpha * gain, 0.83, drop), 0.0, 1.0);
+  let toEye = frame.eye.xyz - p;
+  let dist = length(toEye);
+  let fade = smoothstep(0.0, 0.08, k) * pow(1.0 - k, 1.4) * smoothstep(radius * 2.0 + 0.45, radius * 4.0 + 3.8, dist) * (1.0 - smoothstep(260.0, 420.0, dist));
+  let back = pow(max(dot(-toEye / dist, frame.sun.xyz), 0.0), 5.0);
+  let light = mix(0.35, 1.0, smoothstep(0.0, 5.0, p.y));
+  let lit = frame.ambient.rgb * 0.86 + frame.sunColor.rgb * (0.044 + 0.32 * back) * light * select(1.0, 2.3, drop);
+  puffs[which.x] = Puff(vec4f(p, radius), vec4f(lit, alpha * fade * smoothstep(0.6, 1.0, frame.ocean.z)), vec4f(axis, rnd(n, 10.0) + age * 0.03, select(0.0, 1.0, drop)));
+}`;
+
+export const sprayWgsl = frameWgsl + /* wgsl */ `
+@group(0) @binding(2) var linearRepeat: sampler;
+@group(0) @binding(4) var foamMap: texture_2d<f32>;
+struct Out {
+  @builtin(position) clip: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) tint: vec4f,
+  @location(2) seed: vec2f,
+}
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @location(0) at: vec4f, @location(1) tint: vec4f, @location(2) turn: vec4f) -> Out {
+  let corner = vec2f(f32(vertex & 1u), f32(vertex >> 1u)) * 2.0 - 1.0;
+  let c = turn.xy * corner.x + normalize(vec2f(-turn.y, turn.x)) * at.w * corner.y;
+  let world = at.xyz + normalize(frame.right.xyz) * c.x + normalize(frame.up.xyz) * c.y;
+  var o = Out(frame.viewProj * vec4f(world, 1.0), corner, tint, turn.zw);
+  if (tint.a < 0.004) { o.clip = vec4f(2.0, 2.0, 2.0, 1.0); }
+  return o;
+}
+
+@fragment fn fs(v: Out) -> @location(0) vec4f {
+  let r = length(v.uv);
+  let t = textureSample(foamMap, linearRepeat, v.uv * 0.11 + v.seed.x);
+  let d = textureSample(foamMap, linearRepeat, v.uv * 0.3 + v.seed.x * 1.7);
+  let body = clamp((1.0 - r) * 1.7 - (1.0 - t.w) * 1.05 - (1.0 - d.y) * 0.5, 0.0, 1.0);
+  let a = mix(smoothstep(0.0, 0.62, body), smoothstep(1.0, 0.24, r), v.seed.y) * v.tint.a;
+  return vec4f(v.tint.rgb * a, a);
+}`;

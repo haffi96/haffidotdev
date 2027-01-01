@@ -1,0 +1,70 @@
+name: Preview games
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - apps/games/**
+      - libraries/engine/**
+      - libraries/shared/**
+      - .github/actions/build-games/**
+      - .github/workflows/preview-games.yml
+
+concurrency:
+  group: preview-games-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PREVIEW_NAME: haffi-games-pr-${{ github.event.pull_request.number }}
+  PREVIEW_DOMAIN: games-pr-${{ github.event.pull_request.number }}.preview.haffi.dev
+
+jobs:
+  deploy:
+    name: Deploy games preview
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-games
+
+      - name: Deploy preview Worker
+        working-directory: apps/games
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm wrangler deploy \
+            --env preview \
+            --name "$PREVIEW_NAME" \
+            --domain "$PREVIEW_DOMAIN" \
+            --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}"
+
+      # A new custom domain can still be waiting for its TLS certificate after deploy.
+      - name: Verify Surf is live on the preview domain
+        working-directory: apps/games/dist
+        timeout-minutes: 10
+        run: |
+          entry=$(basename assets/index-*.js)
+          while true; do
+            if curl -fsS --max-time 15 -H 'Accept: text/html' -H 'Sec-Fetch-Mode: navigate' \
+                 "https://$PREVIEW_DOMAIN/surf" -o "$RUNNER_TEMP/surf.html" &&
+               grep -Fq "/assets/$entry" "$RUNNER_TEMP/surf.html" &&
+               curl -fsS --max-time 15 "https://$PREVIEW_DOMAIN/assets/$entry" -o "$RUNNER_TEMP/surf.js" &&
+               cmp -s "assets/$entry" "$RUNNER_TEMP/surf.js"; then
+              break
+            fi
+            echo "Waiting for https://$PREVIEW_DOMAIN/surf to serve $entry"
+            sleep 10
+          done
+
+      - name: Comment preview URL
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: preview-games
+          message: |
+            **[Play Surf](https://${{ env.PREVIEW_DOMAIN }}/surf)** · [Games home](https://${{ env.PREVIEW_DOMAIN }}/)
+
+            Deployed `${{ github.event.pull_request.head.sha }}`

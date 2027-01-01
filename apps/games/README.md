@@ -1,0 +1,90 @@
+# Games
+
+Sports games that run in the browser on phones and desktops. Surfing is the first. The plan is in [PLAN.md](./PLAN.md); the engine is in [`libraries/engine`](../../libraries/engine).
+
+```sh
+pnpm --filter @haffi/games dev      # http://localhost:5173, the game is at /surf
+pnpm --filter @haffi/games check    # types, and surfing physics tests
+pnpm deploy:games                   # manual production deploy from the repo root
+```
+
+WebGPU only works on `https://` pages and `localhost`, so test phones against the deployed site. Add `?stats` to `/surf` to open the performance panel; **Copy report** copies the numbers and the browser version.
+
+## Deployments
+
+Changes to `apps/games`, `libraries/engine`, `libraries/shared` or the shared Games build action trigger both workflows. Each workflow also runs when its own file changes.
+
+- [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf`. It checks that the page serves the new JavaScript bundle over HTTPS before updating the PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
+- [Deploy games](../../.github/workflows/deploy-games.yml) publishes `main` to [games.haffi.dev](https://games.haffi.dev/surf). You can also run the workflow manually against `main`.
+
+Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies, builds both riders and bundles the site. It caches the models until the sculpting inputs change. CI needs neither Blender nor a GPU.
+
+## Breaks and controls
+
+The arrows beside the break name cycle between Emerald Bay (6 m), Glass Point (7.5 m) and Outer Reef (9.5 m). The selection is saved on the device. Each break uses its own height, peel speed, curl and lighting from `src/surf/location.ts`.
+
+**Paddle out** starts in open water. Paddle in any direction and let waves pass until one looks good. The meter shows the expected breaking height and distance to the approaching crest. Hold Catch when the meter turns gold to turn shoreward, accelerate and stand. Release once upright. The wave takes its size from the section you caught. Paddle back or wipe out to look for another wave at the same break. Each wave starts a fresh ride score.
+
+**Quick ride** starts directly on a breaking wave. Hold right to run across the flats, carve left to rejoin the wave, or hold up to race along the shoulder.
+
+| | Keyboard | Touch |
+|---|---|---|
+| Paddle freely | Arrows or WASD | Drag in any direction |
+| Catch the next swell | Hold Space | Hold Catch |
+| Leave a ride | P | Paddle back |
+| Climb, drop | Left, right | Drag left, right |
+| Slow down into the barrel, speed up | Down, up | Drag down, up |
+| Jump | Hold left and Space, let go in the air | Drag left and hold Jump, let go in the air |
+| Spin, flip | Left and right, up and down in the air | Drag in the air |
+| Grab, which also spins faster | Hold Space in the air | Hold Jump in the air |
+| Nose reach or tail tweak | Hold Space and spin left or right | Hold Jump and drag left or right |
+| Kickflip | Release the controls after takeoff, then tap Space on the way up | Lift both fingers, then tap Jump while rising |
+| 360 Shove-it, Tre flip | After takeoff, release Space and tap it again while steering left or right respectively | Release Jump, then tap it while dragging left or right respectively |
+| Change camera | C | Camera button |
+| Toggle sound | M or speaker button | Speaker button |
+
+The first Quick ride teaches the basics (`src/surf/coach.ts`). "How to play" on the start screen lists them and starts the lessons again.
+
+Hold the climb and the jump together for a third of a second and the jump will happen, even if you let go early. The rider first gets ahead of the lip by themselves, then goes up. Keys still held from the climb do not start a trick for the first third of a second.
+
+Climb without Jump to feel the rider compress, rebound and drive down the upper face. For a combination in the air, tap for a kickflip, then steer into a spin. Named moves appear after a successful landing.
+
+Let go of everything to line up for the landing. Landing sideways, tilted or still turning ends in a fall.
+
+### Scoring
+
+Link turns, barrel exits and landed airs within four seconds. Each new move name in a chain increases the multiplier on the whole chain and refreshes the timer. Repeats give half points and leave the timer running. The clock pauses during a jump. A chain banks at ×5 or when time runs out. A fall loses the active chain and ends the ride. The best banked ride total stays on this device.
+
+## Riders
+
+Riders are sculpted from code at build time (`pnpm cast`) into `public/cast/*.glb`, which is not committed. To change a rider, edit `libraries/engine/src/rider/cast.ts`. Only riders whose shape changed are rebuilt.
+
+## Motion, sound and water
+
+The [Blender source and export guide](../../libraries/engine/animation/README.md) covers eight editable actions. The browser samples baked controls and solves for contact with the moving board and wave. Surf owns input timing, scoring, camera framing and the mix. Future games can import the following modules independently from `@haffi/engine`.
+
+| Module | Reuse |
+| --- | --- |
+| `surface/swell` | Track moving crests in world space and sample height and slope for floating objects |
+| `rider/ride` | Paddle prone and rise into a live riding pose on either rider |
+| `animation` | Blend scalar tracks using elapsed seconds or normalized input |
+| `sim/spring` | Follow a target with a damped spring and apply velocity impulses |
+| `sim/kickflip` | Spin or flip a deck around its centre, lift the feet and catch the board |
+| `combo` | Track distinct moves, apply a multiplier, bank points or drop a chain |
+| `audio/sound` | Start an audio session from a user gesture, layer filtered loops and trigger short bursts |
+| `gpu/particles.wgsl` | Move spray or debris through wind with drag and stretch fast particles along their velocity |
+| `water/optics.wgsl` | Estimate the refracted path and wavelength-dependent light loss through water |
+
+The chase camera eases around turns and follows part of an aerial rotation, with a maximum bank of about six degrees. Reduced motion disables the extra swing, bounce and bank. The camera and sound share the same measure of enclosure under the lip.
+
+Sound starts on **Paddle out** and the speaker button saves its setting locally. The worker sends ride measurements to the page, where Web Audio synthesizes the effects. No sound files are downloaded.
+
+## Pictures without a screen
+
+`pnpm shoot <folder> '<json array of shots>'` draws frames in headless Chrome and prints GPU times. See `ShotOptions` in `src/play/messages.ts`: a shot can show a fixed view of the wave, a rider on a turntable, or a moment in a scripted ride. `--parity` checks that the CPU and GPU agree on the wave's shape.
+
+```sh
+pnpm shoot shots '[{"name":"barrel","breakName":"outer","width":1280,"height":720,"time":7,"rider":"man","ride":{"camera":"chase","script":[[7,0,-1]]}}]'
+```
+
+Headless Chrome on Linux cannot show WebGPU on the page itself, so check `/surf` in a normal browser.

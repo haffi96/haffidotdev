@@ -1,0 +1,62 @@
+/* Keep the thumb area active and leave the right side clear for Jump. */
+.ride-score {
+  pointer-events: none;
+  position: absolute;
+  left: max(1rem, env(safe-area-inset-left));
+  bottom: max(2rem, env(safe-area-inset-bottom));
+  padding: 0.6rem 0.8rem;
+  width: min(13rem, calc(100% - 9rem));
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 5px var(--color-deep);
+  background: linear-gradient(100deg, #071a2bc9, #071a2b73 78%, transparent);
+}
+
+.ride-multiplier {
+  background: var(--color-marigold);
+  color: var(--color-deep);
+  text-shadow: none;
+  padding: 0.15rem 0.5rem;
+  clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%);
+  font-size: 1.3rem;
+}
+
+.ride-clock {
+  margin-top: 0.4rem;
+  height: 4px;
+  background: #f6ecd645;
+}
+.ride-clock > div {
+  height: 100%;
+  background: var(--color-marigold);
+  transform-origin: left;
+  transition: transform 105ms linear;
+}
+
+.ride-settlement {
+  position: absolute;
+  bottom: calc(100% + 0.2rem);
+  left: 0;
+  font-weight: 700;
+  font-size: 0.875rem;
+  text-shadow: none;
+}
+.ride-settlement span {
+  display: block;
+  padding: 0.2rem 0.65rem;
+}
+
+@media (max-height: 480px) {
+  .ride-score { bottom: max(0.65rem, env(safe-area-inset-bottom)); padding: 0.35rem 0.65rem; }
+  .ride-score strong:first-child { font-size: 1.5rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ride-settlement span, .ride-multiplier {
+    animation: pop-score 230ms ease-out;
+  }
+  @keyframes pop-score {
+    from { opacity: 0; transform: translateY(0.3rem) scale(0.8); }
+    65% { transform: translateY(-0.1rem) scale(1.07); }
+    to { opacity: 1; transform: none; }
+  }
+}
