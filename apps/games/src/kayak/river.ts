@@ -74,8 +74,8 @@ async function createSlalom(c: ActorContext, boat: GPUBuffer) {
 
 export async function createRiver(c: ActorContext): Promise<Actor & { update(s: KayakFrame): void; look(eye: Vec3, target: Vec3): number }> {
   const { device } = c.gpu;
-  const boat = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const data = new Float32Array(8);
+  const boat = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const data = new Float32Array(12);
   const [land, water, poles] = await Promise.all([
     landscape(c, { root: "/scenery", grounds: terrain(), placements: dressing(), palette: {
       stone: [0.15, 0.155, 0.165], warm: [0.25, 0.2, 0.15], soil: [0.11, 0.075, 0.045], moss: [0.055, 0.088, 0.02],
@@ -92,12 +92,17 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
       const dt = s.elapsed - previous;
       // Scrubbing backwards or starting a new run clears the previous splash.
       if (dt < 0 || dt > 0.2) landed = -1;
-      else if (airborne && !s.airborne) landed = s.elapsed;
+      else if (airborne && !s.airborne) {
+        landed = s.elapsed;
+        const [x, , z] = s.position;
+        data.set([x, height(x, z, landed), z], 8);
+      }
       previous = s.elapsed; airborne = s.airborne;
       const dir = qRotate(s.rotation, [0, 0, 1]), len = Math.hypot(dir[0], dir[2]) || 1;
       const [x, , z] = s.position, dx = dir[0] / len, dz = dir[2] / len;
       const contact = airborne ? 0 : 1, landing = landed < 0 ? 0 : Math.max(0, 1 - 1.6 * (s.elapsed - landed));
       data.set([dx, dz, s.left, s.right, s.nextGate, contact, landing, Number(s.back)]);
+      data[11] = landed < 0 ? -1 : s.elapsed - landed;
       const presses: Press[] = [];
       if (contact) {
         const push = clamp(s.speed * 0.016, 0, 0.16), white = clamp((s.speed - 3.2) * 0.2, 0, 0.9);
