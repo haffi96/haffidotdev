@@ -1,3 +1,4 @@
+import type { Prop } from "@haffi/engine/world/scenery";
 /** The water and scenery share the course's metric coordinates. Bake the
  * geometry once in downstream order so a moving window is one indexed draw. */
 import { random, scale, smoothstep, type Vec3 } from "@haffi/engine/math";
@@ -45,7 +46,7 @@ class Strip {
 export function surface() {
   const mesh = new Strip();
   // Position + rapid strength, gradient + flow, then foam, shallows and light.
-  const nx = 64;
+  const nx = 96;
   for (let j = 0; j <= (end - start) * 4; j++) {
     const z = start + j / 4;
     if (j % (step * 4) === 0) mesh.offsets.push(mesh.triangles.length);
@@ -73,7 +74,7 @@ export function surface() {
       if (fall && Math.sign(lateral) === fall.side) {
         foam = Math.max(foam, smoothstep(4, 1.3, Math.hypot(depth, z - fall.z)));
       }
-      const shade = 0.72 + 0.28 * Math.sin(z * 0.4 - x * 0.6 + Math.sin(x * 1.1));
+      const shade = .8 + .2 * smoothstep(0, 7, depth);
       mesh.points.push(x, y, z, rapid(z), dx, dz, flow[0], flow[2], foam, smoothstep(6, 0, depth), light * shade);
       const id = i + j * (nx + 1);
       if (i && j) mesh.quad(id - nx - 2, id - nx - 1, id - 1, id);
@@ -89,52 +90,6 @@ class Landscape extends Strip {
     const id = this.points.length / 7;
     this.points.push(x, y, z, kind, ...tint);
     return id;
-  }
-  /** Horizontal rings. Staggered corners and a sloping cap keep the
-   * boulders irregular. The bottom ring stays dark where it's wet. */
-  boulder(x: number, y: number, z: number, width: number, height: number, depth: number, roll: () => number) {
-    const tint = scale([0.19, 0.16, 0.15], 0.54 + roll() * 0.71);
-    const tilt = (roll() - 0.5) * 0.45;
-    const phase = roll() * 5;
-    for (let j = 0; j < 4; j++) {
-      const radius = [0.93, 1.03, 0.77, 0.39][j]!;
-      const h = [-0.5, 0.2, 0.75, 0.94][j]!;
-      for (let i = 0; i < 7; i++) {
-        const angle = phase + (i + 0.24 * roll()) * Math.PI * 2 / 7;
-        const r = radius * (0.89 + roll() * 0.21);
-        const a = Math.cos(angle) * r;
-        const id = this.point(x + a * width, y + height * (h + a * tilt + 0.11 * roll()),
-          z + Math.sin(angle) * r * depth, 0, scale(tint, j < 2 ? 0.36 : 1));
-        if (j) {
-          const prev = i ? id - 1 : id + 6;
-          this.quad(prev - 7, id - 7, prev, id);
-        }
-        if (j === 3 && i >= 2) this.triangles.push(id - i, id - 1, id);
-      }
-    }
-  }
-  pine(x: number, y: number, z: number, h: number, roll: () => number) {
-    const needle: Vec3 = roll() < 0.08 ? [0.48, 0.23, 0.041] : [0.06 + 0.09 * roll(), 0.18, 0.063];
-    const tint = scale(needle, 0.48 + roll() * 0.56);
-    const trunk: Vec3 = [0.071, 0.036, 0.019];
-    const foot = this.point(x - h * 0.02, y, z, 0, trunk);
-    this.point(x + h * 0.02, y, z, 0, trunk);
-    this.point(x, y + h * 0.55, z, 0, trunk);
-    this.triangles.push(foot, foot + 1, foot + 2);
-    const radius = h * (0.085 + 0.081 * roll());
-    // Each tier alternates branch tips and the dark gaps between them.
-    const tips = 14;
-    for (let j = 0; j < 6; j++) {
-      const floor = y + h * (0.15 + j * 0.134);
-      const tip = this.point(x, floor + h * (0.35 - j * 0.033), z, 1, scale(tint, 0.72 + j * 0.25));
-      for (let i = 0; i < tips; i++) {
-        const angle = (i + roll() * 0.4) * 2 * Math.PI / tips + j * 1.5;
-        const spread = radius * (1.02 - j * 0.15) * (i % 2 ? 0.39 : 0.89 + 0.39 * roll());
-        const id = this.point(x + Math.cos(angle) * spread, floor + (roll() - 0.6) * 0.082 * h + (i % 2 ? 0.1 * h : 0), z + Math.sin(angle) * spread,
-          1, scale(tint, (i % 2 ? 0.17 : 0.73) + j * 0.082 + 0.22 * roll()));
-        this.triangles.push(tip, id, i ? id - 1 : tip + tips);
-      }
-    }
   }
   /** Painted slalom posts with striped floats, high flags, and a chequered
    * line for the finish. The next pair brightens in the vertex shader. */
@@ -185,15 +140,15 @@ export function mountains() {
   const roll = random(867);
   // Several distinct summits. Ridges fan out at the base of each peak.
   const peaks = [[-0.82, 67], [-0.53, 51], [-0.27, 77], [0.09, 46], [0.29, 69], [0.61, 53], [0.96, 74]] as const;
-  for (let j = 0; j <= 16; j++) {
-    const t = j / 16;
+  for (let j = 0; j <= 56; j++) {
+    const t = j / 56;
     for (let i = 0; i <= 640; i++) {
       const a = (i - 320) * Math.PI / 320;
-      let summit = 22 + 11 * Math.cos(a * 13);
+      let summit = 26 + 11 * Math.cos(a * 13);
       for (const [az, h] of peaks) summit = Math.max(summit, h - 244 * Math.abs(a - az));
       const ridge = a + 0.03 * Math.sin(15 * a + 2 * t) + 0.008 * Math.sin(30 * a - 3 * t);
-      const y = -40 + t * (summit + 40) + 4 * Math.sin(58 * a) + 5 * roll();
-      const distance = 134 + 127 * t + 9 * Math.sin(56 * a + 4 * t) + 14 * Math.cos(24 * ridge) + 16 * roll();
+      const y = -40 + t * (summit + 40) + 4 * Math.sin(58 * a) + 2 * roll();
+      const distance = 134 + 127 * t + 9 * Math.sin(56 * a + 4 * t) + 14 * Math.cos(24 * ridge) + 3 * roll();
       const id = mesh.point(Math.sin(ridge) * distance, y, Math.cos(ridge) * distance, 2, [0.17, 0.22, 0.27]);
       if (i && j) mesh.quad(id - 642, id - 641, id - 1, id);
     }
@@ -201,12 +156,60 @@ export function mountains() {
   return mesh;
 }
 
-export function banks() {
+const floor = (z: number, side: number, d: number) => bedHeight(0, z) - 0.48 + d *
+  (0.71 + 0.22 * Math.sin(z * 0.087 + side) + 0.15 * Math.cos(z * 0.19 - side) + 0.17 * Math.cos(z * 0.41 + d));
+
+export function forest(detail: number) {
+  const props: Prop[] = [];
+  const roll = random(894);
+  const granite: Vec3 = [.19,.175,.153];
+  const place = (model: string, x: number, y: number, z: number, size: Vec3, tint: Vec3, yaw = roll()*6.28, leaves = false) =>
+    props.push({model, position:[x,y,z],size,tint,yaw,water:bedHeight(x,z),leaves});
+  for (const r of rocks) {
+    const a = r.radius;
+    place("stone"+Math.floor(roll()*3),r.x,bedHeight(r.x,r.z),r.z,[a,.94*a,a],granite);
+  }
+  for (const {z,side} of cascades) {
+    place("bluff",center(z)+side*(halfWidth(z)+6),bedHeight(0,z),z,[4.3,10.6,6.6],granite,0);
+  }
+  for (let z=start; z<end; z+=step) for (const side of sides) {
+    const edge = (k:number,d:number) => center(k)+side*(halfWidth(k)+d);
+    const height = .5 + .5*Math.cos(z*.074+side*2);
+    for (let i=0;i<4;i++) {
+      const k = z+roll()*step;
+      const d = 13+roll()*12;
+      place("bluff",edge(k,d),bedHeight(0,k)+5,k,[d*.54,10+height*19+roll()*6,6+roll()*8],
+        scale(granite,.67+roll()*.54),roll()*.35);
+    }
+    for (let i=0; i<76*detail; i++) {
+      const k=z+roll()*step;
+      const r= .15+roll()**3*2.58;
+      const d=r*.88+roll()**2*5.5-.21;
+      place(r>.55?"stone"+Math.floor(roll()*3):"shingle",edge(k,d),floor(k,side,d)-r*.36,k,
+        [r,r*(.48+roll()*.7),r*1.23],scale(granite,.4+roll()*.88));
+    }
+    for (let i=0; i<31*detail; i++) {
+      const k=z+roll()*step;
+      const d=1.65+roll()**1.8*22;
+      const h=3.2+roll()*9+d*.31;
+      const w=h*(.72+roll()*.63);
+      const crown = roll()<.055 ? [.37,.18,.026] as Vec3 : [.049+roll()*.041,.134,.052] as Vec3;
+      const model = d>8 || detail<.8 ? "fir2" : roll()<.5?"fir0":"fir1";
+      place(model,edge(k,d),floor(k,side,d)-.35,k,[w,h,w],scale(crown,.51+roll()*.74),roll()*6.28,true);
+    }
+    if (roll()<.6) {
+      const k=z+step*roll();
+      place("snag",edge(k,1.23),bedHeight(0,k)+.43,k,[1.8+roll()*2.2,2.6,2.6],[.14,.081,.033],1.32+roll()*.48);
+    }
+  }
+  return props;
+}
+
+export function banks(detail = 1) {
   const mesh = new Landscape();
   const roll = random(117);
   const flecks = random(591);
-  const floor = (z: number, side: number, d: number) => bedHeight(0, z) - 0.45 + d *
-    (0.75 + 0.28 * Math.sin(z * 0.087 + side) + 0.18 * Math.cos(z * 0.19 - side) + 0.21 * Math.cos(z * 0.41 + d));
+
   for (let z = start; z < end; z += step) {
     mesh.offsets.push(mesh.triangles.length);
     for (const side of sides) {
@@ -220,19 +223,13 @@ export function banks() {
           if (j && d !== levels[0]) mesh.quad(id - levels.length - 1, id - levels.length, id - 1, id);
         }
       }
-      for (let n = 0; n < 33; n++) {
-        const k = z + roll() * step;
-        const r = 0.32 + roll() ** 2 * 2.64;
-        const d = (0.93 + roll() * 1.1) * r;
-        mesh.boulder(edge(k) + d * side, floor(k, side, d) - 0.64 * r, k, r, r * (0.68 + roll()), r * 1.48, roll);
-      }
       // Tributary gravel and small clumps break up the foot of each cliff.
       for (let n = 0; n < 12; n++) {
         const k = z + flecks() * step;
         const d = 0.45 + flecks() * 1.4;
         const x = edge(k) + d * side;
         const y = floor(k, side, d);
-        mesh.boulder(x, y - 0.16, k, 0.45, 0.47, 0.84, flecks);
+
         for (let i = 0; i < 15; i++) {
           const patch = x + (flecks() - 0.5) * 0.49;
           const grass = k + (flecks() - 0.5) * 0.93;
@@ -242,28 +239,25 @@ export function banks() {
           mesh.triangles.push(a, a + 1, a + 2);
         }
       }
-      for (let n = 0; n < 22; n++) {
-        const k = z + roll() * step;
-        const d = 2.2 + roll() ** 2 * 22;
-        mesh.pine(edge(k) + d * side, floor(k, side, d) - d * 0.19, k, 3.6 + roll() * 7 + d * 0.22, roll);
-      }
       for (const { z: fall, side: bank } of cascades) {
         if (fall < z || fall >= z + step || side !== bank) continue;
         const y = bedHeight(0, fall);
-        mesh.boulder(edge(fall) + side * 6, y, fall, 4.3, 10.4, 6.6, roll);
-        for (let j = 0; j <= 16; j++) {
-          const v = j / 16;
-          for (const s of [-1, 1]) {
-            const id = mesh.point(edge(fall) + side * (3.25 - 5.4 * v), y + 9 - v * v * 9.8,
-              fall + s * (1.27 + 0.55 * v), 3, [s, v * v * 9.8, 0]);
-            if (j && s === 1) mesh.quad(id - 3, id - 2, id - 1, id);
+        // Overlapping curtains with independent breaks and ballistic arcs.
+        for (let layer = 0; layer < 9 * detail; layer++) {
+          const along = (layer - 4 * detail) * .39 / detail;
+          const reach = 4.2 + roll()*1.9;
+          const breadth = .23 + roll()*.29;
+          for (let j=0; j<=32; j++) {
+            const v=j/32;
+            for (let i=0; i<=6; i++) {
+              const a = (i-3)/3;
+              const x = 3.25 - v*reach + .22*a*a + .15*Math.sin(layer*4+a*2+v*7);
+              const k = fall + along*(.8+v*.34) + a*breadth*(.83+.5*v);
+              const id = mesh.point(edge(fall)+side*x,y+9-v*v*9.84,k,3,[a,v*v*9.84,layer]);
+              if (i && j) mesh.quad(id-8,id-7,id-1,id);
+            }
           }
         }
-      }
-    }
-    for (const r of rocks) {
-      if (r.z >= z && r.z < z + step) {
-        mesh.boulder(r.x, bedHeight(r.x, r.z), r.z, r.radius, r.radius * 0.85, r.radius, roll);
       }
     }
     gates.forEach((g, i) => {
@@ -275,12 +269,12 @@ export function banks() {
 }
 
 /** Per-emitter seeds for spray, with a negative strength reserved for the hull. */
-export function jets(device: GPUDevice) {
+export function jets(device: GPUDevice, detail: number) {
   const seeds: number[] = [];
   const roll = random(907);
-  for (let i = 0; i < 280; i++) seeds.push(0, 0, 0, -1);
+  for (let i = 0; i < 350 * detail; i++) seeds.push(0, 0, 0, -1);
   for (const r of rocks) {
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 72 * detail; i++) {
       const a = Math.PI + Math.PI * roll();
       const x = r.x + Math.cos(a) * r.radius;
       const z = r.z + Math.sin(a) * r.radius;
@@ -288,14 +282,22 @@ export function jets(device: GPUDevice) {
     }
   }
   for (const drop of drops) {
-    for (let i = 0; i < 1100; i++) {
+    for (let i = 0; i < 1100 * detail; i++) {
       const z = drop.z + drop.length + (i % 3) * drop.length / 2 + roll() - 0.43;
       const x = center(z) + halfWidth(z) * (2 * roll() - 1);
       seeds.push(x, bedHeight(x, z) + 0.08, z, 1.05 - (i % 3) * 0.17);
     }
   }
+  // Deep plumes rise from the plunge pool, even before the lip is visible.
+  for (const drop of drops) {
+    for (let i=0; i<180 * detail; i++) {
+      const z = drop.z + drop.length + roll()*2;
+      const x = center(z)+(roll()-.5)*halfWidth(z)*1.8;
+      seeds.push(x,bedHeight(x,z),z,2.1+drop.height*.21);
+    }
+  }
   for (const fall of cascades) {
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 260 * detail; i++) {
       const z = fall.z + (2 * roll() - 1) * 1.8;
       const x = center(fall.z) + fall.side * (halfWidth(fall.z) - 1.9 + roll() - 0.5);
       seeds.push(x, bedHeight(x, z), z, 1.46);

@@ -83,43 +83,36 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
 const race = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   const { createRiver, riverLook } = await import("../kayak/river.ts");
   const { createBoat } = await import("../kayak/boat.ts");
-  const { follow } = await import("../kayak/run.ts");
+  const { Chase } = await import("../kayak/run.ts");
   const { Kayak } = await import("../kayak/physics.ts");
-  const { center, gates, bedHeight } = await import("../kayak/course.ts");
+  const { raceLine } = await import("./raceLine.ts");
+  const { bedHeight } = await import("../kayak/course.ts");
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
   const renderer = await Renderer.create(gpu, { quality, look: riverLook, output: "rgba8unorm" });
   const [river, boat] = await Promise.all([createRiver(renderer.context), createBoat(renderer.context, o.rider ?? "woman")]);
   renderer.actors.push(river, boat);
   const kayak = new Kayak();
-  // The clean line from kayak.test.ts, using only normal paddle inputs.
-  let last = 0, velocity = 0, tick = 0;
-  const keys = { left: false, right: false, back: false, roll: false };
+  const camera = new Chase();
+  let view: View;
+  const controls = raceLine(o.kayak === "eddy");
+  let tick = 0;
   const update = () => {
     const s = kayak.frame();
     renderer.waterLevel = bedHeight(s.position[0], s.position[2]);
     river.update(s);
     boat.update(s);
-    renderer.lens = Math.min(0.56, Math.acos(Math.cos(s.bank)) * 0.18);
+    view = o.camera ?? camera.track(s,o.width / o.height);
+    renderer.lens = camera.lens;
     return s;
   };
   let state = update();
   const step = () => {
-    if (tick++ % 2 === 0) {
-      const [x, , z] = state.position;
-      const offset = x - center(z);
-      velocity += 0.24 * ((offset - last) * 30 - velocity);
-      last = offset;
-      const gate = gates[state.nextGate];
-      const error = (gate ? gate.x - center(gate.z) : 0) - offset - velocity * 1.1;
-      keys.left = error < 1.5;
-      keys.right = error > -1.5;
-    }
-    kayak.step(1 / 60, keys);
+    tick++;
+    kayak.step(1 / 60, controls(state));
     state = update();
   };
   while (tick < Math.round(o.time * 60)) step();
   return { renderer, step, draw(target) {
-    const view = o.camera ?? follow(state, o.width / o.height, false, false, state.elapsed);
     renderer.render(target, view, { position: state.position, radius: 2.4, speed: state.speed }, state.elapsed);
   } };
 };

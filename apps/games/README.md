@@ -146,3 +146,15 @@ encoding. Use `frames` on a still to measure rendering independently.
 ```sh
 pnpm shoot shots '[{"name":"race","kayak":true,"time":13,"width":2560,"height":1440,"video":3}]'
 ```
+
+The `kayak: "eddy"` controller adds a sweep and reverse strokes at the boulder
+above the third ledge. Record it with `time: 50.5` and `video: 15`. The run
+still uses normal inputs from the start of the course.
+
+To reauthor the packed scenery run the following from the repository root.
+Blender generates the meshes, normals and triangle lists for the site.
+The committed export also goes into the optional offline download.
+
+```sh
+blender -b -t 4 --python-exit-code 1 -P libraries/engine/scenery/sculpt.py
+```

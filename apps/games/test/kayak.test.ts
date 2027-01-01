@@ -155,3 +155,22 @@ test("independent blade pointers survive keyboard overlap and release in either 
   controls.clear();
   assert.deepEqual(states.at(-1), drift);
 });
+
+test("capture line enters reverse flow, clears the big drop and finishes clean", async () => {
+  const { raceLine } = await import("../src/play/raceLine.ts");
+  const input = raceLine(true);
+  const boat = new Kayak();
+  let eddy = false, plunge = false;
+  for (let i = 0; i < 90 * 60; i++) {
+    const state = boat.frame();
+    const [x, , z] = state.position;
+    if (z > 329 && z < 336 && current(x,z)[2] < 0) eddy = true;
+    if (z > 352 && z < 361 && state.airborne) plunge = true;
+    if (state.finished) break;
+    boat.step(1 / 60, input(state));
+  }
+  const result = boat.frame();
+  assert.ok(eddy && plunge && result.finished);
+  assert.equal(result.passed, gates.length);
+  assert.equal(result.hits, 0);
+});

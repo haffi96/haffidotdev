@@ -1,18 +1,52 @@
+import { bakeTexture } from "@haffi/engine/gpu/device";
+import { noiseWgsl } from "@haffi/engine/gpu/noise.wgsl";
+import { scenery } from "@haffi/engine/world/scenery";
 import { current, height } from "./course.ts";
 import { normalize, qRotate } from "@haffi/engine/math";
 import type { Actor, ActorContext, Look } from "@haffi/engine/renderer";
 import { bakeFoam } from "@haffi/engine/water/water";
-import { banks, jets, mountains, surface } from "./gorge.ts";
+import { banks, forest, jets, mountains, surface } from "./gorge.ts";
 import type { KayakFrame } from "./physics.ts";
 import { riverWgsl } from "./river.wgsl.ts";
 
 export const riverLook: Look = {
-  grade: [1.02, 1.01, .97, 1.32],
-  sun: normalize([0.71, 0.69, 0.58]),
-  zenith: [0.038, 0.19, 0.48], horizon: [0.47, 0.68, 0.79], dusk: [0.95, 0.87, 0.72],
+  grade: [1.03, 1.01, .98, 1.26],
+  sun: normalize([0.52, 0.72, 0.67]),
+  zenith: [0.038, 0.19, 0.48], horizon: [0.36, 0.54, 0.69], dusk: [0.95, 0.87, 0.72],
   glow: [1.9, 1.54, 1.13], sunColor: [8.6, 7.1, 5.5], ambient: [0.32, 0.52, 0.65],
-  cloudCover: 0.59, seed: 5.52, haze: 0.003, exposure: 0.87,
+  cloudCover: 0.59, seed: 5.52, haze: 0.0041, exposure: 0.87,
 };
+
+// Bake rounded cobbles and the gravel between them. A continuous material
+// in metres lets the refraction ray move independently of surface ripples.
+function stones(c: ActorContext) {
+  const size = c.detail === 1 ? 1024 : 512;
+  return bakeTexture(c.gpu, { label: "Riverbed", width: size, height: size, format: "rgba8unorm",
+    code: noiseWgsl + `
+    fn bake(uv: vec2f) -> vec4f {
+      let warp = tileFbm(uv*13.,13.,4);
+      let p = uv*27. + vec2f(warp,warp*.53)*.28;
+      let cell = floor(p);
+      var nearest = 8.;
+      var tint = vec3f();
+      var gravel = vec2f();
+      for (var i=0; i<9; i++) {
+        let o = vec2f(f32(i%3),f32(i/3))-1.;
+        let h = hash2(wrap2(cell+o,27.));
+        let q = (fract(p)-o-.17-h*.66)*vec2f(1.+h.y*.48,1.);
+        let d = length(q) / (.26+.37*h.x);
+        if (d < nearest) {
+          nearest=d;
+          gravel=q;
+          tint=mix(vec3f(.145,.158,.138),vec3f(.61,.48,.31),h.x*h.y);
+        }
+      }
+      let f = tileFbm(uv*129.,129.,3);
+      let sand = vec3f(.065,.049,.036) * (1.+f);
+      let light = (.49+.54*sqrt(max(0.,1.-nearest*nearest)) + dot(gravel,vec2f(.71,.54)) + .34*f);
+      return vec4f(mix(sand,tint*light,smoothstep(1.,.72,nearest)),1.);
+    }` });
+}
 
 export async function createRiver(c: ActorContext): Promise<Actor & { update(s: KayakFrame): void }> {
   const { device, hdr } = c.gpu;
@@ -38,8 +72,8 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
       multisample: { count: mirror || casting ? 1 : c.samples },
     });
   };
-  const [land, wet, foam, cast, mirror, spray] = await Promise.all([
-    compile("terrain", "rock", false), compile("stream", "water", true), bakeFoam(c.gpu, 512),
+  const [land, wet, foam, bed, cast, mirror, spray] = await Promise.all([
+    compile("terrain", "rock", false), compile("stream", "water", true), bakeFoam(c.gpu, 512), stones(c),
     compile("occluder", "", false), compile("mirrored", "rock", false),
     device.createRenderPipelineAsync({
       layout: "auto", label: "River spray", primitive: { topology: "triangle-strip" },
@@ -62,10 +96,11 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
   const reflected = group(mirror, { 0: shared[0], 3: shared[3], 4: shared[4], ...sun });
   const shade = group(cast, { 0: shared[0] });
   const drops = group(spray, shared);
-  const particles = jets(device);
-  const water = group(wet, { ...shared, ...sun, 11: c.mirror.createView(), 12: c.skySampler, 1: c.sky.createView(), 2: c.skySampler, 5: c.shadow.createView(), 6: c.shadowSampler });
+  const particles = jets(device, c.detail);
+  const water = group(wet, { 8: bed.createView(), ...shared, ...sun, 11: c.mirror.createView(), 12: c.skySampler, 1: c.sky.createView(), 2: c.skySampler, 5: c.shadow.createView(), 6: c.shadowSampler });
+  const trees = await scenery(c,forest(c.detail),2,[32,144]);
   const mountain = mountains().bake(device);
-  const canyon = banks().bake(device);
+  const canyon = banks(c.detail).bake(device);
   const channel = surface().bake(device);
   return {
     update(s) {
@@ -102,16 +137,19 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
     prepare(queue) { queue.writeBuffer(boat, 0, data); },
     shadow() {},
     cast(pass) {
+      trees.cast(pass,z);
       pass.setPipeline(cast);
       pass.setBindGroup(0, shade);
       canyon(pass, z);
     },
     reflect(pass) {
+      trees.reflect(pass,z);
       pass.setPipeline(mirror);
       pass.setBindGroup(0, reflected);
       canyon(pass, z);
     },
     draw(pass) {
+      trees.draw(pass,z);
       pass.setPipeline(land);
       pass.setBindGroup(0, rock);
       canyon(pass, z);

@@ -59,14 +59,20 @@ struct Out {
   @location(2) colour: vec3f, @location(3) shine: f32
 }
 fn axes(b: Part) -> mat3x3f { return mat3x3f(b.x.xyz, b.y.xyz, b.z.xyz); }
+fn local(v: In) -> vec3f {
+  if (v.partData.y >= 0.) { return v.p; }
+  let t = smoothstep(.04,-.08,v.p.y);
+  let gust = sin(frame.wave.w*12.+v.p.x*21.+t*2.) * t * clamp(frame.board.w*.13,0.,1.);
+  return v.p+vec3f(.012*gust,.003*gust,-.013*gust);
+}
 @vertex fn vs(v: In) -> Out {
   let b = parts[u32(v.partData.x)];
-  let p = axes(b) * v.p + b.origin.xyz;
-  return Out(frame.viewProj * vec4f(p, 1.), p, axes(b) * v.n, v.colour, v.partData.y);
+  let p = axes(b) * local(v) + b.origin.xyz;
+  return Out(frame.viewProj * vec4f(p, 1.), p, axes(b) * v.n, v.colour, abs(v.partData.y));
 }
 @vertex fn depth(v: In) -> @builtin(position) vec4f {
   let b = parts[u32(v.partData.x)];
-  return frame.shadow * vec4f(axes(b) * v.p + b.origin.xyz, 1.);
+  return frame.shadow * vec4f(axes(b) * local(v) + b.origin.xyz, 1.);
 }
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let n = normalize(v.n);
@@ -76,7 +82,6 @@ fn axes(b: Part) -> mat3x3f { return mat3x3f(b.x.xyz, b.y.xyz, b.z.xyz); }
     if ((u32(v.clip.x) + u32(v.clip.y)) % 2u == 0u) { discard; }
     return vec4f(mix(vec3f(.045,.43,.51), vec3f(.57,.93,.95), fresnel), 1.);
   }
-  let sun = frame.sun.xyz;
   let q = frame.shadow * vec4f(v.p + n * .003, 1.);
   let uv = q.xy * vec2f(.5,-.5) + .5;
   let visible = textureSampleCompareLevel(shadowMap, compare, uv, q.z + .0002);

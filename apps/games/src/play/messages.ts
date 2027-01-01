@@ -14,7 +14,7 @@ import type { Controls } from "../surf/surfer.ts";
 export type QualityName = "low" | "medium" | "high";
 
 export type ShotOptions = {
-  kayak?: boolean;
+  kayak?: boolean | "eddy";
   /** Seconds of continuous play after time, sampled at 60 Hz. */
   video?: number;
   breakName?: BreakName;

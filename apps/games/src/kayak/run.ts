@@ -3,7 +3,7 @@ import { clamp, lerp, qRotate } from "@haffi/engine/math";
 import { QUALITY, Renderer, type View } from "@haffi/engine/renderer";
 import type { RiderId } from "@haffi/engine/rider/cast";
 import { createBoat } from "./boat.ts";
-import { bedHeight, center, halfWidth, height } from "./course.ts";
+import { bedHeight, center, halfWidth, height, rocks } from "./course.ts";
 import { Kayak, type KayakFrame } from "./physics.ts";
 import { createRiver, riverLook } from "./river.ts";
 import { RaceTape, readRun, type Run } from "./replay.ts";
@@ -12,7 +12,7 @@ import type { Mode, Notify, Session, Setup } from "./session.ts";
 const idle = { left: false, right: false, roll: false, back: false };
 type Craft = Awaited<ReturnType<typeof createBoat>>;
 
-export function follow(frame: KayakFrame, aspect: number, reduced: boolean, menu: boolean, time: number): View {
+function follow(frame: KayakFrame, aspect: number, reduced: boolean, menu: boolean, time: number): View {
   const [x, y, z] = frame.position;
   const narrow = clamp((1.4 - aspect) / 0.9, 0, 1);
   if (menu) {
@@ -30,16 +30,63 @@ export function follow(frame: KayakFrame, aspect: number, reduced: boolean, menu
   const aim = qRotate(frame.rotation, [0, 0, 1]);
   const bend = (center(z + 9) - center(z)) / 9;
   const dir = lerp(bend, aim[0], reduced ? 0.05 : 0.27);
-  const back = 4.12 + 0.18 * narrow;
+  const back = 3.51 + .59 * narrow;
   const ez = z - back;
   const margin = halfWidth(ez) - 0.75;
   const ex = center(ez) + clamp(x - back * dir - center(ez), -margin, margin);
-  const above = Math.max(lerp(bedHeight(x, z), y, reduced ? 0.12 : 0.38) + 1.95, bedHeight(ex, ez) + 1.65);
+  const above = Math.max(lerp(bedHeight(x, z), y, reduced ? 0.12 : 0.29) + 1.42, bedHeight(ex, ez) + 1.26);
   return {
     eye: [ex, above, ez],
-    target: [x + 2 * dir, lerp(y, bedHeight(x, z + 2), 0.42) + 0.54, z + 2],
-    fov: 0.82 + 0.38 * narrow + (reduced ? 0 : clamp((frame.speed - 6) * 0.013, 0, 0.08)),
+    up: [reduced ? 0 : .13 * Math.sin(frame.bank) + .047 * (aim[0]-bend), 1, 0],
+    target: [x + 2 * dir, lerp(y, bedHeight(x, z + 2), 0.42) + 0.59, z + 2],
+    fov: 0.81 + 0.44 * narrow + (reduced ? 0 : clamp((frame.speed - 6) * 0.013, 0, 0.08)),
   };
+}
+
+/** Damp the boom, not the subject, so the bow stays readable when the
+ * horizon disappears. Snap on rewind, scene changes and long seeks. */
+export class Chase {
+  #previous?: View;
+  #time = -1;
+  #air = false;
+  #impact = 0;
+  lens = 0;
+  track(s: KayakFrame, aspect: number, reduced = false, menu = false) {
+    const view = follow(s, aspect, reduced, menu, s.elapsed);
+    const dt = s.elapsed - this.#time;
+    const cut = dt < 0 || dt > .16 || reduced || menu;
+    if (cut) this.#impact = 0;
+    else if (this.#air && !s.airborne) this.#impact = clamp((s.speed-4)/5,0,1);
+    this.#impact *= Math.exp(-Math.max(0,dt)*4.1);
+    this.#air = s.airborne;
+    this.#time = s.elapsed;
+    this.lens = reduced ? 0 : Math.min(.56,Math.acos(Math.cos(s.bank))*.18+this.#impact*.41);
+    if (!cut && this.#previous) {
+      const old = this.#previous;
+      view.eye[0] = lerp(old.eye[0],view.eye[0],1-Math.exp(-dt*11));
+      view.eye[1] = Math.max(bedHeight(view.eye[0],view.eye[2])+.84,
+        lerp(old.eye[1],view.eye[1]-.37*this.#impact,1-Math.exp(-dt*12)));
+      view.target[1] = lerp(old.target[1],view.target[1],1-Math.exp(-dt*18));
+      view.fov = lerp(old.fov,view.fov,1-Math.exp(-dt*6));
+    }
+    // The stern can turn around a boulder while the boom is still above
+    // its upstream side. Raise the eye before the view crosses the crown.
+    if (!menu) {
+      const [x, y, z] = s.position;
+      const dx = view.eye[0] - x, dz = view.eye[2] - z;
+      for (const r of rocks) {
+        if (Math.abs(r.z-z) > 8) continue;
+        const t = clamp(((r.x-x)*dx + (r.z-z)*dz)/(dx*dx+dz*dz),.25,1);
+        const gap = Math.hypot(x+t*dx-r.x,z+t*dz-r.z);
+        const weight = clamp((r.radius*1.48+1.2-gap)/1.2,0,1);
+        const roof = bedHeight(r.x,r.z) + r.radius*1.1 + .36;
+        const clearance = y+.54+(roof-y-.54)/t;
+        view.eye[1] = lerp(view.eye[1],Math.max(view.eye[1],clearance),weight*weight*(3-2*weight));
+      }
+    }
+    this.#previous = menu ? undefined : view;
+    return view;
+  }
 }
 
 export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: Setup, notify: Notify): Promise<Session> {
@@ -100,6 +147,7 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
     paused = false;
     notify({ type: "ready", rider: chosen });
   };
+  const camera = new Chase();
   const gaps: number[] = [];
   const draw = (now: number) => {
     if (stopped) return;
@@ -138,8 +186,8 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
         renderer.actors.push(rival);
       }
     }
-    const view = follow(s, canvas.width / canvas.height, setup.reduced, mode === "menu", clock);
-    renderer.lens = setup.reduced ? 0 : Math.min(0.56, Math.acos(Math.cos(s.bank)) * 0.18);
+    const view = camera.track(s, canvas.width / canvas.height, setup.reduced, mode === "menu");
+    renderer.lens = camera.lens;
     renderer.render(ctx.getCurrentTexture().createView(), view, { position: s.position, radius: 2.4, speed: s.speed }, s.elapsed);
     if (gap > 0 && gap < 250) gaps.push(gap);
     if (now - adjusted > 500) {

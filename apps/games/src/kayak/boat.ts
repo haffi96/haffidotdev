@@ -96,6 +96,11 @@ function outfit(m: Equipment, who: Character) {
       .009 + (.145 * chest + .013 * Math.sin(a)) * Math.cos(u * Math.PI),
     ]);
     m.loft(jacket, 24, 14, strap, u => u > .75 && u < .87 ? lime : second, .07);
+    // Free tail on the buckle. Only the sewn end is rigid.
+    m.loft(jacket, 12, 8, (u,a) => p([
+      side*(.082 + .019*u + .014*Math.cos(a)), .041-.123*u,
+      -.151*chest-.005*Math.sin(a)-.024*u*u,
+    ]), t => t > .88 ? lime : ink, -.1);
     m.tube(jacket, p([0, .076, -.151 * chest]), p([.068 * side, .094, -.146 * chest]), .006, white);
   }
 

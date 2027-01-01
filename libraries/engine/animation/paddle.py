@@ -86,7 +86,7 @@ if "--create" in sys.argv:
         for frame, x, y, z, dip, yaw, feather, turn, lean, bend in frames:
             rig.location = (x, -z, y)
             rig.rotation_euler = (feather, dip, yaw)
-            rig["turn"], rig["lean"], rig["bend"] = turn, lean, bend
+            rig["turn"], rig["lean"], rig["bend"] = float(turn), float(lean), float(bend)
             for prop in ('location', 'rotation_euler', '["turn"]', '["lean"]', '["bend"]'):
                 rig.keyframe_insert(data_path=prop, frame=frame)
     bpy.ops.object.select_all(action='DESELECT')
@@ -102,7 +102,8 @@ for name in ("Stroke", "Reverse", "Brace"):
     action = bpy.data.actions[name]
     first, last = map(int, action.frame_range)
     lines.append(f"export const {name.lower()} = {{ fps: {bpy.context.scene.render.fps}, tracks: {{")
-    for c in action.fcurves:
+    curves = action.fcurves if hasattr(action, "fcurves") else action.layers[0].strips[0].channelbags[0].fcurves
+    for c in curves:
         key = {"location": ("x", "z", "y"), "rotation_euler": ("feather", "dip", "yaw")}.get(c.data_path)
         channel = key[c.array_index] if key else c.data_path[2:-2]
         samples = [round(c.evaluate(f) * (-1 if channel == "z" else 1), 5) or 0 for f in range(first, last + 1)]

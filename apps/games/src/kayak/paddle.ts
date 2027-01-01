@@ -41,17 +41,20 @@ export function paddle(pose: Pose, s: KayakFrame): Fitting[] {
   }
   // Breathe through consecutive strokes so stopping never pops into an idle pose.
   const breath = Math.sin(s.elapsed * 2.28) * (1 - braceWeight);
-  a.lean += .015 * breath;
+  const pitch = qRotate(s.rotation,Z)[1];
+  const plunge = smoothstep(.12,.58,-pitch) * (1-braceWeight);
+  a.lean += .015 * breath - .14 * plunge;
+  a.bend -= .29 * Math.sin(s.bank) * (1-braceWeight);
   a.y += .007 * breath;
   const local = (v: Vec3) => qRotate(s.rotation, v);
   const turn = (yaw: number, lean: number, bend: number) =>
     qMul(s.rotation, qMul(qAxis(Y, yaw), qMul(qAxis(Z, bend), qAxis(X, lean))));
   pose.position[0] = add(s.position, local([0, .082, -.16]));
-  pose.rotation[0] = s.rotation;
+  pose.rotation[0] = turn(a.turn*.17,0,a.bend*.23);
   pose.set(jointIndex("spine"), turn(a.turn * .35, a.lean * .65, a.bend * .5));
   pose.set(chest, turn(a.turn, a.lean, a.bend));
   pose.set(jointIndex("neck"), turn(a.turn * .6, a.lean * .6, a.bend));
-  pose.set(head, turn(a.turn * .24, a.lean * .36, a.bend * .54));
+  pose.set(head, turn(a.turn * .19, a.lean * .31 - .21*plunge, a.bend * .45));
   for (let i = 1; i <= 3; i++) pose.set(head + i, pose.rotation[head]!);
 
   const shaft = turn(a.yaw, a.feather, -a.dip);
