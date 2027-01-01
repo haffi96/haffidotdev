@@ -112,12 +112,17 @@ const turned = (roll: () => number, tilt: number): Quat =>
   qMul(qAxis([roll() - 0.5, 0, roll() - 0.5], (roll() - 0.5) * 2 * tilt), qAxis([0, 1, 0], roll() * Math.PI * 2));
 const pick = <T>(list: readonly T[], r: number) => list[Math.min(list.length - 1, Math.floor(r * list.length))]!;
 
+/** Pieces of cliff from the kit: how far each reaches sideways and down from its middle, as a share of its size. */
+const CRAGS = [{ model: "crag0", reach: 0.57, foot: 1 }, { model: "crag1", reach: 0.54, foot: 1 }, { model: "crag2", reach: 1.01, foot: 0.6 }] as const;
+
 export function dressing(): Placement[] {
   const roll = random(117);
   const out: Placement[] = [];
   const boulders = ["boulder0", "boulder1", "boulder2", "boulder3"] as const;
   const grey = (): Vec3 => { const v = 0.78 + roll() * 0.44; return [v * (0.97 + roll() * 0.09), v, v * (0.95 + roll() * 0.08)]; };
   const green = (): Vec3 => { const v = 0.65 + roll() * 0.51; return [v * (0.7 + roll() * 0.55), v, v * (0.86 + roll() * 0.49)]; };
+  // Bushes by the water run from olive to grey-green, duller than the conifers behind them.
+  const willow = (): Vec3 => { const [r, v, b] = green(); return [r * 0.72, v * 0.57, b * 0.82]; };
 
   // The ones that count: each stands exactly where the hull will hit it.
   for (const r of rocks) {
@@ -148,7 +153,10 @@ export function dressing(): Placement[] {
       const level = roll(), size = (1.9 + roll() * 3.1) * (0.6 + 0.5 * c);
       const p = shore(at, side, foot + run * (0.15 + 0.85 * level) + size * 0.12);
       p[1] = Math.min(p[1], p[1] - size * 0.2 + top * 0.03);
-      out.push({ model: pick(["crag0", "crag1", "crag2"] as const, roll()), position: p, rotation: turned(roll, 0.16), scale: size, tint: grey() });
+      const crag = pick(CRAGS, roll());
+      // One whose foot comes down to the water stands back, so that the hull never passes through it.
+      if (p[1] - crag.foot * size < bedHeight(p[0], at) + 2.8) p[0] += side * Math.max(0, crag.reach * size - 0.4 - side * (p[0] - center(at)) + halfWidth(at));
+      out.push({ model: crag.model, position: p, rotation: turned(roll, 0.16), scale: size, tint: grey() });
     }
     // Trees crowd the rims and thin out down the gentler banks.
     for (let z = START; z < END; z += 0.5) {
@@ -166,7 +174,7 @@ export function dressing(): Placement[] {
       const d = 1 + roll() ** 1.5 * 12, slope = (bank(at, side, d + 0.4) - bank(at, side, d - 0.4)) / 0.8;
       if (slope > 1.7 || (c > 0.6 && d < foot)) continue;
       const fern = roll() < 0.62;
-      out.push({ model: fern ? "fern" : "shrub", position: shore(at, side, d), rotation: turned(roll, 0.25), scale: fern ? 0.55 + roll() * 0.7 : 0.7 + roll() * 1.3, tint: green() });
+      out.push({ model: fern ? "fern" : "shrub", position: shore(at, side, d), rotation: turned(roll, 0.25), scale: fern ? 0.55 + roll() * 0.7 : 0.7 + roll() * 1.3, tint: willow() });
     }
     for (let z = START + 12; z < END; z += 23) {
       const at = z + roll() * 14;
@@ -185,6 +193,20 @@ export function dressing(): Placement[] {
   }
   return out;
 }
+
+/** Strokes of each numeral as points from -1 to 1, x to the right and y up. */
+const NUMERALS: readonly (readonly (readonly number[])[])[] = [
+  [[0, 1, -0.43, 0.9, -0.78, 0.62, -0.97, 0.22, -0.97, -0.22, -0.78, -0.62, -0.43, -0.9, -0, -1, 0.43, -0.9, 0.78, -0.62, 0.97, -0.22, 0.97, 0.22, 0.78, 0.62, 0.43, 0.9, 0, 1]],
+  [[-0.6, 0.55, 0.1, 1, 0.1, -1]],
+  [[-0.87, 0.59, -0.71, 0.79, -0.43, 0.93, -0.09, 1, 0.27, 0.97, 0.59, 0.87, 0.81, 0.69, 0.9, 0.48, 0.85, 0.26, -0.95, -1, 1, -1]],
+  [[-0.79, 0.81, -0.43, 0.96, 0.02, 1, 0.43, 0.9, 0.72, 0.7, 0.8, 0.45, 0.66, 0.2, 0.33, 0.02, -0.1, -0.04, -0.1, 0, 0.42, -0.06, 0.8, -0.24, 0.95, -0.48, 0.83, -0.73, 0.47, -0.92, -0.03, -1, -0.55, -0.95, -0.96, -0.79]],
+  [[0.5, -1, 0.5, 1, -1, -0.35, 1, -0.35]],
+  [[0.85, 1, -0.7, 1, -0.85, 0.12, -0.7, 0.13, -0.25, 0.23, 0.24, 0.21, 0.66, 0.05, 0.9, -0.2, 0.93, -0.49, 0.74, -0.75, 0.36, -0.94, -0.12, -1, -0.59, -0.93, -0.96, -0.74]],
+  [[0.6, 1, -0.55, 0.25, -0.82, -0.1, -0.54, 0.1, -0.14, 0.19, 0.28, 0.17, 0.65, 0.04, 0.88, -0.18, 0.95, -0.44, 0.82, -0.7, 0.54, -0.9, 0.14, -0.99, -0.28, -0.97, -0.65, -0.84, -0.88, -0.62, -0.95, -0.36, -0.82, -0.1]],
+  [[-0.95, 1, 0.95, 1, -0.3, -1]],
+  [[0, 0, 0.4, 0.07, 0.69, 0.25, 0.8, 0.5, 0.69, 0.75, 0.4, 0.93, 0, 1, -0.4, 0.93, -0.69, 0.75, -0.8, 0.5, -0.69, 0.25, -0.4, 0.07, -0, 0, 0, 0, 0.5, -0.07, 0.87, -0.25, 1, -0.5, 0.87, -0.75, 0.5, -0.93, 0, -1, -0.5, -0.93, -0.87, -0.75, -1, -0.5, -0.87, -0.25, -0.5, -0.07, -0, 0]],
+  [[-0.6, -1, 0.55, -0.25, 0.82, 0.1, 0.95, 0.36, 0.88, 0.62, 0.65, 0.84, 0.28, 0.97, -0.14, 0.99, -0.54, 0.9, -0.82, 0.7, -0.95, 0.44, -0.88, 0.18, -0.65, -0.04, -0.28, -0.17, 0.14, -0.19, 0.54, -0.1, 0.82, 0.1]],
+];
 
 /** Slalom poles on wires strung bank to bank, as on a real course. Points carry position, kind, normal and colour.
  * Kind is the gate's number. Poles swing, so each point also knows how far it hangs below the wire. */
@@ -223,17 +245,18 @@ export function slalom() {
       const pin = x + side * (half - 0.07);
       tube([pin, y, z], [pin, mid + 0.22, z], 0.014, dark, gate, y);
     }
-    // Three bars and two pairs of uprights, raised slightly above the coloured face.
-    const masks = [119, 36, 93, 109, 46, 107, 123, 37, 127, 111];
-    for (let i = 0; i < digits.length; i++) {
-      const mask = masks[Number(digits[i])]!;
-      const cx = x + ((digits.length - 1) / 2 - i) * 0.236;
-      for (let bit = 0; bit < 7; bit++) {
-        if (!(mask & (1 << bit))) continue;
-        const bar = bit % 3 === 0;
-        const dx = bar ? 0 : bit % 3 === 1 ? 0.069 : -0.069;
-        const dy = bar ? 0.15 - 0.05 * bit : bit < 3 ? 0.075 : -0.075;
-        box([cx + dx, mid + dy, z], bar ? 0.091 : 0.022, bar ? 0.022 : 0.075, white, gate, y, 0.032);
+    // Painted numerals, turned to read from either side.
+    for (const s of sides) for (let i = 0; i < digits.length; i++) for (const line of NUMERALS[Number(digits[i])]!) {
+      const middle = (i - (digits.length - 1) / 2) * 0.215;
+      const at = (k: number): [number, number] => [x + s * (middle + line[k * 2]! * 0.075), mid + line[k * 2 + 1]! * 0.145];
+      for (let k = 1; k * 2 < line.length; k++) {
+        const [ax, ay] = at(k - 1), [bx, by] = at(k), l = Math.hypot(bx - ax, by - ay) || 1;
+        const ux = (bx - ax) / l * 0.021, uy = (by - ay) / l * 0.021;
+        // Each stroke runs on a little, which closes the joints.
+        const ex = ux * 0.35, ey = uy * 0.35;
+        const ids = [[ax - ex - uy, ay - ey + ux], [ax - ex + uy, ay - ey - ux], [bx + ex - uy, by + ey + ux], [bx + ex + uy, by + ey - ux]]
+          .map(([px, py]) => point([px!, py!, z + s * 0.03], [0, 0, s], white, gate, y - py!));
+        triangles.push(ids[0]!, ids[1]!, ids[2]!, ids[2]!, ids[1]!, ids[3]!);
       }
     }
   };

@@ -31,22 +31,37 @@ const skyAirWgsl = skyLookupWgsl + "fn hazeOf(d: vec3f) -> vec3f { return mix(fr
 /** Height, slope and tone of weathered rock, and of river pebbles. Both tile. */
 export const bakeStone = (gpu: Gpu, size = 1024) => bakeTexture(gpu, {
   label: "stone", width: size, height: size, format: "rgba8unorm", code: noiseWgsl + /* wgsl */ `
+// Rock breaks along planes. Every cell is a flat face with a tilt, a depth and a tone of its own, set hard against the next.
+fn faces(p: vec2f, period: vec2f, seed: f32) -> vec4f {
+  let i = floor(p); let f = p - i; var a = 9.0; var b = 9.0; var face = vec3f(0.0);
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let o = vec2f(f32(x), f32(y)); let q = i + o; let id = q - floor(q / period) * period + seed;
+    let r = hash2(id); let to = o + 0.1 + 0.8 * r - f;
+    // Nearer to a box than to a circle: joints in rock meet at right angles.
+    let d = max(abs(to.x), abs(to.y)) + 0.35 * min(abs(to.x), abs(to.y));
+    if (d < a) { b = a; a = d; let k = hash2(id + 37.0); face = vec3f(k.x, dot(to, hash2(id + 71.0) - 0.5), k.y); } else if (d < b) { b = d; }
+  } }
+  // Neighbours meet at the joint, so that a break shows as two lit planes and not as a bright hairline.
+  return vec4f(face * vec3f(1.0, smoothstep(0.0, 0.3, b - a), 1.0), b - a);
+}
 fn h(uv: vec2f) -> f32 {
-  let warp = vec2f(tileFbm(uv * 4.0, 4.0, 4), tileFbm(uv * 4.0 + 1.7, 4.0, 4));
-  let broad = tileFbm(uv * 3.0 + warp * 0.5, 3.0, 6);
-  let c = cells(uv * 5.0 + warp * 0.9, 5.0);
-  let f = cells(uv * 13.0 + warp * 1.6, 13.0);
-  // Joints: thin, dark and broken, not a full net.
-  let joint = (1.0 - smoothstep(0.0, 0.05, c.y - c.x)) * smoothstep(-0.1, 0.25, warp.x + 0.1);
-  let chip = (1.0 - smoothstep(0.0, 0.1, f.y - f.x)) * smoothstep(0.0, 0.3, warp.y);
-  let bed = abs(fract(uv.y * 7.0 + warp.x * 0.8) - 0.5) * 2.0;
-  return 0.54 + broad * 0.62 + (c.x - 0.4) * 0.3 - joint * 0.3 - chip * 0.16 + (bed - 0.5) * 0.12 + (f.x - 0.4) * 0.1 + tileFbm(uv * 40.0, 40.0, 3) * 0.13;
+  let warp = vec2f(tileFbm(uv * 3.0, 3.0, 5), tileFbm(uv * 3.0 + 1.7, 3.0, 5));
+  let broad = tileFbm(uv * 2.0 + warp * 0.3, 2.0, 5);
+  // Beds lie flat, so the blocks are wider than they are tall.
+  let block = faces(uv * vec2f(3.0, 5.0) + warp * 0.35, vec2f(3.0, 5.0), 0.0);
+  let slab = faces(uv * vec2f(8.0, 13.0) + warp * 0.8, vec2f(8.0, 13.0), 11.0);
+  let chip = faces(uv * vec2f(23.0, 31.0) + warp * 1.9, vec2f(23.0, 31.0), 23.0);
+  let worn = smoothstep(-0.25, 0.3, broad);
+  let crack = (1.0 - smoothstep(0.0, 0.035, block.w)) * smoothstep(-0.05, 0.3, warp.x + 0.12);
+  return broad * 0.5 + block.y * 1.5 + slab.y * 0.72 * (0.35 + 0.65 * worn)
+    + chip.y * 0.27 * worn - crack * 0.1 + tileFbm(uv * 44.0, 44.0, 4) * 0.075;
 }
 fn bake(uv: vec2f) -> vec4f {
   let e = 1.0 / ${size}.0;
-  let a = h(uv); let dx = h(uv + vec2f(e, 0.0)) - a; let dy = h(uv + vec2f(0.0, e)) - a;
-  let n = vec2f(dx, dy) * 26.0;
-  return vec4f(clamp(a, 0.0, 1.0), clamp(0.5 - n.x, 0.0, 1.0), clamp(0.5 - n.y, 0.0, 1.0), 0.5 + tileFbm(uv * 2.0 + 7.0, 2.0, 5) * 0.9);
+  let a = h(uv); let dx = h(uv + vec2f(e, 0.0)) - h(uv - vec2f(e, 0.0)); let dy = h(uv + vec2f(0.0, e)) - h(uv - vec2f(0.0, e));
+  var n = vec2f(dx, dy) * 27.0;
+  n /= 1.0 + 1.3 * length(n);
+  return vec4f(clamp(0.6 + a * 0.4, 0.0, 1.0), clamp(0.5 - n.x, 0.0, 1.0), clamp(0.5 - n.y, 0.0, 1.0), 0.5 + tileFbm(uv * 2.0 + 7.0, 2.0, 5) * 0.9);
 }` });
 
 export const bakePebbles = (gpu: Gpu, size = 1024) => bakeTexture(gpu, {
@@ -241,7 +256,9 @@ struct Tri { value: vec4f, n: vec3f }
 fn onto(axis: i32, v: vec3f) -> vec2f { return select(select(v.xy, v.xz, axis == 1), v.zy, axis == 0); }
 // Projects a map along the two axes that face it best and blends, so that cliffs never stretch it.
 fn wrapped(map: texture_2d<f32>, p: vec3f, dx: vec3f, dy: vec3f, n: vec3f, scale: f32, bump: f32) -> Tri {
-  let a = abs(n);
+  // Where the smoothed normal leans well away from the triangle itself, go by the triangle, or the map would smear.
+  let face = normalize(cross(dx, dy) + vec3f(0.0, 1e-12, 0.0)); let agree = dot(face, n);
+  let a = abs(normalize(mix(face * select(-1.0, 1.0, agree >= 0.0), n, smoothstep(0.55, 0.85, abs(agree)))));
   let first = select(select(2, 1, a.y > a.z), 0, a.x > a.y && a.x > a.z);
   let least = select(select(2, 1, a.y < a.z), 0, a.x < a.y && a.x < a.z);
   let second = select(3 - first - least, (first + 1) % 3, first == least);
@@ -318,7 +335,14 @@ fn shade(v: Out, facing: bool) -> vec4f {
     let bark = v.look.rgb * v.tint.rgb * (0.45 + 0.85 * fine.value.r);
     return vec4f(air(lit(bark, N, v.p, n, cavity, 0.85, 0.3, shadow), v.p), 1.0);
   }
-  var c = mix(${rgb(k.stone)}, ${rgb(k.warm)}, smoothstep(0.35, 0.72, broad.value.a + 0.2 * (fine.value.a - 0.5))) * (0.34 + 0.55 * fine.value.r + 0.5 * broad.value.r) * v.tint.rgb;
+  var c = mix(${rgb(k.stone)}, ${rgb(k.warm)}, smoothstep(0.35, 0.72, broad.value.a + 0.2 * (fine.value.a - 0.5))) * (0.44 + 0.66 * fine.value.r + 0.56 * broad.value.r) * v.tint.rgb;
+  // Seeping water darkens steep faces in streaks that run straight down.
+  if (FINE || away < 60.0) {
+    let across = select(v.p.x, v.p.z, abs(n.x) > abs(n.z));
+    let run = vec2f(across * 0.11, v.p.y * 0.007); let slip = select(dx.xy, dx.zy, abs(n.x) > abs(n.z)); let drop = select(dy.xy, dy.zy, abs(n.x) > abs(n.z));
+    let stain = textureSampleGrad(stoneMap, repeat, run, slip * vec2f(0.11, 0.007), drop * vec2f(0.11, 0.007));
+    c *= mix(vec3f(1.0), vec3f(0.5, 0.52, 0.56), smoothstep(0.55, 0.78, stain.a) * smoothstep(0.55, 0.2, abs(n.y)) * (0.55 + 0.45 * fine.value.r));
+  }
   // Pale lichen in patches.
   c = mix(c, vec3f(0.34, 0.35, 0.3), smoothstep(0.62, 0.8, fine.value.a * 0.6 + broad.value.r * 0.45) * 0.42);
   var open = cavity; var rough = 0.78; var shine = 0.35; var plants = 0.0; var snow = 0.0; var wet = 0.0;

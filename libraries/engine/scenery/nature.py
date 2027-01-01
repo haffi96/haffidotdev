@@ -9,7 +9,7 @@ import json, math, struct, sys
 from pathlib import Path
 import bpy
 import numpy as np
-from mathutils import Vector, noise
+from mathutils import Matrix, Vector, noise
 from mathutils.kdtree import KDTree
 
 HERE = Path(__file__).resolve().parent
@@ -76,9 +76,37 @@ def rng(seed): return np.random.default_rng(seed)
 
 # ---- Stone ---------------------------------------------------------------------------------
 
-def stone(seed, squash=(1, 1, 1), cuts=17, rough=.16, strata=0.0, triangles=900):
-    """A block split along joints, its edges worn round, then weathered. Detail finer than the
-    triangles comes from the shader. Normals come from the dense sculpt, not from the triangles."""
+def split(seed, d, girth, height, blocks):
+    """How far a cliff reaches along each direction `d`: a stack of blocks that share their joints, as
+    bedded rock does, each pushed out or set back from its neighbours."""
+    r = rng(seed)
+    dip, strike = r.uniform(.07, .17), r.uniform(0, math.tau)
+    reach = np.zeros(len(d))
+    z = -height
+    beds = []
+    while z < height:
+        thick = r.uniform(.24, .62); beds.append((z, min(height, z + thick))); z += thick
+    for low, high in beds:
+        # Each bed steps back a little further than the one below it.
+        waist = 1 - .34 * max(0, (low + high) / 2 / height) ** 1.5
+        for _ in range(blocks):
+            a = r.uniform(0, math.tau)
+            c = np.array([math.cos(a) * girth[0] * .46 * waist, math.sin(a) * girth[1] * .46 * waist, (low + high) / 2])
+            h = np.array([girth[0] * r.uniform(.3, .56) * waist, girth[1] * r.uniform(.34, .6) * waist, (high - low) / 2 * r.uniform(1, 1.16)])
+            yaw = r.normal(0, .09) + .2
+            turn = np.array(Matrix.Rotation(yaw, 3, "Z") @ Matrix.Rotation(dip + r.normal(0, .025), 3, Vector((math.cos(strike), math.sin(strike), 0))))
+            q, o = d @ turn, -c @ turn
+            with np.errstate(divide="ignore"):
+                t0, t1 = (-h - o) / q, (h - o) / q
+            near, far = np.minimum(t0, t1).max(1), np.maximum(t0, t1).min(1)
+            reach = np.where((far > near) & (far > 0), np.maximum(reach, far), reach)
+    return np.maximum(reach, .3)
+
+
+def stone(seed, squash=(1, 1, 1), cuts=17, rough=.16, strata=0.0, triangles=900, worn=46.0, blocks=0):
+    """A block split along joints, its edges worn a little, then weathered. Detail finer than the
+    triangles comes from the shader. Normals come from the dense sculpt, not from the triangles.
+    With `blocks`, a piece of cliff with that many blocks to a bed."""
     r = rng(seed)
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=6, radius=1)
     o = bpy.context.object
@@ -91,11 +119,12 @@ def stone(seed, squash=(1, 1, 1), cuts=17, rough=.16, strata=0.0, triangles=900)
     planes /= np.linalg.norm(planes, axis=1, keepdims=True)
     reach = r.uniform(.66, 1.0, cuts)
     dots = np.maximum(d @ planes.T, 1e-3)
-    k = 26.0
+    k = worn
     # A soft minimum wears the edges round.
     radius = -np.log(np.exp(-k * np.minimum(reach / dots, 3)).sum(1) + math.exp(-k * 1.25)) / k
     offset = Vector(r.uniform(-40, 40, 3))
-    p = d * radius[:, None] * np.array(squash)
+    if blocks: p = d * split(seed, d, squash, squash[2], blocks)[:, None]
+    else: p = d * radius[:, None] * np.array(squash)
     push = np.empty(len(p))
     for i, q in enumerate(p):
         v = Vector(q) + offset
@@ -117,7 +146,7 @@ def stone(seed, squash=(1, 1, 1), cuts=17, rough=.16, strata=0.0, triangles=900)
     bpy.ops.object.modifier_apply(modifier=mod.name)
     m = Mesh()
     for v in o.data.vertices:
-        near = tree.find_n(v.co, 6)
+        near = tree.find_n(v.co, 3)
         n = sum((Vector(normals[i]) for _, i, _ in near), Vector())
         shade = float(np.mean([hollow[i] for _, i, _ in near]))
         m.point(v.co, n, (0, 0), (shade,) * 3, STONE)
@@ -373,9 +402,9 @@ def show(mesh, name, material):
 
 
 meshes = {
-    "boulder0": stone(11, (1, .86, .72)), "boulder1": stone(12, (1.05, .8, .62), 13), "boulder2": stone(13, (.92, 1, .8), 21, .2),
-    "boulder3": stone(14, (1.2, .74, .55), 15, .13), "cobble0": stone(15, (1, .84, .6), 30, .07, triangles=130), "cobble1": stone(16, (1, .72, .55), 24, .08, triangles=130),
-    "crag0": stone(21, (1, .7, 1.5), 19, .17, .05, 1900), "crag1": stone(22, (.85, .75, 1.7), 23, .19, .065, 1900), "crag2": stone(23, (1.35, .7, 1.1), 17, .2, .05, 1900),
+    "boulder0": stone(11, (1, .86, .72), rough=.1), "boulder1": stone(12, (1.05, .8, .62), 13, .1), "boulder2": stone(13, (.92, 1, .8), 21, .13),
+    "boulder3": stone(14, (1.2, .74, .55), 15, .09), "cobble0": stone(15, (1, .84, .6), 30, .07, triangles=130), "cobble1": stone(16, (1, .72, .55), 24, .08, triangles=130),
+    "crag0": stone(21, (.84, .58, 1.5), rough=.055, triangles=1900, blocks=4), "crag1": stone(22, (.85, .75, 1.7), rough=.06, triangles=1900, blocks=5), "crag2": stone(23, (1.35, .66, .68), rough=.05, triangles=1900, blocks=5),
     "log": log(4), "fern": clump(6, "fern", 6, .9, .45), "shrub": clump(7, "shrub", 5, .9, .22),
 }
 trees = {"spruce": (31, 36, .185, .06, .42, 1.0), "fir": (32, 31, .235, .05, .22, 1.1), "pine": (33, 21, .22, .36, -.06, .95)}
