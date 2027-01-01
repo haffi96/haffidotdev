@@ -105,6 +105,8 @@ body {
 .logbook::backdrop { background: #071a2bab; backdrop-filter: blur(6px); }
 
 .hub {
+  display: flex;
+  flex-direction: column;
   max-width: 90rem;
   min-height: 100%;
   margin: auto;

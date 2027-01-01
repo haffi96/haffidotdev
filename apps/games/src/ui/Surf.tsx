@@ -288,8 +288,8 @@ export const Surf = () => {
     setGear(next);
     session?.send({ type: "rider", id, gear: next });
   };
-  const changeBreak = (direction: number) => {
-    const next = BREAKS[(BREAKS.indexOf(spot()) + BREAKS.length + direction) % BREAKS.length]!;
+  const changeBreak = (next: BreakName) => {
+    if (next === spot()) return;
     const url = new URL(location.href);
     url.searchParams.set("break", next);
     history.replaceState(null, "", url);
@@ -469,29 +469,23 @@ export const Surf = () => {
             <svg width="24" height="16" viewBox="0 0 24 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" class="text-marigold">
               <path d="M1 13C8 13 8 2 16 2c3 0 5 2 6 4-7-2-8 7 1 7M5 14c4 0 6-5 7-6" />
             </svg>
-            <span class="text-marigold">{beach().height} m</span>
             <span>{beach().description}</span>
             <Show when={record() > 0}><span class="border-l border-cream/40 pl-2 text-xs">Best {record().toLocaleString("en")}</span></Show>
           </div>
-          <div class="mt-2 flex items-center gap-3 sm:gap-6">
-            <h1 class="display text-[clamp(2rem,11.8vw,6rem)]">{beach().name}</h1>
-            <nav aria-label="Choose a surf break" class="flex shrink-0 gap-1">
-              <For each={[-1, 1]}>
-                {(dir) => (
-                  <button type="button" class="grid size-11 place-items-center bg-cream/15 backdrop-blur-sm hover:bg-marigold hover:text-deep"
-                    aria-label={dir < 0 ? "Previous break" : "Next break"} onClick={() => changeBreak(dir)}>
-                    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d={dir < 0 ? "M13 3l-7 7 7 7" : "M7 3l7 7-7 7"} />
-                    </svg>
-                  </button>
-                )}
-              </For>
-            </nav>
+          <h1 class="display mt-2 text-[clamp(2rem,11.8vw,6rem)]">{beach().name}</h1>
+          <div role="group" aria-label="Choose a break" class="mt-4 grid max-w-2xl grid-cols-3 gap-px">
+            <For each={BREAKS}>{id =>
+              <button type="button" aria-pressed={spot() === id ? "true" : "false"} onClick={() => changeBreak(id)}
+                class={["min-h-11 border-t-3 px-2.5 py-2.5 text-left backdrop-blur-sm transition-colors sm:px-4", spot() === id ? "border-marigold bg-deep/80" : "border-transparent bg-cream/15 hover:bg-cream/25"]}>
+                <span class="block whitespace-nowrap text-[0.8125rem] font-bold sm:text-base">{BREAK_INFO[id].name}</span>
+                <span class="mt-0.5 block whitespace-nowrap text-xs tabular-nums sm:text-sm">{BREAK_INFO[id].height} m <span class="ml-1 text-marigold">★ {completed(career, challenges[id])}/3</span></span>
+              </button>}
+            </For>
           </div>
           <div class="mt-3 flex gap-2">
             <button type="button" class={button} onClick={() => setLogbook(true)}>
               Surf log · <span class="text-marigold">★ {stars()}</span>
-              <span class="ml-2 border-l border-cream/25 pl-2">{completed(career, challenges[spot()])}/3 here</span>
+              <span class="ml-2 border-l border-cream/25 pl-2">Level {level()}</span>
             </button>
             <replay.Button class={button} />
           </div>
