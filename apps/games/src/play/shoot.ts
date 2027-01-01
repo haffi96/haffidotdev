@@ -27,6 +27,7 @@ const studio = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   const renderer = await Renderer.create(gpu, { quality, look: { ...emeraldBay, sun: normalize([0.62, 0.5, 0.66]) }, output: "rgba8unorm" });
   const id = o.rider ?? "woman";
   const rider = await Rider.create(renderer.context, CAST[id], await loadRider(id));
+  rider.equip(o.gear);
   renderer.actors.push(rider);
   const { crouch = 0.4, lean = 0, side = 1, bind } = o.stance ?? {};
   const angle = ((o.turntable ?? 0) * Math.PI) / 180;
@@ -57,7 +58,7 @@ const sea = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
 };
 
 const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt }: NonNullable<ShotOptions["ride"]>): Promise<Frame> => {
-  const game = await Game.build(gpu, "rgba8unorm", { breakName: o.breakName, rider: o.rider ?? "woman", quality: o.quality ?? "high", scale: o.scale ?? 1, emit: () => {} });
+  const game = await Game.build(gpu, "rgba8unorm", { breakName: o.breakName, rider: o.rider ?? "woman", gear: o.gear, quality: o.quality ?? "high", scale: o.scale ?? 1, emit: () => {} });
   if (ocean) game.play(true, true);
   else game.playing = true;
   game.camera(camera);

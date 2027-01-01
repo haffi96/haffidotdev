@@ -42,12 +42,12 @@ const bubbles = (context: BaseAudioContext) => {
   return buffer;
 };
 
-export const surfMix = (context: BaseAudioContext) => {
+export const surfMix = (context: BaseAudioContext, destination: AudioNode = context.destination) => {
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -10;
   limiter.knee.value = 6;
   limiter.ratio.value = 10;
-  limiter.connect(context.destination);
+  limiter.connect(destination);
   const wash = soundBank(limiter, noise(context, 430), 204);
   const foam = soundBank(limiter, bubbles(context), 52);
   const surf = wash.layer(175, 0.65, -0.45);

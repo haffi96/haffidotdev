@@ -63,7 +63,7 @@ export const listen = (pad: HTMLElement, jump: HTMLElement, change: (c: Controls
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || (!KEYS[e.code] && e.code !== "Space")) return;
     // Arrow keys still move between choices in the menu.
-    if (e.target instanceof HTMLInputElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
     if (e.code === "Space") {
       // Space still presses a focused button.
       if (e.target instanceof HTMLButtonElement) return;

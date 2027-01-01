@@ -8,7 +8,8 @@ export const command = (game: Game, c: GameCommand) => {
     case "controls": game.controls = c.controls; break;
     case "resize": game.resize(c.width, c.height); break;
     case "camera": game.camera(c.name); break;
-    case "rider": void game.choose(c.id); break;
+    case "rider": void game.choose(c.id, c.gear); break;
+    case "replay": game.replay(c.action); break;
     case "play": game.play(c.on, c.ocean); break;
     case "paddle": game.paddle(); break;
     case "teach": game.teach(c.on); break;

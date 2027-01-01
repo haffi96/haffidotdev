@@ -2,7 +2,12 @@ import { readCareer, SurfLog, challenges, completed } from "../surf/career.ts";
 import { Logbook } from "./Logbook.tsx";
 import { SPACING } from "@haffi/engine/surface/swell";
 import { audioSession } from "@haffi/engine/audio/sound";
-import type { RiderId } from "@haffi/engine/rider/cast";
+import { CAST, RIDER_IDS, type RiderId } from "@haffi/engine/rider/cast";
+import { GEAR_UNLOCKS, type Gear } from "@haffi/engine/rider/gear";
+import { Benchmark } from "@haffi/engine/gpu/benchmark";
+import { levelFor } from "@haffi/engine/progress";
+import { GearRoom, saveGear, readGear } from "./GearRoom.tsx";
+import { createReplays } from "./Replays.tsx";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { startSession, type Session } from "../play/host.ts";
 import type { GameEvent, QualityName, Stats } from "../play/messages.ts";
@@ -17,7 +22,6 @@ import { surfMix } from "../surf/sound.ts";
 import { listen } from "./input.ts";
 import { HowToPlay, LessonCard } from "./Teach.tsx";
 
-const RIDERS: { id: RiderId; name: string }[] = [{ id: "woman", name: "Woman" }, { id: "man", name: "Man" }];
 const QUALITIES: QualityName[] = ["low", "medium", "high"];
 const CAMERA_NAMES: Record<(typeof CAMERAS)[number], string> = { chase: "Chase", ahead: "From ahead", beach: "From the water" };
 
@@ -51,11 +55,21 @@ export const Surf = () => {
   const audio = audioSession(surfMix);
   const [sound, setSound] = createSignal(saved("surfSound", ["on", "off"], "on") === "on");
   const [problem, setProblem] = createSignal("");
-  const [rider, setRider] = createSignal<RiderId>(saved("rider", ["woman", "man"], "woman"));
+  const [rider, setRider] = createSignal<RiderId>(saved("rider", RIDER_IDS, "woman"));
   const requested = new URLSearchParams(location.search).get("break") as BreakName;
   const [spot, setSpot] = createSignal<BreakName>(BREAKS.includes(requested) ? requested : saved("surfBreak", BREAKS, "bay"));
+  if (BREAKS.includes(requested)) save("surfBreak", requested);
   const career = readCareer();
   const [stars, setStars] = createSignal(career.stars.length);
+  const level = () => levelFor(stars());
+  const [gear, setGear] = createSignal(readGear(level()));
+  const [fitting, setFitting] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+  const [gearError, setGearError] = createSignal("");
+  const reward = () => {
+    const next = GEAR_UNLOCKS.find(item => item.level > level());
+    return next ? "Level " + next.level + " unlocks the " + next.name + " " + next.kind + "." : "All gear unlocked.";
+  };
   const [logbook, setLogbook] = createSignal(false);
   const [notice, setNotice] = createSignal("");
   let log: SurfLog | undefined;
@@ -87,7 +101,11 @@ export const Surf = () => {
   let fade = 0;
   let over = 0;
   let session: Session | undefined;
+  const replay = createReplays(() => session, () => holder, spot, sound);
   let run = 0;
+  let benchmark = new Benchmark();
+  const [report, setReport] = createSignal(benchmark.report());
+  const [loadMs, setLoadMs] = createSignal(0);
 
   /** Lessons speak for themselves, so the clock only joins them in the barrel. */
   const scored = () => {
@@ -99,11 +117,24 @@ export const Surf = () => {
     return { width: Math.max(1, Math.round(holder.clientWidth * ratio)), height: Math.max(1, Math.round(holder.clientHeight * ratio)) };
   };
   const heard = (e: GameEvent) => {
+    replay.hear(e);
+    if (e.type === "riderReady" || e.type === "riderFailed") {
+      setBusy(false);
+      setRider(e.id);
+      setGear(e.gear);
+      saveGear(e.id, e.gear);
+      if (e.type === "riderFailed") {
+        setGearError(e.message);
+        if (!fitting()) announce(e.message);
+      }
+    }
     if (log && state() === "playing" && (e.type === "score" || e.type === "move" || e.type === "ocean")) {
       const earned = log.record(e, career);
       if (earned?.length) {
+        const previous = levelFor(career.stars.length - earned.length);
         setStars(career.stars.length);
-        announce("★ " + earned.map(g => g.title).join(" · "));
+        const unlocked = GEAR_UNLOCKS.filter(item => item.level > previous && item.level <= levelFor(career.stars.length));
+        announce(["★ " + earned.map(g => g.title).join(" · "), ...unlocked.map(i => i.name + " " + i.kind + " unlocked")].join(" · "));
       }
     }
     if (e.type === "returning") setReturning(true);
@@ -118,7 +149,13 @@ export const Surf = () => {
     }
     if (e.type === "score") return setScore(e.score);
     if (e.type === "sound") return audio.update(e.frame);
-    if (e.type === "stats") setStats(e.stats);
+    if (e.type === "stats") {
+      setStats(e.stats);
+      if (state() === "playing" && !document.hidden) {
+        benchmark.sample(performance.now(), e.stats);
+        setReport(benchmark.report());
+      }
+    }
     if (e.type === "ride" && state() === "playing") {
       setLast(e.barrel);
       setBest((b) => Math.max(b, e.barrel));
@@ -137,13 +174,20 @@ export const Surf = () => {
     }
     if (e.type === "error") console.error(e.message);
     if (e.type === "lost") {
+      replay.reset();
+      setFitting(false);
       audio.stop();
       setProblem("The graphics driver stopped. Reload to carry on.");
       setState("failed");
     }
   };
   const open = async (selected = spot(), detail = quality()) => {
+    replay.reset();
+    setBusy(false);
     const mine = ++run;
+    const startedAt = performance.now();
+    benchmark = new Benchmark();
+    setReport(benchmark.report());
     audio.stop();
     session?.stop();
     session = undefined;
@@ -153,11 +197,13 @@ export const Surf = () => {
     document.title = BREAK_INFO[selected].name + " · Surf";
     try {
       const started = await startSession(holder, {
-        rider: rider(), quality: detail, breakName: selected, ...size(),
+        rider: rider(), gear: gear(), quality: detail, breakName: selected, ...size(),
         reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
       }, (event) => { if (mine === run) heard(event); });
       if (mine !== run) return started.stop();
+      setLoadMs(Math.round(performance.now() - startedAt));
       session = started;
+      replay.ready();
       session.send({ type: "resize", ...size() });
       setState("menu");
     } catch (error) {
@@ -192,6 +238,8 @@ export const Surf = () => {
   };
   const play = (teach: boolean, free = false) => {
     log = new SurfLog(spot());
+    benchmark = new Benchmark();
+    setReport(benchmark.report());
     setNotice("");
     setReturning(false);
     setOcean(undefined);
@@ -200,6 +248,7 @@ export const Surf = () => {
     if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
     enableAudio(sound());
     setHelp(false);
+    setReadout(false);
     clearTimeout(over);
     setCue(undefined);
     session?.send({ type: "teach", on: teach });
@@ -227,10 +276,12 @@ export const Surf = () => {
     setCamera(name);
     session?.send({ type: "camera", name });
   };
-  const choose = (id: RiderId) => {
+  const choose = (id: RiderId, next: Gear) => {
+    setGearError("");
+    setBusy(true);
     setRider(id);
-    save("rider", id);
-    session?.send({ type: "rider", id });
+    setGear(next);
+    session?.send({ type: "rider", id, gear: next });
   };
   const changeBreak = (direction: number) => {
     const next = BREAKS[(BREAKS.indexOf(spot()) + BREAKS.length + direction) % BREAKS.length]!;
@@ -243,9 +294,9 @@ export const Surf = () => {
   };
   const copy = async () => {
     const s = stats();
-    const report = JSON.stringify({ ...s, breakName: spot(), runs: session?.where, screen: [innerWidth, innerHeight, devicePixelRatio], browser: navigator.userAgent }, (_, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v), 1);
+    const details = JSON.stringify({ ...s, loadMs: loadMs(), session: report(), breakName: spot(), runs: session?.where, screen: [innerWidth, innerHeight, devicePixelRatio], browser: navigator.userAgent }, (_, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v), 1);
     try {
-      await navigator.clipboard.writeText(report);
+      await navigator.clipboard.writeText(details);
       setCopied("Copied");
     } catch {
       setCopied("Could not copy");
@@ -259,11 +310,12 @@ export const Surf = () => {
     watch.observe(holder);
     const quiet = listen(pad, jump, (controls) => state() === "playing" && session?.send({ type: "controls", controls }));
     const hide = () => {
+      benchmark.pause();
       audio.pause(document.hidden);
       session?.send({ type: "pause", on: document.hidden });
     };
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector("dialog[open]")) return;
+      if (replay.active() || document.querySelector("dialog[open]")) return;
       if (e.code === "KeyM" && !e.repeat && !e.metaKey && !e.ctrlKey) toggleAudio();
       if (state() !== "playing") return;
       audio.resume();
@@ -303,7 +355,7 @@ export const Surf = () => {
         {paddling() ? "Catch" : "Jump"}
       </div>
 
-      <div class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 pt-[max(1rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] *:pointer-events-auto">
+      <div hidden={replay.active() || fitting()} class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 pt-[max(1rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] *:pointer-events-auto">
         <Show when={state() === "playing"} fallback={<a href="/" class={`${button} inline-flex items-center`}>All games</a>}>
           <button type="button" class={button} onClick={leave}>End session</button>
         </Show>
@@ -327,7 +379,7 @@ export const Surf = () => {
         </div>
       </div>
 
-      <Show when={readout()}>
+      <Show when={readout() && !replay.active() && !help() && !fitting()}>
         <section class="absolute z-10 right-4 top-20 max-h-[calc(100%-6rem)] overflow-y-auto w-60 bg-deep/80 p-4 text-sm backdrop-blur-sm sm:top-20" aria-label="Performance">
           <Show when={stats()} fallback={<p>Measuring…</p>}>
             {(s) => (
@@ -335,12 +387,18 @@ export const Surf = () => {
                 <dt>Slowest 5% of frames</dt><dd>{s().slowest.toFixed(1)} ms</dd>
                 <dt>GPU</dt><dd>{s().gpu ? `${s().gpu.toFixed(1)} ms` : "not measured"}</dd>
                 <dt>CPU</dt><dd>{s().cpu.toFixed(1)} ms</dd>
+                <dt>Ready in</dt><dd>{(loadMs() / 1000).toFixed(1)} s</dd>
                 <dt>Drawn at</dt><dd>{s().width} × {s().height}</dd>
               </dl>
             )}
           </Show>
-          <fieldset class="mt-3">
-            <legend>Detail</legend>
+          <Show when={report().latestMinute}>
+            {last => <p class="mt-3 border-t border-cream/20 pt-2 text-xs tabular-nums">
+              {report().seconds}s played · {Math.round(last().fps)} fps over the last {Math.min(report().seconds, 60)}s
+            </p>}
+          </Show>
+          <fieldset class="mt-3" disabled={state() !== "menu"}>
+            <legend>{state() === "playing" ? "Change detail from the menu" : "Detail"}</legend>
             <div class="mt-1 grid grid-cols-3 gap-px">
               <For each={QUALITIES}>
                 {(name) => (
@@ -394,7 +452,7 @@ export const Surf = () => {
         </Show>
       </Show>
 
-      <Show when={state() === "menu"}>
+      <Show when={state() === "menu" && !fitting() && !replay.active() && !help()}>
         <div class="surf-menu shade absolute inset-x-0 bottom-0 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-24 sm:px-12 sm:pb-10">
           <div class="flex items-center gap-2 text-sm font-semibold">
             <svg width="24" height="16" viewBox="0 0 24 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" class="text-marigold">
@@ -424,38 +482,33 @@ export const Surf = () => {
               Surf log · <span class="text-marigold">★ {stars()}</span>
               <span class="ml-2 border-l border-cream/25 pl-2">{completed(career, challenges[spot()])}/3 here</span>
             </button>
+            <replay.Button class={button} />
           </div>
           <div class="surf-choices mt-5 flex flex-wrap items-end gap-3 sm:gap-4">
-            <fieldset>
-              <legend class="text-sm font-medium">Your rider</legend>
-              <div class="mt-2 grid w-56 grid-cols-2 gap-px">
-                <For each={RIDERS}>
-                  {({ id, name }) => (
-                    <label class="cursor-pointer bg-cream/15 py-4 text-center font-medium backdrop-blur-sm has-checked:bg-cream has-checked:text-deep has-focus-visible:outline-3 has-focus-visible:outline-marigold">
-                      <input type="radio" name="rider" class="sr-only" checked={rider() === id} onChange={() => choose(id)} />
-                      {name}
-                    </label>
-                  )}
-                </For>
-              </div>
-            </fieldset>
-            <button type="button" class="display bg-coral px-6 py-4 text-2xl text-deep hover:bg-marigold" onClick={() => play(false, true)}>Paddle out</button>
-            <button type="button" class="min-h-11 bg-cream/15 px-6 py-4 font-medium backdrop-blur-sm hover:bg-cream/25" onClick={() => play(saved("taught", ["yes", "no"], "no") === "no")}>Quick ride</button>
+            <button type="button" class="min-h-11 bg-cream/15 px-5 py-4 font-medium backdrop-blur-sm hover:bg-cream/25" onClick={() => setFitting(true)}>
+              {busy() ? "Loading…" : CAST[rider()].name + " · Gear"}
+            </button>
+            <button type="button" class="display bg-coral px-6 py-4 text-2xl text-deep hover:bg-marigold" disabled={busy()} onClick={() => play(false, true)}>Paddle out</button>
+            <button type="button" class="min-h-11 bg-cream/15 px-6 py-4 font-medium backdrop-blur-sm hover:bg-cream/25" disabled={busy()} onClick={() => play(saved("taught", ["yes", "no"], "no") === "no")}>Quick ride</button>
             <button type="button" class="min-h-11 bg-cream/15 px-6 py-4 font-medium backdrop-blur-sm hover:bg-cream/25" onClick={() => setHelp(true)}>How to play</button>
           </div>
         </div>
       </Show>
 
-      <Show when={notice()}>
+      <Show when={fitting()}>
+        <GearRoom rider={rider()} gear={gear()} level={level()} change={choose} busy={busy()} problem={gearError()} close={() => setFitting(false)} />
+      </Show>
+      <Show when={notice() && !replay.active()}>
         <p class="award pointer-events-none absolute bg-deep/90 px-4 py-2 text-center text-sm font-bold text-marigold" role="status">{notice()}</p>
       </Show>
       <Show when={logbook()}>
-        <Logbook career={career} session={log?.session} spot={spot()} close={() => setLogbook(false)} />
+        <Logbook reward={reward()} career={career} session={log?.session} spot={spot()} close={() => setLogbook(false)} />
       </Show>
-      <Show when={state() === "menu" && help()}>
+      <Show when={state() === "menu" && help() && !replay.active()}>
         <HowToPlay touch={touch} close={() => setHelp(false)} practise={() => play(true)} />
       </Show>
 
+      <replay.Player />
       <Show when={state() === "loading"}>
         <p class="absolute inset-0 grid place-items-center bg-deep font-medium" role="status">Loading {beach().name}…</p>
       </Show>

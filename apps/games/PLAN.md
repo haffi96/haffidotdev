@@ -2,7 +2,7 @@
 
 Goal: a family of sports games that run in the browser on phones and desktops, look like a studio made them, and share one engine and one cast of characters. Surfing comes first, then kayaking and paddle boarding, then a snowboarding game to prove the engine works away from water.
 
-Status, 26 December 2026: M0 is built and M1 is well under way. The current build is live at [games.haffi.dev](https://games.haffi.dev).
+Status, 1 January 2027. The Surf launch build includes all four riders, unlockable kits, three breaks, the surf log, achievements, replays, ghosts and the installable hub. The remaining launch checks are the first-time barrel test, silhouette review and sustained performance on physical phones and a laptop. [Testing and controls](./README.md)
 
 ## What we are aiming for
 
@@ -34,7 +34,7 @@ The characters are what make separate games feel like one family, so they get th
 
 **Look.** Stylised adults with realistic movement: slightly long limbs, strong hands and feet, clear silhouettes, simple faces with expressive eyes and brows. Every rider must be recognisable from their outline alone at the size they appear on a phone. We are not chasing realistic skin and faces; that is where characters built from scratch look wrong.
 
-**So far.** Two riders, a woman and a man, share the skeleton and every movement. They live in `libraries/engine/src/rider/cast.ts`: build, face, hair, outfit and colours.
+**So far.** Mara, Sol, Kai and Inés share the skeleton and every movement. They live in `libraries/engine/src/rider/cast.ts`: build, face, hair, outfit and colours.
 
 **Launch cast.** Four riders, with different builds, hair, colours and ways of moving: one loose, one precise, one powerful, one reckless. Each has an outfit per sport (boardshorts or wetsuit, buoyancy vest and helmet, snow jacket and goggles) and one signature item that stays with them everywhere. Players can change colours and gear.
 
@@ -190,7 +190,7 @@ Each one ends in something you can open on your phone. We do not start the next 
 *Status, 26 December 2026:* built, along with parts of M1 (board physics, touch and keyboard controls, chase camera, wake and rail spray, barrel timer). CPU and GPU agree on the surface to within 2.2 mm. Still open: frame times on the OnePlus and the check on an iPhone.
 
 **M1. One perfect ride.** Rider on the wave, surf physics, touch and keyboard controls, spray, barrel camera, sound, wipeouts, scoring, one location.
-*Built so far:* a board with weight, spin, twelve hull patches and fins that stall; a rider whose legs and balance carry the load; jumps, spins, flips and grabs; ragdoll falls. `src/surf/moves.ts` names each air, turn and barrel, ready for scoring and combos. Still open: scoring, sound, real phones.
+*Built so far:* a board with weight, spin, twelve hull patches and fins that stall; a rider whose legs and balance carry the load; jumps, spins, flips and grabs; ragdoll falls. `src/surf/moves.ts` names each air, turn and barrel, ready for scoring and combos. Scoring, combos, the tutorial and reactive audio are in place. Physical phone tests remain open.
 *Gate:* someone who has never seen it gets a barrel within five minutes, and wants another go.
 
 **M2. Surf launch.** All four riders with faces and outfits, second location, tricks, challenges, replay director, ghosts, tutorial, hub page, installable app, live at `games.haffi.dev`.
@@ -230,6 +230,9 @@ apps/games/              games.haffi.dev (Vite, Solid menus, Tailwind, static Cl
 
 Deployment gets its own workflow, like `tutor`, so that game changes do not redeploy the other apps.
 
-## Open question
+## Launch checks
 
-**Who are the four riders?** Suggested: I propose names, looks and personalities as a character sheet at the start of M2, and you pick.
+- Use `/surf?stats` on each device. Start a ride, play for ten minutes, then tap the frame rate and choose **Copy report**. Compare the opening and latest minute for slow frames, CPU, GPU where available and resolution scale. Repeat on the heaviest break. Check rotation, backgrounding and touch controls.
+- Have a new player try Quick ride without coaching from another person. Time the first barrel.
+- Check the four riders at gameplay scale on the smallest target phone, including hand placement during paddling, a pop-up and a landing.
+- Verify home screen installation, a cold offline start after saving, and sharing a clip with the native share sheet.
