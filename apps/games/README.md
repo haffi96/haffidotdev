@@ -14,7 +14,7 @@ WebGPU only works on `https://` pages and `localhost`, so test phones against th
 
 Changes to `apps/games`, `libraries/engine`, `libraries/shared` or the shared Games build action trigger both workflows. Each workflow also runs when its own file changes.
 
-- [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf` and updates one PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
+- [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf`. It checks that the page serves the new JavaScript bundle over HTTPS before updating the PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
 - [Deploy games](../../.github/workflows/deploy-games.yml) publishes `main` to [games.haffi.dev](https://games.haffi.dev/surf). You can also run the workflow manually against `main`.
 
 Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies, builds both riders and bundles the site. It caches the models until the sculpting inputs change. CI needs neither Blender nor a GPU.

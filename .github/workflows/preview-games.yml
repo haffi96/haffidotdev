@@ -42,6 +42,24 @@ jobs:
             --domain "$PREVIEW_DOMAIN" \
             --message "PR #${{ github.event.pull_request.number }} @ ${GITHUB_SHA::7}"
 
+      # A new custom domain can still be waiting for its TLS certificate after deploy.
+      - name: Verify Surf is live on the preview domain
+        working-directory: apps/games/dist
+        timeout-minutes: 10
+        run: |
+          entry=$(basename assets/index-*.js)
+          while true; do
+            if curl -fsS --max-time 15 -H 'Accept: text/html' -H 'Sec-Fetch-Mode: navigate' \
+                 "https://$PREVIEW_DOMAIN/surf" -o "$RUNNER_TEMP/surf.html" &&
+               grep -Fq "/assets/$entry" "$RUNNER_TEMP/surf.html" &&
+               curl -fsS --max-time 15 "https://$PREVIEW_DOMAIN/assets/$entry" -o "$RUNNER_TEMP/surf.js" &&
+               cmp -s "assets/$entry" "$RUNNER_TEMP/surf.js"; then
+              break
+            fi
+            echo "Waiting for https://$PREVIEW_DOMAIN/surf to serve $entry"
+            sleep 10
+          done
+
       - name: Comment preview URL
         uses: marocchino/sticky-pull-request-comment@v2
         with:
