@@ -17,7 +17,7 @@ Changes to `apps/games`, `libraries/engine`, `libraries/shared` or the shared Ga
 - [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf`. It verifies both /surf and /kayak and checks the deployed bundles over HTTPS before updating the PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
 - [Deploy games](../../.github/workflows/deploy-games.yml) publishes `main` to [games.haffi.dev](https://games.haffi.dev/surf). You can also run the workflow manually against `main`.
 
-Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies, builds all four riders and bundles the site. It caches the models until the sculpting inputs change. CI needs neither Blender nor a GPU.
+Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies and bundles the site. CI needs neither Blender nor a GPU.
 
 ## Kayak
 
@@ -98,7 +98,7 @@ Link turns, barrel exits and landed airs within four seconds. Each new move name
 
 ## Riders
 
-Riders are sculpted from code at build time (`pnpm cast`) into `public/cast/*.glb`, which is not committed. To change a rider, edit `libraries/engine/src/rider/cast.ts`. Only riders whose shape changed are rebuilt.
+The four riders start from open (CC0) MakeHuman bodies and skin photographs. Blender shapes them, drapes their clothes and grows their hair offline, and the results in `public/people` are committed. Names, colours and riding styles are in `libraries/engine/src/rider/cast.ts`. The [people guide](../../libraries/engine/people/README.md) covers bodies, faces, clothes and hair.
 
 ## Motion, sound and water
 

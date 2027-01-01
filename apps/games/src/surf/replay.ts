@@ -8,9 +8,9 @@ import type { Gear } from "@haffi/engine/rider/gear";
 import type { Wake } from "@haffi/engine/rider/wake";
 import { surfacePoint, type Breaker } from "@haffi/engine/surface/breaker";
 import { soundFrame, type SoundFrame } from "./sound.ts";
-import type { Surfer } from "./surfer.ts";
+import { mood, type Surfer } from "./surfer.ts";
 
-type Model = Pick<Rider, "gear" | "character" | "board" | "light" | "pose">;
+type Model = Pick<Rider, "gear" | "character" | "board" | "light" | "pose" | "mood">;
 
 export const ANGLES = ["Director", "Chase", "Ahead", "Shore", "Crane"] as const;
 export type Angle = typeof ANGLES[number];
@@ -107,6 +107,7 @@ function pose(rider: Model, f: Float32Array, shift: Vec3) {
   rider.light.sky = f[LIGHT]!;
   rider.light.sun = f[LIGHT + 1]!;
   rider.light.wet = f[LIGHT + 2]!;
+  rider.mood = mood(f[SOUND + 1]!, f[SOUND + 8]!, f[SPEED]!);
   for (let i = 0; i < JOINTS.length; i++) set(rider.pose.position[i]!, rider.pose.rotation[i]!, POSE + i * 7);
 }
 

@@ -56,7 +56,7 @@ export function paddle(pose: Pose, s: KayakFrame): Fitting[] {
 
   const shaft = turn(a.yaw, a.feather, -a.dip);
   const axis = qRotate(shaft, X);
-  const centre = add(s.position, local([a.x * h, .082 + (a.y - .082) * h, -.16 + (a.z + .16) * h]));
+  const centre = add(s.position, local([a.x * h, .082 + (a.y - .082) * h, -.16 + (a.z + .195) * h]));
   for (const arm of arms) {
     const m = arm.sign;
     pose.bend(arm.thigh, qAxis(X, -1.65));
@@ -74,13 +74,14 @@ export function paddle(pose: Pose, s: KayakFrame): Fitting[] {
     const toGrip = sub(grip, pose.position[arm.elbow]!);
     const palm = normalize(mad(toGrip, axis, -dot(axis, toGrip)));
     const normal = cross(palm, axis);
-    solve(mad(mad(grip, palm, -.075 * h), normal, .023 * h));
+    solve(mad(mad(grip, palm, -.072 * h), normal, .014 * h));
     // Palm over shaft, thumbs toward centre. Curl the fingers around the carbon tube.
     const thumb = scale(axis, -m);
-    pose.rotation[arm.wrist] = qMul(qBasis(cross(palm, thumb), palm, thumb), qAxis(Z, m * 2.42));
+    pose.rotation[arm.wrist] = qMul(qBasis(cross(palm, thumb), palm, thumb), qAxis(Z, m * 2.62));
     arm.fingers.forEach(([one, two], i) => {
-      pose.bend(one, qAxis(Z, -m * (i === 4 ? .95 : 1.34)));
-      pose.bend(two, qAxis(Z, -m * (i === 4 ? .66 : 1.65)));
+      // The thumb comes round from below to close over the fingertips.
+      pose.bend(one, i === 4 ? qMul(qAxis(X, .2), qMul(qAxis(Y, -.4 * m), qAxis(Z, -.9 * m))) : qAxis(Z, -1.1 * m));
+      pose.bend(two, i === 4 ? qAxis([-.12, .66 * m, .74 * m], .8) : qAxis(Z, -1.44 * m));
     });
   }
   return [s, { position: centre, rotation: shaft }, ...[chest, head].map(i => ({ position: pose.position[i]!, rotation: pose.rotation[i]! }))];

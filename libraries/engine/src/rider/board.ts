@@ -1,11 +1,12 @@
 /** A shortboard: outline, rocker, foil and fins. Nose towards +Z, deck up, origin at the centre of the deck. */
 import { lerp, smoothstep, type Vec3 } from "../math.ts";
-import { PART } from "./landmarks.ts";
-import type { RiderMesh } from "./sculpt.ts";
+import { PART, type RiderMesh } from "./mesh.ts";
+
+export type BoardMesh = Pick<RiderMesh, "positions" | "normals" | "joints" | "weights" | "paint" | "indices">;
 
 export const BOARD_LENGTH = 1.86;
 /** The board is skinned to one extra joint after the rider's own. */
-export const boardMesh = (joint: number): RiderMesh => {
+export const boardMesh = (joint: number): BoardMesh => {
   const positions: number[] = [];
   const normals: number[] = [];
   const indices: number[] = [];

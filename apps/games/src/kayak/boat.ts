@@ -1,8 +1,9 @@
 import { clamp, scale, type Vec3 } from "@haffi/engine/math";
 import type { ActorContext } from "@haffi/engine/renderer";
 import { CAST, type Character, type RiderId } from "@haffi/engine/rider/cast";
-import { decodeGlb } from "@haffi/engine/rider/glb";
+import { loadModel, type RiderMesh } from "@haffi/engine/rider/mesh";
 import { Rider } from "@haffi/engine/rider/rider";
+import { jointIndex, JOINTS, skeletonFor } from "@haffi/engine/rider/skeleton";
 import { Equipment, equipment } from "@haffi/engine/world/equipment";
 import { paddle } from "./paddle.ts";
 import type { KayakFrame } from "./physics.ts";
@@ -69,15 +70,44 @@ function craft(m: Equipment, main: Vec3, dark: Vec3) {
   m.tube(shaft, [-.67, 0, 0], [.67, 0, 0], .014, ink, .68);
 }
 
-function outfit(m: Equipment, who: Character) {
-  const { height: h, chest } = who.build;
+/** How far the clothed chest reaches in every direction about the vest's axis, by height, in the chest's own space. */
+function girth(who: Character, mesh: RiderMesh) {
+  const rows = 40, spokes = 48, out = new Float32Array(rows * spokes);
+  const arm = new Set(JOINTS.flatMap((name, i) => /^(upperArm|foreArm|hand|index|middle|ring|little|thumb)/.test(name) ? [i] : []));
+  const [, cy, cz] = skeletonFor(who.build).bind[jointIndex("chest")]!;
+  for (let i = 0; i < mesh.positions.length / 3; i++) {
+    let hold = 0;
+    for (let k = 0; k < 4; k++) if (arm.has(mesh.joints[i * 4 + k]!)) hold += mesh.weights[i * 4 + k]!;
+    const [x, y, z] = [0, 1, 2].map((k) => mesh.positions[i * 3 + k]!) as [number, number, number];
+    const row = Math.round((y - cy + .2) / .5 * rows), spoke = Math.round(Math.atan2(z - cz, x) / (2 * Math.PI) * spokes);
+    if (hold > 90 || row < 0 || row >= rows || mesh.paint[i * 4]! > 3) continue;
+    for (let r = Math.max(0, row - 1); r <= Math.min(rows - 1, row + 1); r++) for (let s = -1; s <= 1; s++) {
+      const at = r * spokes + (spoke + s + spokes) % spokes;
+      out[at] = Math.max(out[at]!, Math.hypot(x, z - cz));
+    }
+  }
+  return ([x, y, z]: Vec3) => {
+    const r = clamp((y + .2) / .5 * rows, 0, rows - 1.001), s = (Math.atan2(z, x) / (2 * Math.PI) + 1) * spokes;
+    const read = (i: number, j: number) => out[i * spokes + j % spokes]!;
+    const i = Math.floor(r), j = Math.floor(s), u = r - i, v = s - j;
+    return (read(i, j) * (1 - v) + read(i, j + 1) * v) * (1 - u) + (read(i + 1, j) * (1 - v) + read(i + 1, j + 1) * v) * u;
+  };
+}
+
+function outfit(m: Equipment, who: Character, mesh: RiderMesh) {
+  const h = who.build.height, chest = who.figure === "man" ? 1.06 : .98, reach = girth(who, mesh);
+  /** Keeps foam and webbing outside the clothes under them. */
+  const over = (v: Vec3, pad: number): Vec3 => {
+    const grow = Math.max(1, (reach(v) + pad) / Math.max(Math.hypot(v[0], v[2]), .01));
+    return [v[0] * grow, v[1], v[2] * grow];
+  };
   const { main, second } = who.colors;
   const p = (v: Vec3) => scale(v, h);
   const wrap = (t: number, a: number, pad = 0): Vec3 => {
     const top = clamp((t - .62) / .38, 0, 1);
     const x = (.16 + .015 * t - .038 * top + pad) * chest;
     const depth = (.137 + .013 * t - .063 * top + pad) * chest;
-    return p([x * sq(Math.cos(a)), -.137 + .354 * t, .011 - depth * sq(Math.sin(a))]);
+    return over(p([x * sq(Math.cos(a)), -.137 + .354 * t, .011 - depth * sq(Math.sin(a))]), .012 + pad);
   };
   m.loft(jacket, 32, 48, wrap, (u, a) => {
     if (u < .14 || u > .95 || Math.abs(Math.cos(a)) > .86) return second;
@@ -90,13 +120,13 @@ function outfit(m: Equipment, who: Character) {
   }
   // Webbing over the shoulders and reflective trim on the back.
   for (const side of [-1, 1]) {
-    const strap = (u: number, a: number) => p([
-      .102 * side + .031 * Math.cos(a),
-      .085 + .145 * Math.sin(u * Math.PI) + .013 * Math.sin(a) * Math.sin(u * Math.PI),
-      .009 + (.145 * chest + .013 * Math.sin(a)) * Math.cos(u * Math.PI),
-    ]);
+    const strap = (u: number, a: number): Vec3 => {
+      const x = (.102 * side + .031 * Math.cos(a)) * h, y = (.085 + .145 * Math.sin(u * Math.PI)) * h, way = Math.cos(u * Math.PI);
+      const r = reach([x, y, way > 0 ? .15 : -.15]), body = Math.sqrt(Math.max(0, r * r - x * x));
+      return [x, y + .013 * h * Math.sin(a) * Math.sin(u * Math.PI), (Math.max(.155 * chest * h, body + .024) + .013 * h * Math.sin(a)) * way];
+    };
     m.loft(jacket, 24, 14, strap, u => u > .75 && u < .87 ? lime : second, .07);
-    m.tube(jacket, p([0, .076, -.151 * chest]), p([.068 * side, .094, -.146 * chest]), .006, white);
+    m.tube(jacket, over(p([0, .076, -.151 * chest]), .02), over(p([.068 * side, .094, -.146 * chest]), .02), .006, white);
   }
 
   // Short visor, low shell behind the ears and a curved rubber edge.
@@ -119,19 +149,26 @@ function outfit(m: Equipment, who: Character) {
 }
 
 export async function createBoat(c: ActorContext, id: RiderId, ghost = false) {
-  const response = await fetch(`/cast/${id}.glb`);
-  if (!response.ok) throw new Error(`Could not load the rider (${response.status}).`);
-  const mesh = decodeGlb(await response.arrayBuffer());
   const who = CAST[id];
-  const model = new Equipment();
+  const model = new Equipment(), body = await loadModel(id);
   craft(model, who.colors.main, who.colors.second);
-  outfit(model, who);
+  outfit(model, who, body.mesh);
+  // Hair stays under the shell or comes out below its rim.
+  const fits = ([x, y, z]: Vec3) => {
+    const h = who.build.height;
+    return y / h < 1.6 || (x / h / .1) ** 2 + ((y / h - 1.661) / .118) ** 2 + ((z / h + .013) / .121) ** 2 < 1;
+  };
   const [rider, kit] = await Promise.all([
-    Rider.create(c, who, mesh, { board: false, hair: false }), equipment(c, model, ghost),
+    Rider.create(c, who, body, { board: false, fits }), equipment(c, model, ghost),
   ]);
   rider.ghost = ghost;
   return {
-    update(s: KayakFrame) { kit.update(paddle(rider.pose, s)); },
+    update(s: KayakFrame) {
+      kit.update(paddle(rider.pose, s));
+      const smile = s.finished ? .9 : s.airborne ? .7 : s.capsized ? 0 : .1;
+      rider.mood.smile += (smile - rider.mood.smile) * .06;
+      rider.mood.wind = clamp(s.speed / 9, .1, 1);
+    },
     prepare(queue: GPUQueue) { rider.prepare(queue); kit.prepare(queue); },
     shadow(pass: GPURenderPassEncoder) { rider.shadow(pass); kit.shadow(pass); },
     draw(pass: GPURenderPassEncoder) { rider.draw(pass); kit.draw(pass); },

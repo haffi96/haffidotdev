@@ -25,7 +25,7 @@ for (const name of BREAKS) {
     surfer.restart(0.88);
     const pose = new Pose(skeletonFor(CAST.woman.build));
     const prone = new Pose(pose.skeleton);
-    const rider = { pose, board: ocean.deck(), light: { sky: 1, sun: 1, wet: 1 } };
+    const rider = { pose, board: ocean.deck(), light: { sky: 1, sun: 1, wet: 1 }, mood: { smile: 0, wind: 0 } };
     const wake = { mark() {}, splash() {} };
     const views = [390 / 844, 844 / 390].flatMap(aspect => CAMERAS.map(mode => {
       const camera = new FollowCamera(wave);

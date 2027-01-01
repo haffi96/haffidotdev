@@ -1,6 +1,6 @@
 /** Draws single frames to images and measures them. Used by scripts/shoot.ts. */
 import { openGpu, type Gpu } from "@haffi/engine/gpu/device";
-import { normalize, qAxis } from "@haffi/engine/math";
+import { add, normalize, qAxis, qRotate, type Vec3 } from "@haffi/engine/math";
 import { QUALITY, Renderer, type View } from "@haffi/engine/renderer";
 import { CAST } from "@haffi/engine/rider/cast";
 import { standOnBoard, Tail } from "@haffi/engine/rider/ride";
@@ -8,7 +8,8 @@ import { Rider } from "@haffi/engine/rider/rider";
 import { measureParity } from "@haffi/engine/surface/parity";
 import { BREAKS, emeraldBay, waveFor, lookFor, fixedView, type ViewName } from "../surf/location.ts";
 import { createCoast } from "../surf/coast.ts";
-import { Game, loadRider } from "./game.ts";
+import { loadModel } from "@haffi/engine/rider/mesh";
+import { Game } from "./game.ts";
 import type { FromWorker, ShotOptions } from "./messages.ts";
 
 type Answer<T extends FromWorker["type"]> = Extract<FromWorker, { type: T }>;
@@ -36,10 +37,11 @@ const studio = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
   const renderer = await Renderer.create(gpu, { quality, look: { ...emeraldBay, sun: normalize([0.62, 0.5, 0.66]) }, output: "rgba8unorm" });
   const id = o.rider ?? "woman";
-  const rider = await Rider.create(renderer.context, CAST[id], await loadRider(id));
+  const rider = await Rider.create(renderer.context, CAST[id], await loadModel(id));
   rider.equip(o.gear);
   renderer.actors.push(rider);
-  const { crouch = 0.4, lean = 0, side = 1, bind } = o.stance ?? {};
+  const { crouch = 0.4, lean = 0, side = 1, bind, smile = 0.12 } = o.stance ?? {};
+  rider.mood.smile = smile;
   const angle = ((o.turntable ?? 0) * Math.PI) / 180;
   const rotation = qAxis([0, 1, 0], angle);
   rider.board = { position: [0, bind ? -0.1 : 0, 0], rotation };
@@ -91,7 +93,7 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
   return { renderer: game.renderer, advance, draw: (target) => game.draw(target, aspect, 0) };
 };
 
-const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false }: NonNullable<ShotOptions["kayak"]>): Promise<Frame> => {
+const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close = false }: NonNullable<ShotOptions["kayak"]>): Promise<Frame> => {
   const [{ Kayak }, { pilot }, { Chase, orbit }, { createRiver, riverLook }, { createBoat }] = await Promise.all([
     import("../kayak/physics.ts"), import("../kayak/pilot.ts"), import("../kayak/camera.ts"), import("../kayak/river.ts"), import("../kayak/boat.ts"),
   ]);
@@ -117,7 +119,8 @@ const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false }: NonN
     const s = kayak.frame();
     boat.update(s);
     river.update(s);
-    const view = o.camera ?? (menu ? orbit(s, aspect, false, clock) : chase.view(s, aspect, false));
+    const beside = (v: Vec3) => add(s.position, qRotate(s.rotation, v));
+    const view = o.camera && close ? { ...o.camera, eye: beside(o.camera.eye), target: beside(o.camera.target) } : o.camera ?? (menu ? orbit(s, aspect, false, clock) : chase.view(s, aspect, false));
     renderer.mirror = river.look(view.eye, view.target);
     renderer.render(target, view, { position: s.position, radius: 2.4, speed: s.speed }, s.elapsed);
   } };

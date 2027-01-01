@@ -6,7 +6,7 @@ import { Rider } from "@haffi/engine/rider/rider";
 import { paddleOnBoard, popUp, standOnBoard, Tail } from "@haffi/engine/rider/ride";
 import { Pose } from "@haffi/engine/rider/skeleton";
 import { emeraldBay } from "../surf/location.ts";
-import { loadRider } from "./game.ts";
+import { loadModel } from "@haffi/engine/rider/mesh";
 
 export const stages = ["Paddle", "Pop-up", "Carve", "Landing"] as const;
 
@@ -46,7 +46,7 @@ export async function poseSheet(gpu: Gpu, stage: typeof stages[number]) {
   const read = device.createBuffer({ size: bytesPerRow * size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
   const target: Vec3 = [0, stage === "Paddle" ? 0.18 : 0.59, 0];
   for (const [row, id] of RIDER_IDS.entries()) {
-    const rider = await Rider.create(renderer.context, CAST[id], await loadRider(id));
+    const rider = await Rider.create(renderer.context, CAST[id], await loadModel(id));
     poseAt(rider, stage);
     rider.prepare(device.queue);
     for (const [col, direction] of directions.entries()) {
