@@ -319,7 +319,9 @@ export class Game {
         }
         this.#catchTime += dt / steps;
       }
+      const covered = this.#surfer.covered;
       this.#surfer.step(dt / steps, this.playing ? input : demo(wave.time - 20, this.#surfer.line));
+      if (this.playing && !covered && this.#surfer.board.manned && this.#surfer.covered) this.#emit({ type: "barrelEntered" });
       const moves = this.#moves.watch(this.#surfer, dt / steps);
       if (this.playing) {
         for (const move of moves) this.#emit({ type: "move", move });
@@ -389,7 +391,7 @@ export class Game {
     const view = this.#camera.view(this.#surfer, aspect, dt);
     if (!ocean || (!back && elapsed >= FOLLOW) || !sim.manned) return view;
     if (back || elapsed < STAND) {
-      const prone = this.#prone ??= new Pose(pose.skeleton);
+      const prone = this.#prone ??= new Pose(pose.skeleton, pose.style);
       const brace = back?.brace ?? smoothstep(0, PLANT, elapsed);
       const stroke = back ? ocean.stroke : ocean.stroke + elapsed * 6;
       paddleOnBoard(prone, board.position, board.rotation, stroke, ocean.effort * (1 - brace), brace);

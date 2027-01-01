@@ -1,7 +1,7 @@
 /** Teaching on screen: the lesson card during a ride, and the list of controls on the start screen. */
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-import { LESSONS, type Cue } from "../surf/coach.ts";
+import { BARREL_SECONDS, LESSONS, type Cue } from "../surf/coach.ts";
 
 const Key = (props: { children: string }) => (
   <kbd class={["mx-0.5 inline-grid h-9 min-w-9 place-items-center rounded-md bg-cream px-2 align-middle font-sans font-bold leading-none text-deep", `${props.children}`.length === 1 ? "text-2xl" : "text-base"]}>{props.children}</kbd>
@@ -10,8 +10,11 @@ const Key = (props: { children: string }) => (
 /** What to do, and why, for the lesson at hand. */
 const words = (cue: Cue, touch: boolean): { act: JSX.Element; why: string } => {
   if (cue.lesson === "over") return { act: "That is everything. The wave is yours.", why: "Link different moves to raise your multiplier." };
-  if (cue.at === "done")
-    return { act: { climb: "That is climbing.", drop: "Down you go.", barrel: "You are in the barrel!", jump: "Landed it!", spin: "You landed a trick!" }[cue.lesson], why: "" };
+  if (cue.at === "wipeout") return { act: "Let go for the next wave", why: "You’ll pick up at this lesson." };
+  if (cue.at === "done") {
+    if (cue.lesson === "barrel") return { act: "You rode the barrel!", why: "You score when you ride out of the curl." };
+    return { act: { climb: "That is climbing.", drop: "Down you go.", jump: "Landed it!", spin: "You landed a trick!" }[cue.lesson], why: "" };
+  }
   if (cue.at === "flying") {
     if (cue.lesson === "jump") return { act: "Let go of everything", why: "The rider lines up the landing alone." };
     return { act: touch ? "Drag left or right to spin" : <>Hold <Key>←</Key> or <Key>→</Key> to spin</>, why: "Let go before you come down, so the board can straighten out." };
@@ -19,7 +22,16 @@ const words = (cue: Cue, touch: boolean): { act: JSX.Element; why: string } => {
   switch (cue.lesson) {
     case "climb": return { act: touch ? "Drag left and hold" : <>Hold <Key>←</Key></>, why: "The wave is on your left, so left climbs it." };
     case "drop": return { act: touch ? "Drag right and hold" : <>Hold <Key>→</Key></>, why: "Right drops down the wave and picks up speed." };
-    case "barrel": return { act: touch ? "Drag down and hold" : <>Hold <Key>↓</Key></>, why: "This slows you down until the lip closes over you. Exit the barrel to score." };
+    case "barrel": {
+      const down = touch ? "Drag down and hold" : <>Hold <Key>↓</Key></>;
+      switch (cue.at) {
+        case "try": return { act: down, why: "Slow down so the wave curls over you and forms a barrel." };
+        case "wrongWay": return { act: touch ? "Drag straight down and hold" : <>Hold only <Key>↓</Key></>, why: touch ? "Lift your fingers first, then use one finger to slow down." : "Release the other keys to slow into the barrel." };
+        case "slowing": return { act: touch ? "Keep holding down" : <>Keep holding <Key>↓</Key></>, why: "The wave is catching up. Let go when it curls over you." };
+        case "inside": return { act: "You’re in! Let go", why: `Stay inside for ${BARREL_SECONDS} seconds. The board will hold its line.` };
+        case "retry": return { act: down, why: "You slipped out. Slow down to get back under the curl." };
+      }
+    }
     case "jump": return { act: touch ? "Drag left and hold Jump" : <>Hold <Key>←</Key> and <Key>Space</Key></>, why: "Keep holding until you fly off the top." };
     case "spin": return { act: touch ? "Jump again: drag left and hold Jump" : <>Jump again: <Key>←</Key> and <Key>Space</Key></>, why: "This time you will spin in the air." };
   }

@@ -22,6 +22,11 @@ if (!flags.includes("--no-build")) {
   }
 }
 mark("built");
+if (flags.includes("--poses")) {
+  for (const poses of ["Paddle", "Pop-up", "Carve", "Landing"] as const) {
+    shots.push({ name: poses, poses, width: 768, height: 768, time: 1 });
+  }
+}
 const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const server = createServer((request, response) => {
   const path = new URL(request.url!, "http://x").pathname;

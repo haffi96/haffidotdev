@@ -110,3 +110,10 @@ Reuse `@haffi/engine/replay` for bounded numeric snapshots with quaternion inter
 ## Phone testing
 
 Open `/surf?stats` for detail controls before a ride. Tap the frame rate during play or afterwards and choose **Copy report**. The report includes setup time after the page script starts, frame rate, CPU time, internal scale and GPU time when supported. Compare the opening and latest minute after ten minutes of play. Time while hidden is excluded.
+
+### Surf launch validation
+
+- Start a fresh **Quick ride**. The first lesson asks you to slow down until the curl passes over you. On the performance panel, **First barrel** measures active time from the start of the session to first entry, including retries. The lesson requires a continuous 1.2 seconds under the lip. Time an uncoached new player separately from the simulated inputs in `test/coach.test.ts`.
+- At ten minutes the panel marks the sample complete. Compare both fps and internal resolution scale. A steady frame rate with falling resolution can conceal a slowdown. **Copy report** includes both windows, the time to first barrel and whether the ten-minute mark was reached.
+- Run `pnpm shoot /tmp/surf-check '[]' --poses --parity` from this app to render silhouettes for Paddle, Pop-up, Carve and Landing. Each sheet uses the live mesh and shadow pipeline, with rows for Mara, Sol, Kai and Inés and columns from the nose, left, tail and right. Look for separated hands, planted feet on landing and readable outlines.
+- On the target phone, install Games, save for offline play, close all tabs, disconnect and relaunch. Enter a break, switch rider and start a ride. Reconnect, finish a ride, record a replay clip, then check both cancellation and completion in the native share sheet. Desktop file export alone cannot validate the phone's share sheet.

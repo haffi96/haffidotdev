@@ -79,6 +79,10 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
 
 export const shoot = async (o: ShotOptions): Promise<Answer<"shot">> => {
   const gpu = await device();
+  if (o.poses) {
+    const blob = await (await import("./poses.ts")).poseSheet(gpu, o.poses);
+    return { type: "shot", blob, gpuMs: 0, passMs: [], loadMs: 0, errors: errors.splice(0) };
+  }
   const { device: d } = gpu;
   const { width, height } = o;
   const started = performance.now();

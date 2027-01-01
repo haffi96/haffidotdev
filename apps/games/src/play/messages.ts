@@ -22,6 +22,7 @@ export type ShotOptions = {
   camera?: View;
   /** Draw the rider alone on a turntable instead of the sea. Degrees. */
   turntable?: number;
+  poses?: typeof import("./poses.ts").stages[number];
   rider?: RiderId;
   gear?: Gear;
   stance?: { crouch?: number; lean?: number; side?: 1 | -1; bind?: boolean };
@@ -58,6 +59,7 @@ export type GameEvent =
   | { type: "playhead"; time: number; paused: boolean; sound: SoundFrame; clip: boolean }
   | { type: "replayFailed"; ghost: boolean }
   | { type: "returning" }
+  | { type: "barrelEntered" }
   | { type: "ocean"; frame: OceanFrame }
   | { type: "score"; score: ScoreFrame }
   | { type: "sound"; frame: SoundFrame }

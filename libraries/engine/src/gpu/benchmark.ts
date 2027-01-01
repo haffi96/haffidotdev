@@ -7,6 +7,15 @@ export class Benchmark {
   #recent: (Sample & { seconds: number })[] = [];
   #last?: number;
   #seconds = 0;
+  #firstGoal?: number;
+
+  constructor(start?: number) { this.#last = start; }
+
+  /** Time to the first game-defined milestone, excluding suspended time. */
+  goal(now: number) {
+    const gap = now - (this.#last ?? now);
+    this.#firstGoal ??= this.#seconds + (gap > 0 && gap <= 2000 ? gap / 1000 : 0);
+  }
 
   pause() { this.#last = undefined; }
 
@@ -29,6 +38,7 @@ export class Benchmark {
       return { fps: mean("fps"), cpuMs: mean("cpu"), gpuMs: mean("gpu") || undefined,
         scale: mean("scale"), worstP95Ms: Math.max(...samples.map(s => s.slowest)) };
     };
-    return { seconds: Math.floor(this.#seconds), openingMinute: summary(this.#first), latestMinute: summary(this.#recent) };
+    return { seconds: Math.floor(this.#seconds), sustained: this.#seconds >= 600, firstGoalSeconds: this.#firstGoal,
+      openingMinute: summary(this.#first), latestMinute: summary(this.#recent) };
   }
 }
