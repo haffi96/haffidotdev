@@ -88,3 +88,9 @@ pnpm shoot shots '[{"name":"barrel","breakName":"outer","width":1280,"height":72
 ```
 
 Headless Chrome on Linux cannot show WebGPU on the page itself, so check `/surf` in a normal browser.
+
+## Hub, progress and offline play
+
+Open `/` to pick a break, or link directly to `/surf?break=point`, `/surf?break=bay` or `/surf?break=outer`. Surf log displays challenges, achievements, personal records and the last session until a new session or reload. Every goal awards one star. Levels start at 0, 1, 3, 6 and 10 stars. The engine's `progress` module handles cumulative and best results across games. Each game supplies namespaced metrics and stable goal IDs. Progress stays in local storage on the current origin. Preview and production have separate saves.
+
+**Install** on the hub offers home screen installation and an optional offline download. The latter caches the complete production build on this device, including all riders. Close all Games windows between versions. A new cache activates only after its download finishes and the old version is no longer open. Offline play still requires WebGPU. To test, use `pnpm --filter @haffi/games build` then `pnpm --filter @haffi/games exec vite preview`. The development server does not register a service worker.

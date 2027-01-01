@@ -95,3 +95,41 @@ body {
   .surf-choices fieldset > div { width: 100%; }
   .surf-choices label { font-size: 0.875rem; }
 }
+
+.logbook {
+  margin: auto;
+  width: min(100%, 34rem);
+  max-width: 100%;
+  max-height: min(100dvh, 52rem);
+  padding: env(safe-area-inset-top) max(1.4rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1.4rem, env(safe-area-inset-left));
+  color: var(--color-cream);
+  background: var(--color-deep);
+  overscroll-behavior: contain;
+}
+.logbook::backdrop { background: #071a2bab; backdrop-filter: blur(6px); }
+
+.hub {
+  max-width: 90rem;
+  min-height: 100%;
+  margin: auto;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(clamp(1rem, 4vw, 4rem), env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(clamp(1rem, 4vw, 4rem), env(safe-area-inset-left));
+}
+.hub-cover {
+  margin-top: 0.75rem;
+  min-height: clamp(22rem, 53svh, 46rem);
+  padding: clamp(1.25rem, 3.5vw, 3rem);
+}
+.award {
+  top: calc(max(1rem, env(safe-area-inset-top)) + 3.4rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90%;
+}
+.surf-menu { max-height: calc(100% - 4rem); overflow-y: auto; }
+@media (max-height: 500px) {
+  .surf-menu { padding-top: 1rem; }
+  .surf-menu h1 { font-size: 2.5rem; }
+  .surf-choices { flex-wrap: nowrap; }
+  .surf-choices > button { padding: 0.55rem 0.8rem; white-space: nowrap; }
+}

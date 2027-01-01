@@ -1,3 +1,5 @@
+import { readCareer, SurfLog, challenges, completed } from "../surf/career.ts";
+import { Logbook } from "./Logbook.tsx";
 import { SPACING } from "@haffi/engine/surface/swell";
 import { audioSession } from "@haffi/engine/audio/sound";
 import type { RiderId } from "@haffi/engine/rider/cast";
@@ -50,7 +52,19 @@ export const Surf = () => {
   const [sound, setSound] = createSignal(saved("surfSound", ["on", "off"], "on") === "on");
   const [problem, setProblem] = createSignal("");
   const [rider, setRider] = createSignal<RiderId>(saved("rider", ["woman", "man"], "woman"));
-  const [spot, setSpot] = createSignal<BreakName>(saved("surfBreak", BREAKS, "bay"));
+  const requested = new URLSearchParams(location.search).get("break") as BreakName;
+  const [spot, setSpot] = createSignal<BreakName>(BREAKS.includes(requested) ? requested : saved("surfBreak", BREAKS, "bay"));
+  const career = readCareer();
+  const [stars, setStars] = createSignal(career.stars.length);
+  const [logbook, setLogbook] = createSignal(false);
+  const [notice, setNotice] = createSignal("");
+  let log: SurfLog | undefined;
+  let clearNotice = 0;
+  const announce = (text: string) => {
+    clearTimeout(clearNotice);
+    setNotice(text);
+    clearNotice = window.setTimeout(() => setNotice(""), 3000);
+  };
   const beach = () => BREAK_INFO[spot()];
   const [score, setScore] = createSignal<ScoreFrame>(EMPTY_SCORE);
   const [record, setRecord] = createSignal(readBestScore());
@@ -85,6 +99,13 @@ export const Surf = () => {
     return { width: Math.max(1, Math.round(holder.clientWidth * ratio)), height: Math.max(1, Math.round(holder.clientHeight * ratio)) };
   };
   const heard = (e: GameEvent) => {
+    if (log && state() === "playing" && (e.type === "score" || e.type === "move" || e.type === "ocean")) {
+      const earned = log.record(e, career);
+      if (earned?.length) {
+        setStars(career.stars.length);
+        announce("★ " + earned.map(g => g.title).join(" · "));
+      }
+    }
     if (e.type === "returning") setReturning(true);
     if (e.type === "ocean" && state() === "playing") {
       if (e.frame.paddling) setReturning(false);
@@ -170,6 +191,8 @@ export const Surf = () => {
     if (state() === "playing") enableAudio(on);
   };
   const play = (teach: boolean, free = false) => {
+    log = new SurfLog(spot());
+    setNotice("");
     setReturning(false);
     setOcean(undefined);
     setState("playing");
@@ -211,6 +234,9 @@ export const Surf = () => {
   };
   const changeBreak = (direction: number) => {
     const next = BREAKS[(BREAKS.indexOf(spot()) + BREAKS.length + direction) % BREAKS.length]!;
+    const url = new URL(location.href);
+    url.searchParams.set("break", next);
+    history.replaceState(null, "", url);
     setSpot(next);
     save("surfBreak", next);
     void open(next);
@@ -237,6 +263,7 @@ export const Surf = () => {
       session?.send({ type: "pause", on: document.hidden });
     };
     const key = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if (e.code === "KeyM" && !e.repeat && !e.metaKey && !e.ctrlKey) toggleAudio();
       if (state() !== "playing") return;
       audio.resume();
@@ -252,6 +279,7 @@ export const Surf = () => {
       run++;
       clearTimeout(over);
       clearTimeout(fade);
+      clearTimeout(clearNotice);
       audio.stop();
       removeEventListener("pointerup", audio.resume);
       session?.stop();
@@ -300,7 +328,7 @@ export const Surf = () => {
       </div>
 
       <Show when={readout()}>
-        <section class="absolute right-4 top-48 w-60 bg-deep/80 p-4 text-sm backdrop-blur-sm sm:top-20" aria-label="Performance">
+        <section class="absolute z-10 right-4 top-20 max-h-[calc(100%-6rem)] overflow-y-auto w-60 bg-deep/80 p-4 text-sm backdrop-blur-sm sm:top-20" aria-label="Performance">
           <Show when={stats()} fallback={<p>Measuring…</p>}>
             {(s) => (
               <dl class="grid grid-cols-[1fr_auto] gap-y-1 tabular-nums">
@@ -391,6 +419,12 @@ export const Surf = () => {
               </For>
             </nav>
           </div>
+          <div class="mt-3 flex gap-2">
+            <button type="button" class={button} onClick={() => setLogbook(true)}>
+              Surf log · <span class="text-marigold">★ {stars()}</span>
+              <span class="ml-2 border-l border-cream/25 pl-2">{completed(career, challenges[spot()])}/3 here</span>
+            </button>
+          </div>
           <div class="surf-choices mt-5 flex flex-wrap items-end gap-3 sm:gap-4">
             <fieldset>
               <legend class="text-sm font-medium">Your rider</legend>
@@ -412,6 +446,12 @@ export const Surf = () => {
         </div>
       </Show>
 
+      <Show when={notice()}>
+        <p class="award pointer-events-none absolute bg-deep/90 px-4 py-2 text-center text-sm font-bold text-marigold" role="status">{notice()}</p>
+      </Show>
+      <Show when={logbook()}>
+        <Logbook career={career} session={log?.session} spot={spot()} close={() => setLogbook(false)} />
+      </Show>
       <Show when={state() === "menu" && help()}>
         <HowToPlay touch={touch} close={() => setHelp(false)} practise={() => play(true)} />
       </Show>
