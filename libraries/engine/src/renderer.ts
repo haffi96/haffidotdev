@@ -1,6 +1,6 @@
 /** Draws one frame: shadow, scene, bloom, finish. Owns every GPU object, all created before play starts. */
 import { bakeSky, skyPassWgsl, type SkyLook } from "./world/sky.ts";
-import { bloomWgsl, finishWgsl, shaftsWgsl } from "./gpu/post.wgsl.ts";
+import { bloomWgsl, finishWgsl, occlusionWgsl, shaftsWgsl, smoothWgsl } from "./gpu/post.wgsl.ts";
 import { FRAME_FLOATS, type Gpu } from "./gpu/device.ts";
 import { Resolution } from "./gpu/resolution.ts";
 import { bakeFoam, POINT, sheetWgsl, waterGrid, waterWgsl } from "./water/water.ts";
@@ -20,15 +20,27 @@ export type Quality = {
   /** Highest share of full screen resolution to draw at. */
   maxScale: number;
   minScale: number;
+  /** Shadow map sizes: around the rider, and across the scenery. */
+  shadow: number;
+  world: number;
+  /** Size of the image that flat water mirrors scenery from. 0 leaves only the sky. */
+  mirror: number;
+  /** Depth samples for ambient occlusion, and steps for contact shadows. 0 skips both. */
+  occlusion: number;
+  contact: number;
+  /** Share of scattered scenery, such as trees and stones, to draw. */
+  scatter: number;
 };
 
 export const QUALITY: Record<"low" | "medium" | "high", Quality> = {
-  low: { name: "low", nx: 240, nu: 140, spray: 1800, samples: 4, sky: 2048, maxScale: 0.7, minScale: 0.4 },
-  medium: { name: "medium", nx: 320, nu: 180, spray: 3600, samples: 4, sky: 4096, maxScale: 0.85, minScale: 0.45 },
-  high: { name: "high", nx: 420, nu: 224, spray: 8000, samples: 4, sky: 8192, maxScale: 1, minScale: 0.5 },
+  low: { name: "low", nx: 240, nu: 140, spray: 1800, samples: 4, sky: 2048, maxScale: 0.7, minScale: 0.4, shadow: 1024, world: 1024, mirror: 0, occlusion: 0, contact: 0, scatter: 0.5 },
+  medium: { name: "medium", nx: 320, nu: 180, spray: 3600, samples: 4, sky: 4096, maxScale: 0.85, minScale: 0.45, shadow: 1024, world: 1536, mirror: 512, occlusion: 7, contact: 0, scatter: 0.75 },
+  high: { name: "high", nx: 420, nu: 224, spray: 8000, samples: 4, sky: 8192, maxScale: 1, minScale: 0.5, shadow: 2048, world: 3072, mirror: 1024, occlusion: 14, contact: 10, scatter: 1 },
 };
 
-export type Look = SkyLook & { ambient: Vec3; haze: number; exposure: number };
+export type Look = SkyLook & { ambient: Vec3; haze: number; exposure: number;
+  /** Multipliers on the shared film curve, and a push towards red or blue. */
+  contrast?: number; saturation?: number; warmth?: number };
 
 export type View = { eye: Vec3; target: Vec3; up?: Vec3; /** Vertical field of view, radians. */ fov: number };
 
@@ -37,6 +49,10 @@ export type Actor = {
   prepare(queue: GPUQueue): void;
   shadow(pass: GPURenderPassEncoder): void;
   draw(pass: GPURenderPassEncoder): void;
+  /** Casts into the wide shadow map. For scenery: the rider has a sharper map of its own. */
+  world?(pass: GPURenderPassEncoder): void;
+  /** Drawn once more, upside down, for flat water to reflect. */
+  mirror?(pass: GPURenderPassEncoder): void;
   /** Drawn last, blended over the finished scene. */
   over?(pass: GPURenderPassEncoder): void;
 };
@@ -45,6 +61,12 @@ export type ActorContext = {
   frame: GPUBuffer;
   sky: GPUTexture;
   shadow: GPUTexture;
+  /** Shadows that scenery casts. Empty, and so fully lit, where nothing does. */
+  world: GPUTexture;
+  /** Scenery upside down. Alpha is 0 where only sky would show. */
+  mirror: GPUTexture;
+  mirrorFrame: GPUBuffer;
+  quality: Quality;
   samples: number;
   /** Share of fine detail, such as hair, that the device can afford. 0 to 1. */
   detail: number;
@@ -53,7 +75,8 @@ export type ActorContext = {
   shadowSampler: GPUSampler;
 };
 
-const SHADOW = 1024;
+/** Half the width of the ground that the wide shadow map covers, metres. */
+const WORLD = 46;
 // Neutral light for comparing colours between locations.
 const STUDIO = {
   sun: normalize([-0.42, 0.78, 0.59]), sunColor: [6.2, 5.8, 5.3] as Vec3,
@@ -70,6 +93,7 @@ type Targets = {
   scene: GPUTextureView;
   bloom: { view: GPUTextureView; down: GPUBindGroup; up: GPUBindGroup }[];
   shafts: GPUBindGroup;
+  occlusion?: { raw: GPUTextureView; smooth: GPUTextureView; trace: GPUBindGroup; blur: GPUBindGroup };
   finish: GPUBindGroup;
   textures: GPUTexture[];
 };
@@ -92,6 +116,8 @@ export class Renderer {
   /** Water on the lens, 0 to 1. */
   lens = 0;
   immersion = 0;
+  /** Height of flat water that should reflect the scenery. */
+  mirror?: number;
 
   ocean?: SwellField;
   /** Corresponding points on the rolling swell and the breaking sheet. */
@@ -109,7 +135,8 @@ export class Renderer {
 
   #frame: GPUBuffer;
   #data = new Float32Array(FRAME_FLOATS);
-  #pipelines!: Record<"sky" | "studio" | "down" | "first" | "up" | "shafts" | "finish", GPURenderPipeline> &
+  #mirrorData = new Float32Array(FRAME_FLOATS);
+  #pipelines!: Record<"sky" | "studio" | "down" | "first" | "up" | "shafts" | "finish" | "occlusion" | "smooth", GPURenderPipeline> &
     Partial<Record<"water" | "spray", GPURenderPipeline>>;
   #groups!: { sky: GPUBindGroup; studio: GPUBindGroup; water?: GPUBindGroup; spray?: GPUBindGroup };
   #grid: ReturnType<typeof waterGrid> | undefined;
@@ -121,6 +148,11 @@ export class Renderer {
   #output = { width: 0, height: 0 };
   #linear: GPUSampler;
   #shadowView!: GPUTextureView;
+  #worldView!: GPUTextureView;
+  #mirrorView!: GPUTextureView;
+  #mirrorDepth!: GPUTextureView;
+  #mirrorFrame: GPUBuffer;
+  #open!: GPUTextureView;
   #query: GPUQuerySet | undefined;
   #resolve: GPUBuffer | undefined;
   #reads: GPUBuffer[] = [];
@@ -134,6 +166,9 @@ export class Renderer {
     const { device } = gpu;
     this.#frame = device.createBuffer({
       label: "frame", size: FRAME_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.#mirrorFrame = device.createBuffer({
+      label: "mirror frame", size: FRAME_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.#linear = device.createSampler({ minFilter: "linear", magFilter: "linear", mipmapFilter: "linear" });
     if (gpu.timing) {
@@ -163,17 +198,27 @@ export class Renderer {
     });
     const compare = device.createSampler({ compare: "greater-equal", minFilter: "linear", magFilter: "linear" });
     const shadow = device.createTexture({
-      label: "shadow", size: [SHADOW, SHADOW], format: "depth32float",
+      label: "shadow", size: [quality.shadow, quality.shadow], format: "depth32float",
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.#shadowView = shadow.createView();
+    const both = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+    const world = device.createTexture({ label: "world shadow", size: [quality.world, quality.world], format: "depth32float", usage: both });
+    this.#worldView = world.createView();
+    const side = Math.max(1, quality.mirror);
+    const mirror = device.createTexture({ label: "mirror", size: [side, side], format: "rgba16float", usage: both });
+    this.#mirrorView = mirror.createView();
+    this.#mirrorDepth = device.createTexture({ label: "mirror depth", size: [side, side], format: "depth32float", usage: GPUTextureUsage.RENDER_ATTACHMENT }).createView();
+    const open = device.createTexture({ label: "no occlusion", size: [1, 1], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: open }, new Uint8Array([255, 255, 255, 255]), {}, [1, 1]);
+    this.#open = open.createView();
     const [sky, waves, foam] = await Promise.all([
       bakeSky(gpu, this.look, Math.min(quality.sky, device.limits.maxTextureDimension2D)),
       wave && Waves.create(gpu),
       wave && bakeFoam(gpu),
     ]);
     this.context = {
-      gpu, frame: this.#frame, sky, shadow, samples: quality.samples, detail: quality.name === "low" ? 0.7 : quality.name === "medium" ? 0.85 : 1, sampler: repeat, skySampler, shadowSampler: compare,
+      gpu, frame: this.#frame, sky, shadow, world, mirror, mirrorFrame: this.#mirrorFrame, quality, samples: quality.samples, detail: quality.name === "low" ? 0.7 : quality.name === "medium" ? 0.85 : 1, sampler: repeat, skySampler, shadowSampler: compare,
     };
 
     const module = (label: string, code: string) => device.createShaderModule({ label, code });
@@ -191,15 +236,20 @@ export class Renderer {
       label: entryPoint, layout: "auto", vertex: { module: skyModule }, fragment: { module: skyModule, entryPoint, targets: [scene] },
       depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater-equal" }, multisample,
     });
-    const [skyP, studio, first, down, up, shaftsP, finishP] = await Promise.all([
+    const occlude = module("occlusion", occlusionWgsl);
+    const soften = module("smooth", smoothWgsl);
+    const { contrast = 1, saturation = 1, warmth = 0 } = this.look;
+    const [skyP, studio, first, down, up, shaftsP, finishP, occlusionP, smoothP] = await Promise.all([
       backdrop("fs"), backdrop("studio"),
       post({ module: bloom, entryPoint: "down", targets: [scene], constants: { FIRST: 1 } }, bloom, "bloom first"),
       post({ module: bloom, entryPoint: "down", targets: [scene], constants: { FIRST: 0 } }, bloom, "bloom down"),
       post({ module: bloom, entryPoint: "up", targets: [{ ...scene, blend: { color: additive, alpha: additive } }] }, bloom, "bloom up"),
       post({ module: shafts, targets: [{ ...scene, blend: { color: additive, alpha: additive } }] }, shafts, "shafts"),
-      post({ module: finish, targets: [{ format: output }], constants: { TO_SRGB: output.endsWith("srgb") ? 0 : 1 } }, finish, "finish"),
+      post({ module: finish, targets: [{ format: output }], constants: { TO_SRGB: output.endsWith("srgb") ? 0 : 1, CONTRAST: contrast, SATURATION: saturation, WARMTH: warmth } }, finish, "finish"),
+      post({ module: occlude, targets: [{ format: "rgba8unorm" }], constants: { TAPS: Math.max(1, quality.occlusion), CONTACT: quality.contact } }, occlude, "occlusion"),
+      post({ module: soften, targets: [{ format: "rgba8unorm" }] }, soften, "smooth"),
     ]);
-    this.#pipelines = { sky: skyP, studio, first, down, up, shafts: shaftsP, finish: finishP };
+    this.#pipelines = { sky: skyP, studio, first, down, up, shafts: shaftsP, finish: finishP, occlusion: occlusionP, smooth: smoothP };
     const group = (pipeline: GPURenderPipeline, resources: Record<number, GPUBindingResource>) =>
       device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
@@ -289,7 +339,7 @@ export class Renderer {
     const both = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
     const scene = make("scene", width, height, hdr, both);
     const color = samples > 1 ? make("scene samples", width, height, hdr, GPUTextureUsage.RENDER_ATTACHMENT, samples) : scene;
-    const depth = make("depth", width, height, "depth32float", GPUTextureUsage.RENDER_ATTACHMENT, samples);
+    const depth = make("depth", width, height, "depth32float", both, samples);
     const views: GPUTextureView[] = [];
     for (let i = 0; i < BLOOM; i++)
       views.push(make(`bloom ${i}`, Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1)), hdr, both));
@@ -299,6 +349,15 @@ export class Renderer {
         layout: pipeline.getBindGroupLayout(0),
         entries: [{ binding: 0, resource: source }, { binding: 1, resource: this.#linear }],
       });
+    const shaded = this.quality.occlusion > 0 && samples > 1;
+    const half = (label: string) => make(label, Math.max(1, width >> 1), Math.max(1, height >> 1), "rgba8unorm", both);
+    const raw = shaded ? half("occlusion raw") : undefined;
+    const smooth = shaded ? half("occlusion") : undefined;
+    const occlusion = raw && smooth ? {
+      raw, smooth,
+      trace: device.createBindGroup({ layout: p.occlusion.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.#frame } }, { binding: 1, resource: depth }] }),
+      blur: device.createBindGroup({ layout: p.smooth.getBindGroupLayout(0), entries: [{ binding: 1, resource: depth }, { binding: 2, resource: raw }] }),
+    } : undefined;
     this.#targets = {
       width, height, color, depth, scene, textures,
       resolve: samples > 1 ? scene : undefined,
@@ -309,11 +368,13 @@ export class Renderer {
         layout: p.shafts.getBindGroupLayout(0),
         entries: [{ binding: 0, resource: { buffer: this.#frame } }, { binding: 1, resource: views[2]! }, { binding: 2, resource: this.#linear }],
       }),
+      occlusion,
       finish: device.createBindGroup({
         layout: p.finish.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: this.#frame } }, { binding: 1, resource: scene },
           { binding: 2, resource: views[0]! }, { binding: 3, resource: this.#linear },
+          { binding: 4, resource: smooth ?? this.#open },
         ],
       }),
     };
@@ -381,7 +442,31 @@ export class Renderer {
     d[77] = entry?.z ?? subject.position[2];
     d[78] = entry?.u ?? 41;
     d[79] = entry?.localZ ?? subject.position[2];
+    const casts = actors.some((actor) => actor.world);
+    // Look ahead of the subject, and move in whole texels so that edges hold still.
+    const light = lookAt(look.sun, [0, 0, 0]);
+    const ahead = WORLD * 0.6;
+    const spot: Vec3 = [subject.position[0] + (forward[0] / flat) * ahead, subject.position[1], subject.position[2] + (forward[2] / flat) * ahead];
+    const texel = (2 * WORLD) / this.quality.world;
+    const shift = [0, 1, 2].map((r) => {
+      const at = light[r]! * spot[0] + light[r + 4]! * spot[1] + light[r + 8]! * spot[2];
+      return r < 2 ? Math.round(at / texel) * texel : at + 110;
+    });
+    for (let r = 0; r < 3; r++) light[12 + r] = -shift[r]!;
+    d.set(mat4Mul(ortho(WORLD, 1, 260), light), 80);
+    const plane = studio ? undefined : this.mirror;
+    d[96] = plane ?? 0; d[97] = 0; d[98] = texel; d[99] = 0;
     device.queue.writeBuffer(this.#frame, 0, d);
+    const mirrors = plane !== undefined && this.quality.mirror > 0 && actors.some((actor) => actor.mirror);
+    if (mirrors) {
+      const flip = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * plane, 0, 1]);
+      const m = this.#mirrorData;
+      m.set(d);
+      m.set(mat4Mul(viewProj, flip), 0);
+      m[33] = 2 * plane - view.eye[1];
+      m[97] = 1;
+      device.queue.writeBuffer(this.#mirrorFrame, 0, m);
+    }
     for (const actor of actors) actor.prepare(device.queue);
 
     const encoder = device.createCommandEncoder();
@@ -407,13 +492,29 @@ export class Renderer {
     });
     for (const actor of actors) actor.shadow(shadow);
     shadow.end();
+    if (casts) {
+      const world = encoder.beginRenderPass({
+        label: "world shadow", colorAttachments: [],
+        depthStencilAttachment: { view: this.#worldView, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
+      });
+      for (const actor of actors) actor.world?.(world);
+      world.end();
+    }
+    if (mirrors) {
+      const pass = encoder.beginRenderPass({
+        label: "mirror", colorAttachments: [{ view: this.#mirrorView, loadOp: "clear", storeOp: "store" }],
+        depthStencilAttachment: { view: this.#mirrorDepth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "discard" },
+      });
+      for (const actor of actors) actor.mirror?.(pass);
+      pass.end();
+    }
 
     const main = encoder.beginRenderPass({
       label: "scene", timestampWrites: stamp(2),
       colorAttachments: [{
         view: t.color, resolveTarget: t.resolve, loadOp: "clear", storeOp: t.resolve ? "discard" : "store",
       }],
-      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "discard" },
+      depthStencilAttachment: { view: t.depth, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: t.occlusion ? "store" : "discard" },
     });
     for (const actor of actors) actor.draw(main);
     const p = this.#pipelines;
@@ -449,6 +550,10 @@ export class Renderer {
     t.bloom.forEach((b, i) => quad("bloom", b.view, i ? p.down : p.first, b.down, "clear"));
     if (!studio) quad("shafts", t.bloom[1]!.view, p.shafts, t.shafts, "load");
     for (let i = BLOOM - 1; i > 0; i--) quad("bloom", t.bloom[i - 1]!.view, p.up, t.bloom[i]!.up, "load");
+    if (t.occlusion) {
+      quad("occlusion", t.occlusion.raw, p.occlusion, t.occlusion.trace, "clear");
+      quad("smooth", t.occlusion.smooth, p.smooth, t.occlusion.blur, "clear");
+    }
     quad("finish", target, p.finish, t.finish, "clear", stamp(3));
 
     if (read) {

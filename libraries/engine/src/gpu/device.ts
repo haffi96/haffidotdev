@@ -29,7 +29,7 @@ export const openGpu = async (): Promise<Gpu> => {
   };
 };
 
-export const FRAME_FLOATS = 80;
+export const FRAME_FLOATS = 100;
 
 /** Per-frame constants. `Renderer` fills the buffer in this order. */
 export const frameWgsl = /* wgsl */ `
@@ -48,8 +48,29 @@ struct Frame {
   board: vec4f,     // board position, speed
   ocean: vec4f,     // swell height, advance, breaker weight, water texture origin
   entry: vec4f,     // open-water X offset, world Z, sheet column and local Z at contact
+  world: mat4x4f,   // the wide shadow map that scenery casts into
+  mirror: vec4f,    // height of the mirror plane, 1 while drawing the reflection, width of a wide shadow texel in metres
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
+`;
+
+/** Sunlight past the scenery, 0 to 1. Any surface can ask, whoever cast the shadow. */
+export const worldShadowWgsl = /* wgsl */ `
+fn worldShadow(map: texture_depth_2d, compare: sampler_comparison, p: vec3f, n: vec3f) -> f32 {
+  let texel = frame.mirror.z;
+  let q = frame.world * vec4f(p + n * texel * 1.6, 1.0);
+  let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+  let edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+  if (edge > 0.497 || q.z < 0.0 || q.z > 1.0) { return 1.0; }
+  let size = 1.0 / vec2f(textureDimensions(map));
+  var s = 0.0;
+  // A turned ring of taps. Hardware filtering softens each one further.
+  for (var i = 0; i < 5; i++) {
+    let a = f32(i) * 2.4;
+    s += textureSampleCompareLevel(map, compare, uv + vec2f(cos(a), sin(a)) * sqrt(f32(i) * 0.5) * size, q.z + 0.0006);
+  }
+  return mix(s * 0.2, 1.0, smoothstep(0.42, 0.497, edge));
+}
 `;
 
 export const skyLookupWgsl = /* wgsl */ `

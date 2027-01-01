@@ -1,5 +1,5 @@
 /** Draws a rider and the board under them, skinned on the GPU. */
-import { frameWgsl, skyLookupWgsl } from "../gpu/device.ts";
+import { frameWgsl, skyLookupWgsl, worldShadowWgsl } from "../gpu/device.ts";
 import type { Actor, ActorContext } from "../renderer.ts";
 import type { Quat, Vec3 } from "../math.ts";
 import { boardMesh } from "./board.ts";
@@ -70,11 +70,12 @@ const shadowWgsl = frameWgsl + skinWgsl + /* wgsl */ `
 const f = (n: number) => n.toFixed(5);
 const v = (p: readonly number[]) => `vec3f(${p.map(f).join(", ")})`;
 
-const riderWgsl = frameWgsl + skinWgsl + /* wgsl */ `
+const riderWgsl = frameWgsl + worldShadowWgsl + skinWgsl + /* wgsl */ `
 @group(0) @binding(2) var skyMap: texture_2d<f32>;
 @group(0) @binding(3) var skySampler: sampler;
 @group(0) @binding(4) var shadowMap: texture_depth_2d;
 @group(0) @binding(5) var shadowSampler: sampler_comparison;
+@group(0) @binding(6) var worldMap: texture_depth_2d;
 ` + skyLookupWgsl + /* wgsl */ `
 struct Out {
   @builtin(position) clip: vec4f,
@@ -208,14 +209,15 @@ fn noise(p: vec3f) -> f32 {
 fn shadowAt(p: vec3f, n: vec3f, quick: bool) -> f32 {
   let q = frame.shadow * vec4f(p + n * 0.012, 1.0);
   let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
-  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return 1.0; }
-  if (quick) { return textureSampleCompareLevel(shadowMap, shadowSampler, uv, q.z + 0.0004); }
+  let outside = worldShadow(worldMap, shadowSampler, p, n);
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return outside; }
+  if (quick) { return outside * textureSampleCompareLevel(shadowMap, shadowSampler, uv, q.z + 0.0004); }
   var s = 0.0;
   for (var i = 0; i < 9; i++) {
-    let o = (vec2f(f32(i % 3), f32(i / 3)) - 1.0) * 1.3 / 1024.0;
+    let o = (vec2f(f32(i % 3), f32(i / 3)) - 1.0) * 1.5 / f32(textureDimensions(shadowMap).x);
     s += textureSampleCompareLevel(shadowMap, shadowSampler, uv + o, q.z + 0.0004);
   }
-  return s / 9.0;
+  return outside * s / 9.0;
 }
 
 struct Paint { color: vec3f, rough: f32, skin: f32, shine: f32, bump: vec3f }
@@ -770,7 +772,7 @@ export class Rider implements Actor {
     const shared = [{ binding: 0, resource: { buffer: c.frame } }, { binding: 1, resource: { buffer: this.#bones } }];
     const lit = [
       ...shared, { binding: 2, resource: c.sky.createView() }, { binding: 3, resource: c.skySampler },
-      { binding: 4, resource: c.shadow.createView() }, { binding: 5, resource: c.shadowSampler },
+      { binding: 4, resource: c.shadow.createView() }, { binding: 5, resource: c.shadowSampler }, { binding: 6, resource: c.world.createView() },
     ];
     const group = (name: keyof Pipelines, entries: GPUBindGroupEntry[]) => device.createBindGroup({ layout: pipelines[name].getBindGroupLayout(0), entries });
     this.#group = { solid: group("solid", lit), strands: group("strands", lit.filter(({ binding }) => binding !== 2 && binding !== 3)), solidShadow: group("solidShadow", shared), strandsShadow: group("strandsShadow", shared) };
