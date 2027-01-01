@@ -2,6 +2,7 @@ import { fetchJobDescription, generateApplicationDocuments, tailoringModelName }
 import { requireUser } from "#/lib/auth";
 import { createApplicationSession, getAppData, saveDocument, saveGeneration } from "#/lib/db";
 import { documentKey, putDocument } from "#/lib/documents";
+import { consumeAiRequest } from "#/lib/usage";
 import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/api/generate")({
@@ -27,6 +28,9 @@ export const Route = createFileRoute("/api/generate")({
         if (!jobDescription) {
           return Response.json({ error: "Add a job description URL or paste the job description." }, { status: 400 });
         }
+
+        const limited = await consumeAiRequest(auth.user.id);
+        if (limited) return limited;
 
         const appData = await getAppData(auth.user.id);
         const output = await generateApplicationDocuments({ appData, companyName, jobUrl, jobDescription });

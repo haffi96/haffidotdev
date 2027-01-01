@@ -24,13 +24,17 @@
       "bucket_name": "haffi-job-agent-documents"
     }
   ],
+  "vars": {
+    "DAILY_AI_LIMIT": "20"
+  },
   "secrets": {
     "required": [
       "BETTER_AUTH_SECRET",
       "BETTER_AUTH_URL",
       "GOOGLE_CLIENT_ID",
       "GOOGLE_CLIENT_SECRET",
-      "OPENAI_API_KEY"
+      "OPENAI_API_KEY",
+      "ALLOWED_EMAILS"
     ]
   },
   "observability": {

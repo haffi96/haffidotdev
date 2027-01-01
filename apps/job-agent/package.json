@@ -10,7 +10,8 @@
     "build": "vite build",
     "check": "tsc --noEmit",
     "deploy": "pnpm build && wrangler deploy",
-    "dev": "vite dev"
+    "dev": "vite dev",
+    "test": "vitest run"
   },
   "dependencies": {
     "@ai-sdk/openai": "latest",
@@ -41,6 +42,7 @@
     "tailwindcss": "latest",
     "typescript": "^5.9.3",
     "vite": "latest",
+    "vitest": "^5.1.2",
     "wrangler": "latest"
   }
 }

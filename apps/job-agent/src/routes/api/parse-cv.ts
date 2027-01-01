@@ -2,6 +2,7 @@ import { parseCvIntoExperience } from "#/lib/ai";
 import { requireUser } from "#/lib/auth";
 import { appendExperienceEntries, getDocument, updateDocumentParseStatus } from "#/lib/db";
 import { getDocumentObject } from "#/lib/documents";
+import { consumeAiRequest } from "#/lib/usage";
 import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/api/parse-cv")({
@@ -16,6 +17,9 @@ export const Route = createFileRoute("/api/parse-cv")({
 
         const document = await getDocument(auth.user.id, body.documentId);
         if (!document) return Response.json({ error: "Document not found." }, { status: 404 });
+
+        const limited = await consumeAiRequest(auth.user.id);
+        if (limited) return limited;
 
         await updateDocumentParseStatus(auth.user.id, document.id, "parsing");
         console.log({ event: "cv_parse_started", userId: auth.user.id, documentId: document.id, filename: document.filename, size: document.size_bytes });

@@ -2,6 +2,7 @@ import { reviseApplicationDocuments, tailoringModelName } from "#/lib/ai";
 import { requireUser } from "#/lib/auth";
 import { getAppData, getGeneration, getNextRevisionNumber, getOpenGenerationComments, resolveGenerationComments, saveDocument, saveGeneration } from "#/lib/db";
 import { documentKey, putDocument } from "#/lib/documents";
+import { consumeAiRequest } from "#/lib/usage";
 import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/api/revise")({
@@ -21,6 +22,9 @@ export const Route = createFileRoute("/api/revise")({
         const comments = await getOpenGenerationComments(auth.user.id, generationId);
         if (!comments.length) return Response.json({ error: "Add at least one open comment before requesting a revision." }, { status: 400 });
         if (!generation.session_id) return Response.json({ error: "This generation is missing its revision session. Apply the latest D1 migration first." }, { status: 409 });
+
+        const limited = await consumeAiRequest(auth.user.id);
+        if (limited) return limited;
 
         const appData = await getAppData(auth.user.id);
         const output = await reviseApplicationDocuments({ appData, generation, comments });

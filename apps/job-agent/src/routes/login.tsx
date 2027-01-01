@@ -13,8 +13,6 @@ export const Route = createFileRoute("/login")({
 
 function Login() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -25,10 +23,7 @@ function Login() {
     setLoading(true);
     setError("");
 
-    const result =
-      mode === "signin"
-        ? await authClient.signIn.email({ email, password })
-        : await authClient.signUp.email({ name: name || email, email, password });
+    const result = await authClient.signIn.email({ email, password });
 
     setLoading(false);
 
@@ -47,24 +42,19 @@ function Login() {
       </div>
       <Card className="w-full max-w-md border-amber-300 shadow-[10px_10px_0_#fcd34d] dark:border-amber-400 dark:shadow-[10px_10px_0_#92400e]">
         <CardHeader>
-          <CardTitle>{mode === "signin" ? "Sign in" : "Create account"}</CardTitle>
-          <CardDescription>Use email/password or Google OAuth. Google credentials are read from Cloudflare secrets.</CardDescription>
+          <CardTitle>Sign in</CardTitle>
+          <CardDescription>Access is limited to approved accounts.</CardDescription>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={submit}>
-            {mode === "signup" ? (
-              <Field label="Name">
-                <Input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
-              </Field>
-            ) : null}
             <Field label="Email">
               <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required />
             </Field>
             <Field label="Password">
-              <Input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "signin" ? "current-password" : "new-password"} required />
+              <Input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
             </Field>
             {error ? <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{error}</p> : null}
-            <Button type="submit" className="w-full" disabled={loading}>{loading ? "Working..." : mode === "signin" ? "Sign in" : "Create account"}</Button>
+            <Button type="submit" className="w-full" disabled={loading}>{loading ? "Working..." : "Sign in"}</Button>
           </form>
           <Button
             type="button"
@@ -74,10 +64,7 @@ function Login() {
           >
             Continue with Google
           </Button>
-          <div className="mt-5 flex items-center justify-between text-sm">
-            <button type="button" className="font-semibold text-slate-700 underline dark:text-slate-300" onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
-              {mode === "signin" ? "Need an account?" : "Already have an account?"}
-            </button>
+          <div className="mt-5 flex justify-end text-sm">
             <Link to="/" className="text-slate-500 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-100">Home</Link>
           </div>
         </CardContent>

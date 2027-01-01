@@ -8,6 +8,8 @@ export type AppEnv = {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   OPENAI_API_KEY?: string;
+  ALLOWED_EMAILS?: string;
+  DAILY_AI_LIMIT?: string;
   TAILORING_MODEL?: string;
 };
 
