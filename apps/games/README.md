@@ -38,7 +38,7 @@ The river, gate layout, camera, sound mix and 120 Hz simulation live in `src/kay
 
 ## Scenery
 
-Both games draw their land with `@haffi/engine/world/landscape`. Rocks, trees, ferns and palms come from one Blender script, and the results in `public/scenery` are committed, so neither the site build nor CI needs Blender. To change them, edit the script and run it with Blender 5.2 or later. It takes about ten seconds:
+Both games draw their land with `@haffi/engine/world/landscape`. Rocks, trees, ferns and palms come from one Blender script, and the results in `public/scenery` are committed, so neither the site build nor CI needs Blender. Cliffs are stacks of blocks that share their joints, and the shader breaks their faces into smaller planes. To change them, edit the script and run it with Blender 5.2 or later. It takes about ten seconds:
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python libraries/engine/scenery/nature.py
