@@ -13,5 +13,5 @@
     { "src": "/games-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/games-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "shortcuts": [{ "name": "Surf", "url": "/surf" }, { "name": "Kayak", "url": "/kayak" }]
+  "shortcuts": [{ "name": "Surf", "url": "/surf" }, { "name": "Kayak", "url": "/kayak" }, { "name": "Snowboard", "url": "/snow" }]
 }

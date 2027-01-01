@@ -13,12 +13,12 @@ apps/
   mywebsite/     Personal website at haffi.dev
   agent-runner/  OpenCode web UI in an on-demand Cloudflare container at agents.haffi.dev
   tutor/         Language tutor at lingua.haffi.dev
-  games/         Browser sports games in WebGPU, surfing first, at games.haffi.dev
+  games/         Browser sports games in WebGPU (surf, kayak, snowboard) at games.haffi.dev
   job-agent/     Job application agent at jobs.haffi.dev
   next/          Next.js starter at next.haffi.dev
   tanstack/      TanStack Start starter at tanstack.haffi.dev
 libraries/
-  engine/        WebGPU engine for apps/games: waves, water, riders, board physics (@haffi/engine)
+  engine/        WebGPU engine for apps/games: waves, water, snow, riders, board physics (@haffi/engine)
   shared/        Shared TypeScript package imported as @haffi/shared
 ```
 

@@ -6,7 +6,7 @@ import { boardMesh, type BoardMesh } from "./board.ts";
 import { jointIndex, JOINTS, Pose, skeletonFor } from "./skeleton.ts";
 import type { Character } from "./cast.ts";
 import { BOARDS, DEFAULT_GEAR, OUTFITS, palette, type Gear } from "./gear.ts";
-import { KIND, PART, POINTS, PRECISION, type Model, type RiderMesh, type Strands } from "./mesh.ts";
+import { isCloth, KIND, PART, POINTS, PRECISION, type Model, type RiderMesh, type Strands } from "./mesh.ts";
 
 const BONES = JOINTS.length + 1;
 /** Half width of a strand whose look says 1, metres. */
@@ -20,7 +20,7 @@ const skinWgsl = /* wgsl */ `
 struct Bones {
   q: array<vec4f, ${BONES * 2}>,
   light: vec4f,  // sky, sun, wetness, ghost
-  build: vec4f,  // height
+  build: vec4f,  // height, extra shoulder width, light thrown up by snow
   mood: vec4f,   // smile, wind on loose cloth
   skin: vec4f,   // what turns the picture's skin into this rider's
   hair: vec4f, tips: vec4f, iris: vec4f, main: vec4f, second: vec4f, trim: vec4f, board: vec4f,
@@ -105,7 +105,7 @@ struct Out {
   @location(7) right: vec3f,
   @location(8) up: vec3f,
 }
-fn isCloth(part: u32) -> bool { return part >= ${PART.suit}u && part <= ${PART.shorts}u; }
+fn isCloth(part: u32) -> bool { return (part >= ${PART.suit}u && part <= ${PART.shorts}u) || part == ${PART.jacket}u || part == ${PART.trousers}u; }
 @vertex fn vs(v: In) -> Out {
   let p = posed(v.joints, v.weights, shaped(v), v.normal.xyz);
   var o: Out;
@@ -114,6 +114,9 @@ fn isCloth(part: u32) -> bool { return part >= ${PART.suit}u && part <= ${PART.s
   let shiver = sin(t * 21.0 + v.position.y * 46.0 + v.position.x * 27.0) + 0.6 * sin(t * 33.0 - v.position.z * 61.0 + v.position.y * 19.0);
   o.position = p.position + p.normal * shiver * slack * bones.mood.y * 0.0035;
   o.clip = frame.viewProj * vec4f(o.position, 1.0);
+  // Clothes worn over others are drawn as if they were a little closer, so that what lies beneath never cuts through.
+  let over = select(select(0.0, 0.012, v.paint.x == ${PART.trousers}u), 0.05, v.paint.x == ${PART.jacket}u);
+  if (over > 0.0) { let front = frame.viewProj * vec4f(o.position + normalize(frame.eye.xyz - o.position) * over, 1.0); o.clip.z = front.z / front.w * o.clip.w; }
   // Board paint uses the same metre coordinates regardless of the rider's height.
   let size = select(bones.build.x, 1.0, v.paint.x == ${PART.board}u);
   o.normal = p.normal; o.bind = v.position / size; o.part = v.paint.x;
@@ -139,7 +142,7 @@ fn strandLight(position: vec3f, N: vec3f, open: f32) -> vec4f {
   let nl = dot(N, L); let nv = max(dot(N, V), 0.0);
   let shadow = shadowAt(position, N, true) * sunVis;
   let sun = frame.sunColor.rgb * 0.3 * max((nl + 0.3) / 1.3, 0.0) * shadow * (0.56 + 0.44 * open);
-  let water = mix(vec3f(0.03, 0.2, 0.24), vec3f(0.05, 0.3, 0.34), sunVis) * (0.5 + 0.5 * skyVis);
+  let water = mix(mix(vec3f(0.03, 0.2, 0.24), vec3f(0.05, 0.3, 0.34), sunVis) * (0.5 + 0.5 * skyVis), frame.ambient.rgb * 0.5 + frame.sunColor.rgb * 0.1 * (0.3 + 0.7 * sunVis), bones.build.z);
   let hemi = mix(water, frame.ambient.rgb * (0.25 + 0.75 * skyVis), N.y * 0.5 + 0.5);
   let sea = step(0.01, frame.wave.y);
   let glow = frame.sunColor.rgb * vec3f(0.012, 0.062, 0.058) * sea * (0.35 + 0.65 * clamp(0.3 - N.z * 0.7, 0.0, 1.0)) * (1.0 - 0.45 * sunVis);
@@ -289,6 +292,47 @@ fn clothPaint(part: u32, p: vec3f, hem: f32, map: vec3f) -> Paint {
   }
   return Paint(c, rough, shine, bump);
 }
+/** Clothes for the snow: woven shells over padding, with taped seams. */
+fn winterPaint(part: u32, p: vec3f, hem: f32, map: vec3f) -> Paint {
+  let x = abs(p.x);
+  var c = bones.main.rgb; var sewn = 0.0; var rough = 0.66; var shine = 0.5;
+  if (part == ${PART.jacket}u) {
+    let yoke = 1.3 - 0.05 * smoothstep(0.02, 0.16, x) - p.y;
+    let arm = (x - 0.158 - bones.build.y) * 0.66 - (p.y - 1.412) * 0.75;
+    c = mix(c, bones.second.rgb, edge(yoke));
+    c = mix(c, bones.trim.rgb, edge(abs(yoke - 0.014) - 0.0075));
+    c = mix(c, bones.main.rgb, edge(0.3 - arm) * step(0.17, x));
+    sewn = stitch(abs(yoke) - 0.0026, p.x);
+    if (p.z > 0.0) {
+      // The storm flap over the zip, its pull and two slanted pockets.
+      c = mix(c, c * 0.72, edge(abs(x - 0.0165) - 0.0012));
+      let pocket = max(abs(x - 0.105 + (p.y - 1.04) * 0.25) - 0.0024, abs(p.y - 1.04) - 0.058);
+      c = mix(c, bones.trim.rgb, edge(pocket));
+    } else if (p.y > 1.05) {
+      // Three peaks across the back.
+      let at = p.xy - vec2f(0.0, 1.2); let peak = min(abs(at.x + 0.032) * 1.2 - 0.022, min(abs(at.x - 0.036) * 1.2 - 0.014, abs(at.x) * 1.2 - 0.05));
+      c = mix(c, bones.trim.rgb, edge(max(abs(peak + at.y) - 0.0042, abs(at.y) - 0.052)));
+    }
+    c = mix(c, bones.second.rgb, edge(hem - 0.017) * step(0.4, arm));
+  } else if (part == ${PART.trousers}u) {
+    c = bones.second.rgb * 1.5 + 0.012; rough = 0.74;
+    let flap = max(abs(p.z - 0.012) - 0.058, abs(p.y - 0.66) - 0.075);
+    sewn = stitch(abs(flap) - 0.0045, p.y + p.z) * step(0.13, x);
+    c = mix(c, c * 0.5, edge(abs(p.y - 0.705) - 0.0016) * edge(flap) * step(0.13, x));
+    c = mix(c, bones.main.rgb, edge(abs(p.z + 0.01) - 0.0034) * step(0.1, x) * step(0.0, flap));
+    c = mix(c, c * 0.62, smoothstep(0.17, 0.12, p.y));
+  } else {
+    c = mix(bones.second.rgb * 0.8 + 0.006, bones.trim.rgb, edge(abs(hem - 0.018) - 0.006));
+    rough = 0.55;
+  }
+  c = mix(c, mix(c * 0.4, bones.trim.rgb, 0.2), sewn);
+  let near = clamp(0.0016 / pixel - 0.3, 0.0, 1.0);
+  c *= (0.94 + 0.08 * noise(p * 60.0)) * mix(0.5, 1.0, map.g) * mix(0.92, 1.1, map.r);
+  // A ripstop grid, and the grain of the weave.
+  let grid = max(smoothstep(0.92, 1.0, abs(sin((p.x + p.z) * 620.0))), smoothstep(0.92, 1.0, abs(sin(p.y * 620.0))));
+  c *= 1.0 - 0.08 * grid * near;
+  return Paint(c, rough, shine, grit(p * 90.0) * 0.045 + grit(p * 900.0) * 0.12 * near);
+}
 fn pattern(was: vec3f, p: vec3f, x: f32) -> vec3f {
   var c = was;
   if (bones.main.w == 1.0) {
@@ -414,7 +458,7 @@ fn shade(m: Paint, s: Surface) -> vec3f {
   let diffuse = max((mix(vec3f(nl), bounced, s.skin) + wrap) / (1.0 + wrap), vec3f(0.0)) * mix(vec3f(shadow), pow(vec3f(shadow), vec3f(0.72, 0.9, 0.95)), s.skin);
   let sunLight = frame.sunColor.rgb * 0.3 * diffuse * mix(1.0, 0.45 + 0.55 * s.open, 0.8);
   // Sky from above, sea light from below.
-  let water = mix(vec3f(0.03, 0.2, 0.24), vec3f(0.05, 0.3, 0.34), sunVis) * (0.5 + 0.5 * skyVis);
+  let water = mix(mix(vec3f(0.03, 0.2, 0.24), vec3f(0.05, 0.3, 0.34), sunVis) * (0.5 + 0.5 * skyVis), frame.ambient.rgb * 0.5 + frame.sunColor.rgb * 0.1 * (0.3 + 0.7 * sunVis), bones.build.z);
   let hemi = mix(water, frame.ambient.rgb * (0.25 + 0.75 * skyVis), N.y * 0.5 + 0.5);
   // The wave glows on the side that faces it, and light bouncing about the barrel fills the rest.
   let sea = step(0.01, frame.wave.y);
@@ -471,16 +515,21 @@ fn shade(m: Paint, s: Surface) -> vec3f {
   var m: Paint; var N = flat; var soft = flat; var open = v.care.x;
   if (skin) {
     m = skinPaint(photo, v.bind, v.part == ${PART.head}u);
+    // In the cold nothing below the chin is bare: a base layer shows where the jacket opens.
+    if (bones.build.z > 0.5 && v.bind.y < 1.53 - 0.6 * max(v.bind.z - 0.05, 0.0)) { m = Paint(bones.second.rgb * 0.7 + 0.004, 0.8, 0.3, grit(v.bind * 400.0) * 0.1); }
   } else if (cloth) {
     let map = select(1.055 * pow(photo, vec3f(1.0 / 2.4)) - 0.055, photo * 12.92, photo < vec3f(0.0031));
-    m = clothPaint(v.part, v.print, v.care.y * 0.051, map); open *= mix(0.45, 1.0, map.g);
+    if (v.part >= ${PART.jacket}u) { m = winterPaint(v.part, v.print, v.care.y * 0.051, map); } else { m = clothPaint(v.part, v.print, v.care.y * 0.051, map); } open *= mix(0.45, 1.0, map.g);
+  } else if (v.part == ${PART.glove}u) {
+    m = winterPaint(v.part, v.bind, v.care.y * 0.051, vec3f(0.5, 1.0, 0.5));
   } else if (v.part == ${PART.eye}u) {
     m = eyePaint(vec2f(v.uv.x, 1.0 - v.uv.y) * 2.0 - 1.0, sign(v.bind.x), transpose(axes) * V); open = smoothstep(0.05, 0.75, open);
   } else {
     m = boardPaint(v.bind, normalize(transpose(axes) * flat));
   }
-  if (skin || cloth) { N = normalize(axes * (normalize(bumps) + m.bump)); soft = normalize(axes * smooth_ + flat * 0.05); }
-  return vec4f(shade(m, Surface(v.position, N, soft, flat, v.bind, open, v.care.y * 0.05, f32(skin), f32(cloth), f32(v.part == ${PART.eye}u), f32(v.part == ${PART.board}u))), 1.0);
+  let worn = cloth || v.part == ${PART.glove}u;
+  if (skin || worn) { N = normalize(axes * (normalize(bumps) + m.bump)); soft = normalize(axes * smooth_ + flat * 0.05); }
+  return vec4f(shade(m, Surface(v.position, N, soft, flat, v.bind, open, v.care.y * 0.05, f32(skin), f32(worn), f32(v.part == ${PART.eye}u), f32(v.part == ${PART.board}u))), 1.0);
 }
 
 struct Threads { @location(0) color: vec4f, @builtin(sample_mask) mask: u32 }
@@ -618,7 +667,7 @@ const upload = (device: GPUDevice, meshes: (RiderMesh | BoardMesh)[]): Buffers =
       if (!("uv" in m)) continue;
       for (let k = 0; k < 2; k++) places[(o + 28) / 2 + k] = Math.round(Math.max(0, Math.min(1, m.uv[i * 2 + k]!)) * 65535);
       const part = m.paint[i * 4]!;
-      const cloth = part >= PART.suit && part <= PART.shorts;
+      const cloth = isCloth(part);
       for (let k = 0; k < 3; k++) {
         const q = i * 3 + k;
         signed[o + 32 + k] = cloth ? byte(m.print[q]! / DRAPE) : byte(m.blink[q]! / SHIFT);
@@ -663,8 +712,8 @@ export class Rider implements Actor {
   ghost = false;
   #gear: Gear = DEFAULT_GEAR;
   board: { position: Vec3; rotation: Quat } = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
-  /** Share of sky and sun reaching the rider, and how wet they are. */
-  light = { sky: 1, sun: 1, wet: 0.6 };
+  /** Share of sky and sun reaching the rider, how wet they are, and how much snow lies round them. */
+  light: { sky: number; sun: number; wet: number; snow?: number } = { sky: 1, sun: 1, wet: 0.6 };
   /** How broadly they smile, and how hard the wind pulls at loose cloth, 0 to 1. */
   mood = { smile: 0.12, wind: 0.3 };
   #data = new Float32Array(FLOATS);
@@ -680,7 +729,7 @@ export class Rider implements Actor {
     this.pose = new Pose(skeletonFor(who.build), who.style);
     const { colors: k, build } = who;
     this.#data.set([
-      build.height, 0, 0, 0, 0, 0, 0, 0, ...k.skin.map((v, i) => v / mesh.tone[i]!), mesh.tone[1] / mesh.tone[0],
+      build.height, build.shoulders, 0, 0, 0, 0, 0, 0, ...k.skin.map((v, i) => v / mesh.tone[i]!), mesh.tone[1] / mesh.tone[0],
       ...k.hair, 0, ...k.hairTips, 1, ...k.iris, 1,
     ], BONES * 8 + 4);
     this.equip();
@@ -765,6 +814,7 @@ export class Rider implements Actor {
     d[o + 9] = this.light.sun;
     d[o + 10] = this.light.wet;
     d[o + 11] = Number(this.ghost);
+    d[o + 14] = this.light.snow ?? 0;
     d[o + 16] = this.mood.smile;
     d[o + 17] = this.mood.wind;
     queue.writeBuffer(this.#bones, 0, d);

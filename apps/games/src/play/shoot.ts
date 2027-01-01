@@ -37,7 +37,7 @@ const studio = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
   const renderer = await Renderer.create(gpu, { quality, look: { ...emeraldBay, sun: normalize([0.62, 0.5, 0.66]) }, output: "rgba8unorm" });
   const id = o.rider ?? "woman";
-  const rider = await Rider.create(renderer.context, CAST[id], await loadModel(id));
+  const rider = await Rider.create(renderer.context, CAST[id], await loadModel(o.outfit ? `${id}-${o.outfit}` : id));
   rider.equip(o.gear);
   renderer.actors.push(rider);
   const { crouch = 0.4, lean = 0, side = 1, bind, smile = 0.12 } = o.stance ?? {};
@@ -126,10 +126,39 @@ const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close 
   } };
 };
 
+const snow = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close = false }: NonNullable<ShotOptions["snow"]>): Promise<Frame> => {
+  const [{ Snowboard }, { pilot }, { Chase, orbit }, { createMountain, snowLook }, { snowboarder }, { STANCES }, { Motions }, { posing }] = await Promise.all([
+    import("../snow/physics.ts"), import("../snow/pilot.ts"), import("../snow/camera.ts"), import("../snow/scene.ts"), import("../snow/rider.ts"), import("../snow/stance.ts"), import("@haffi/engine/rider/motion"), import("../snow/menu.ts"),
+  ]);
+  const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 }, id = o.rider ?? "woman";
+  const renderer = await Renderer.create(gpu, { quality, look: snowLook, output: "rgba8unorm" });
+  const [mountain, rider] = await Promise.all([createMountain(renderer.context), Motions.load("/motion/snowboard.bin").then((m) => snowboarder(renderer.context, id, m))]);
+  renderer.actors = [mountain, rider];
+  const board = new Snowboard(STANCES[id]), chase = new Chase(), aspect = o.width / o.height;
+  let clock = 0;
+  const now = () => (menu ? posing(board.frame(), clock) : board.frame());
+  const advance = (dt: number) => {
+    const keys = pilot(board.frame());
+    if (!menu) board.step(dt, () => keys);
+    clock += dt;
+    // Tracks, spray and springs need the last few seconds behind them.
+    if (clock > from + o.time - 4) { const s = now(); rider.update(s); mountain.update(s, rider); chase.view(s, aspect, false); }
+  };
+  while (clock < from + o.time) advance(1 / 60);
+  return { renderer, advance, draw(target) {
+    const s = now();
+    rider.update(s);
+    const turn = qAxis([0, 1, 0], Math.atan2(s.velocity[0], s.velocity[2])), beside = (v: Vec3) => add(s.position, qRotate(turn, v));
+    const view = o.camera && close ? { ...o.camera, eye: beside(o.camera.eye), target: beside(o.camera.target) } : o.camera ?? (menu ? orbit(s, aspect, false, clock) : chase.view(s, aspect, false));
+    mountain.look(s, view.eye, view.target);
+    renderer.render(target, view, { position: add(s.position, [0, 0.7, 0]), radius: 2.2, speed: s.speed }, s.elapsed);
+  } };
+};
+
 const stage = async (o: ShotOptions): Promise<Frame & { loadMs: number }> => {
   const gpu = await device();
   const started = performance.now();
-  const frame = await (o.kayak ? paddle(gpu, o, o.kayak) : o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o));
+  const frame = await (o.snow ? snow(gpu, o, o.snow) : o.kayak ? paddle(gpu, o, o.kayak) : o.ride ? ride(gpu, o, o.ride) : o.turntable !== undefined ? studio(gpu, o) : sea(gpu, o));
   await gpu.device.queue.onSubmittedWorkDone();
   frame.renderer.resize(o.width, o.height);
   return { ...frame, loadMs: performance.now() - started };

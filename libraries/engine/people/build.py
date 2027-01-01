@@ -16,7 +16,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 import bake
 from cast import CAST
-from dress import away, bare, garment, SHORTS
+from dress import JACKET, away, bare, garment, sleeve
 from groom import CENTRE, Head, groom, skull
 from human import SIDES, Human, Source
 from surface import *
@@ -26,7 +26,9 @@ OUT = ROOT / "apps/games/public/people"
 OUT.mkdir(parents=True, exist_ok=True)
 SIZE = 2048
 MOUTH = 1.566                       # height of the line between the lips
-PART = {"skin": 0, "suit": 1, "vest": 2, "shorts": 3, "eye": 4, "head": 5}
+PART = {"skin": 0, "suit": 1, "vest": 2, "shorts": 3, "eye": 4, "head": 5, "jacket": 7, "trousers": 8, "glove": 9}
+# What a rider wears away from the sea. Each outfit is a model of its own, loaded only by the games that need it.
+OUTFITS = {"": None, "snow": ["trousers", "jacket"]}
 ARMS = ("upperArm", "foreArm", "hand", "index", "middle", "ring", "little", "thumb")
 args = sys.argv[sys.argv.index("--") + 1:]
 started = time.time()
@@ -183,8 +185,10 @@ def write_glb(path, name, bind, m, strands):
     path.write_bytes(gzip.compress(struct.pack("<III", 0x46546C67, 2, 28 + len(doc) + len(blob)) + struct.pack("<II", len(doc), 0x4E4F534A) + doc + struct.pack("<II", len(blob), 0x004E4942) + blob, 9, mtime=0))
 
 
-def build(name):
-    who, role = CAST[name], game["cast"][name]; wide = role["build"]["shoulders"]; rng = np.random.default_rng(5); clear()
+def build(model):
+    """Makes one rider, `woman`, or the same one dressed for something else, `woman-snow`."""
+    name, _, outfit = (model + "-").partition("-"); outfit = outfit.rstrip("-")
+    who, role = {**CAST[name], "wears": OUTFITS[outfit] or CAST[name]["wears"]}, game["cast"][name]; wide = role["build"]["shoulders"]; rng = np.random.default_rng(5); clear()
     bind = [[p[0] + np.sign(p[0]) * wide * n.startswith(ARMS), p[1], p[2]] for n, p in zip(JOINTS, game["bind"])]
     human = Human(source, who, JOINTS, bind); say(name, "shaped")
 
@@ -206,6 +210,7 @@ def build(name):
     covered = np.min([bare(c1[:, :3], k, wide) for k in worn], 0)
     inside = covered < 0
     shown = (covered[coarse] > -0.022).any(1)
+    if "trousers" in worn: shown &= c1[coarse][:, :, 1].max(1) > 0.25      # boots hide the feet
     # Nothing behind the lips or the lids can be seen.
     low, used, skin = compact(coarse[shown], c1); tuck = np.clip(0.004 - covered[used], 0, 0.010) / 0.010
     sn = normals(f2, c2[:, :3])[used]; sp = skin[:, :3] - sn * (tuck * 0.0065)[:, None]
@@ -216,7 +221,7 @@ def build(name):
         c = p[faces].mean(1); return np.where(c[:, 1] > 1.46, who.get("room", 1.5), np.where(np.abs(c[:, 0]) > 0.46 + wide, 1.15, 0.72))
     island = islands(coarse[shown], uv0[shown]); scale = room(coarse[shown], c1[:, :3])
     for i in np.unique(island): scale[island == i] = np.median(scale[island == i])
-    lights = {k: lighter(g["p"], g["faces"], g["uv"], 0.2 if k != "shorts" else 0.34) for k, g in worn.items()}
+    lights = {k: lighter(g["p"], g["faces"], g["uv"], {"shorts": 0.34, "jacket": 0.17}.get(k, 0.2)) for k, g in worn.items()}
     pieces = [(coarse[shown], uv0[shown], scale)] + [(g["faces"], g["uv"], np.full(len(g["faces"]), 0.86)) for g in worn.values()]
     packed = pack(pieces); say(name, "packed")
     skin_uv = packed[0]
@@ -264,13 +269,13 @@ def build(name):
         soft = bake.blur(s[..., :3], cloth, 14); fold = ((s[..., :3] - soft) * n).sum(-1)
         facing[cloth] = bake.emboss(p, n, height, cloth)[cloth]; on |= cloth
         cavity[cloth] = np.clip(1 + fold[cloth] * 160, 0.25, 1); color[cloth] = np.stack([np.clip(0.5 + fold[cloth] * 120, 0, 1), cavity[cloth], np.clip(0.5 + height[cloth] * 400, 0, 1)], 1)
-    bake.save(OUT / f"{name}.webp", bake.bleed(color, on), "webp:88")
-    bake.save(OUT / f"{name}-relief.webp", bake.bleed((facing * 0.5 + 0.5).astype(np.float32), on), "webp:94"); say(name, "painted")
+    bake.save(OUT / f"{model}.webp", bake.bleed(color, on), "webp:88")
+    bake.save(OUT / f"{model}-relief.webp", bake.bleed((facing * 0.5 + 0.5).astype(np.float32), on), "webp:94"); say(name, "painted")
 
     # Everything in one mesh. paint: part, light, flesh behind (skin) or distance to the hem (cloth), slack.
     # What lies well under a garment is left out, or it would darken the cloth where it comes close.
-    shirt = lambda p, faces: faces[(p[faces][:, :, 1] < 0.957).any(1)] if "vest" in worn else faces
-    whole = [(place, bodies[(np.min([bare(place, k, wide) for k in worn], 0)[bodies] > -0.022).any(1)])] + [(g["p"], shirt(g["p"], g["faces"]) if k == "shorts" else g["faces"]) for k, g in worn.items()]
+    shirt = lambda p, faces: faces[(p[faces][:, :, 1] < 0.957).any(1)] if "vest" in worn else faces[(p[faces][:, :, 1] < 0.94).any(1)]
+    whole = [(place, bodies[(np.min([bare(place, k, wide) for k in worn], 0)[bodies] > -0.022).any(1)])] + [(g["p"], shirt(g["p"], g["faces"]) if k in ("shorts", "trousers") else g["faces"]) for k, g in worn.items()]
     solid = BVHTree.FromPolygons(np.concatenate([p for p, _ in whole]).tolist(), [tuple(f + o) for (p, fs), o in zip(whole, np.cumsum([0] + [len(p) for p, _ in whole])) for f in fs.tolist() for f in [np.array(f)]])
     bare_tree = BVHTree.FromPolygons(place.tolist(), bodies.tolist())
     out = {k: [] for k in ("p", "print", "n", "uv", "joints", "weights", "paint", "faces", *morphs)}; total = 0
@@ -287,10 +292,15 @@ def build(name):
     pairs = links(low); seen = relax(pairs, np.where(tuck > 0, seen[tuck == 0].mean(), seen), 40, 0.6, tuck == 0); thick = depth(skin[:, :3], sn, bare_tree)
     f, v, t = weld(two(low), two(skin_uv))
     shifts = {m: skin[:, 3 + J + 3 * i:6 + J + 3 * i][v] for i, m in enumerate(morphs)}
-    add(sp[v], sn[v], t, w0[v], np.where(skin[v, 1] > 1.5, PART["head"], PART["skin"]), seen[v], np.clip(thick[v] / 0.05, 0, 1), 0, f, shifts)
+    part, second = np.where(skin[:, 1] > 1.5, PART["head"], PART["skin"]), np.clip(thick / 0.05, 0, 1)
+    if "jacket" in worn:
+        # Gloves follow the hand under them, a little thicker.
+        along, arm = sleeve(skin[:, :3], wide); hand = (arm & (along > JACKET["sleeve"] - 0.06)) | (np.abs(skin[:, 0]) > 0.54 + wide); sp = sp + sn * (0.0045 * hand)[:, None]
+        part = np.where(hand, PART["glove"], part); second = np.where(hand, np.clip((along - JACKET["sleeve"]) / 0.051, 0, 1), second)
+    add(sp[v], sn[v], t, w0[v], part[v], seen[v], second[v], 0, f, shifts)
     at = 1
     for kind, g in worn.items():
-        q, f, raw = lights[kind]; gone = np.zeros(len(f), bool) if kind != "shorts" or "vest" not in worn else (q[f][:, :, 1] >= 0.957).all(1); f, raw = f[~gone], raw[~gone]; gn = normals(g["faces"], g["p"])
+        q, f, raw = lights[kind]; gone = np.zeros(len(f), bool) if kind not in ("shorts", "trousers") or not {"vest", "jacket"} & set(worn) else (q[f][:, :, 1] >= (0.957 if kind == "shorts" else 0.94)).all(1); f, raw = f[~gone], raw[~gone]; gn = normals(g["faces"], g["p"])
         uv = moved(g["uv"], packed[at], islands(g["faces"], g["uv"]), raw); at += 1
         # A thinned point blends what the points round it carried. They are found through the picture, where the two legs never touch.
         spots, one = np.unique(np.concatenate([np.round(g["uv"].reshape(-1, 2), 6), g["faces"].reshape(-1, 1)], 1), axis=0, return_index=True); own = g["faces"].ravel()[one]
@@ -309,8 +319,8 @@ def build(name):
     h = role["build"]["height"]; m["p"] = m["p"] * h; m["print"] = m["print"] * h; m["morphs"] = {k: m[k] * h for k in morphs}
     strands = groom(name, who, role, human, place, bodies, source, fine[:, 3 + J:]); strands["points"][:, :3] = np.round(strands["points"][:, :3] * h)
     m["extras"] = {"eyes": eyes, "tone": [float(x) for x in tone]}
-    write_glb(OUT / f"{name}.glb.gz", name, (np.array(bind) * h).tolist(), m, strands)
-    say(name, len(m["p"]), "points", len(m["faces"]), "triangles", len(strands["looks"]), "strands", *(f"{p.name} {p.stat().st_size // 1024} KB" for p in sorted(OUT.glob(f"{name}*"))))
+    write_glb(OUT / f"{model}.glb.gz", name, (np.array(bind) * h).tolist(), m, strands)
+    say(name, len(m["p"]), "points", len(m["faces"]), "triangles", len(strands["looks"]), "strands", *(f"{p.name} {p.stat().st_size // 1024} KB" for p in sorted(OUT.glob(f"{model}.*"))))
 
 
 def islands(faces, uv):
@@ -336,7 +346,7 @@ def moved(raw, packed, group, uv):
 def slack(kind, p):
     """How freely cloth flaps, 0 to 1."""
     y = p[:, 1]
-    return ramp(0.86, 0.58, y) if kind == "shorts" else ramp(1.15, 0.93, y) * 0.5 if kind == "vest" else np.zeros(len(p))
+    return ramp(0.86, 0.58, y) if kind == "shorts" else ramp(1.15, 0.93, y) * 0.5 if kind == "vest" else ramp(1.05, 0.92, y) * 0.5 if kind == "jacket" else ramp(0.6, 0.2, y) * 0.6 if kind == "trousers" else np.zeros(len(p))
 
 
 def seams(kind, p, rim, wide):
@@ -350,9 +360,17 @@ def seams(kind, p, rim, wide):
         # The zip down the back.
         h = h + np.where(p[..., 2] < 0, 0.0014 * ramp(0.0085, 0.006, x) * ramp(1.06, 1.065, y) - 0.0006 * groove(x - 0.0105, 0.0012) * ramp(1.05, 1.06, y), 0)
     elif kind == "vest": h = h - 0.0006 * groove(y - 1.335 - 0.02 * ramp(0, 0.16, x), 0.001)
+    elif kind == "jacket":
+        # A covered zip down the front, a yoke across the shoulders and slanted hand pockets.
+        zip_ = np.where(p[..., 2] > 0, x, 1); h = h + 0.0016 * ramp(0.016, 0.013, zip_) - 0.0009 * groove(zip_ - 0.0175, 0.0014)
+        yoke = 1.3 - 0.05 * ramp(0.02, 0.16, x) - y; h = h - 0.0009 * groove(yoke, 0.0014) + 0.0006 * groove(np.abs(yoke) - 0.0035, 0.002)
+        pocket = np.maximum(np.abs(x - 0.105 + (y - 1.04) * 0.25) - 0.0035, np.abs(y - 1.04) - 0.06); h = h + np.where(p[..., 2] > 0, 0.0012 * ramp(0.006, 0.002, pocket), 0)
+    elif kind == "trousers":
+        side = np.where(x > 0.1, np.abs(p[..., 2] + 0.01), 1); flap = np.maximum(np.abs(p[..., 2] - 0.012) - 0.058, np.abs(y - 0.66) - 0.075); out = x > 0.13
+        h = h - 0.0008 * groove(side, 0.0012) * ~(out & (flap < 0.004)) + out * (0.0016 * ramp(0.002, -0.001, flap) - 0.0009 * groove(flap - 0.002, 0.0013) - 0.0008 * groove(y - 0.705, 0.0014) * (flap < 0))
     else:
         panel = np.maximum(np.abs(p[..., 2] + 0.004) - 0.03 - (0.95 - y) * 0.045, 0.1 - x); h = h - 0.0006 * groove(panel, 0.001) + 0.0005 * groove(np.abs(panel) - 0.0025, 0.0018)
     return h.astype(np.float32)
 
 
-for name in args[1:] or CAST: build(name)
+for model in args[1:] or [f"{name}{outfit and '-'}{outfit}" for outfit in OUTFITS for name in CAST]: build(model)

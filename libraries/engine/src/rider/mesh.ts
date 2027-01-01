@@ -1,7 +1,9 @@
 /** What the people built by people/build.py are made of, and reading them from their standard skinned glTF binaries. */
 
 /** What each vertex belongs to. */
-export const PART = { skin: 0, suit: 1, vest: 2, shorts: 3, eye: 4, head: 5, board: 6 } as const;
+export const PART = { skin: 0, suit: 1, vest: 2, shorts: 3, eye: 4, head: 5, board: 6, jacket: 7, trousers: 8, glove: 9 } as const;
+/** Parts cut from cloth, which were draped and carry folds. */
+export const isCloth = (part: number) => (part >= PART.suit && part <= PART.shorts) || part === PART.jacket || part === PART.trousers;
 
 /** Points in every strand, and what it is. groom.py grows them the same. */
 export const POINTS = 10;

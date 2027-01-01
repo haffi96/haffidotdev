@@ -209,6 +209,8 @@ Each one ends in something you can open on your phone. We do not start the next 
 **M5. Snowboard and body control.** Snow surface, carved trails, one mountain, and optional camera control for every game. Video is processed on the device and never uploaded.
 *Gate:* the engine runs a sport with no water in it.
 
+*Built so far:* the Ravenhorn, a 900 m run with 15 gates, seven jumps, spins, two grabs, switch riding, falls, replays and a ghost. Snow keeps every groove for 44 m round the rider. Riders have winter clothes and move with full-body clips from Booca All Sports. No water code runs. Body control is not started. Check the touch controls and performance on physical phones before closing this milestone.
+
 Skateboarding, skiing, mountain biking and sailing are natural next candidates. Online leaderboards can follow M2. Live multiplayer is out of scope for now.
 
 ## How we check quality
@@ -219,7 +221,7 @@ Skateboarding, skiing, mountain biking and sailing are natural next candidates. 
 - **Simulators on Xandar** (M1 Mac, iOS 18.4) for menus, touch layout, screen notches, rotation and the "WebGPU not available" message. They cannot run the games: Safari has WebGPU only from iOS 26, and there are [open doubts](https://bugs.webkit.org/show_bug.cgi?id=300146) about WebGPU in the iOS simulator at all. No Android emulator is installed.
 - **Real phones** (a OnePlus 15R and an iPhone on iOS 26 or later, both from M0) for speed, heat and feel. Browsers allow WebGPU only on secure pages, so phone builds go to an HTTPS preview address. The readout has a button that copies a performance report for you to paste back.
 - **Character sheet:** every rider drawn in every key pose, from four sides and as a silhouette, after each change to the body code.
-- **Ghosts store positions, not button presses,** because browsers can differ slightly in maths and drift apart over a run.
+- **Ghosts store positions, not button presses,** because browsers can differ slightly in maths and drift apart over a run. Snowboard stores button presses, since its ghosts never leave the device, and drops any that no longer end the same way. Sharing them would need positions.
 
 ## Where the code goes
 

@@ -9,6 +9,9 @@ from surface import *
 SUIT = {"hem": 0.735, "sleeve": 0.135, "collar": 0.064}
 VEST = {"hem": 0.925, "sleeve": 0.165, "collar": 0.069}
 SHORTS = {"hem": 0.56, "waist": 0.985}
+# For the snow. Trousers fall over the boots, so the legs are drawn as thick there as a boot is.
+JACKET = {"hem": 0.845, "sleeve": 0.497, "collar": 0.052, "rise": 0.045}
+TROUSERS = {"hem": 0.1, "waist": 1.03, "boot": 0.031}
 
 
 def sleeve(p, shoulders):
@@ -21,11 +24,13 @@ def bare(p, kind, shoulders):
     """How far a point is outside a garment, metres. Negative where it covers."""
     x = np.abs(p[:, 0])
     if kind == "shorts": return np.where(x > 0.3, 1, np.maximum(SHORTS["hem"] - p[:, 1], p[:, 1] - SHORTS["waist"]))    # hands hang at this height
-    g = SUIT if kind == "suit" else VEST
+    if kind == "trousers": return np.where(x > 0.3, 1, np.maximum(TROUSERS["hem"] - p[:, 1], p[:, 1] - TROUSERS["waist"]))
+    g = {"suit": SUIT, "vest": VEST, "jacket": JACKET}[kind]
     along, arm = sleeve(p, shoulders)
     # A round neckline on a plane that is low in front and high behind.
-    a = (g["collar"] - np.sqrt(x ** 2 + np.minimum(0, p[:, 1] - 1.472) ** 2 + (p[:, 2] + 0.008) ** 2))
-    b = (p[:, 1] - (1.476 - 0.5 * (p[:, 2] + 0.02) + 6 * x ** 2))
+    rise = g.get("rise", 0)
+    a = (g["collar"] - np.sqrt(x ** 2 + np.minimum(0, p[:, 1] - 1.472 - rise) ** 2 + (p[:, 2] + 0.008) ** 2))
+    b = (p[:, 1] - (1.476 + rise - 0.5 * (p[:, 2] + 0.02) + 6 * x ** 2))
     collar = np.maximum(a, b) + np.maximum(0, 0.03 - np.abs(a - b)) ** 2 / 0.12
     hem = g["hem"] - (np.clip(x - 0.1, -.1, .1) * 0.15 if kind == "suit" else 0) - p[:, 1]
     return np.maximum(np.maximum(collar, hem), np.where(arm, along - g["sleeve"], -1))
@@ -104,7 +109,7 @@ def garment(body, faces, uv, weights, legs, hips, kind, shoulders, figure, under
     """Cuts `kind` from a twice subdivided body and drapes it. `legs` is each leg's share of every point.
     `under` is what is already worn. Returns cloth points that keep the index of the body point they came from."""
     f = bare(body, kind, shoulders)
-    f = f if kind == "shorts" else np.where((body[:, 1] > 1.535) | (np.abs(body[:, 0]) > 0.5), 1, f)
+    f = f if kind in ("shorts", "trousers") else np.where((body[:, 1] > 1.535) | (np.abs(body[:, 0]) > (0.57 if kind == "jacket" else 0.5)), 1, f)
     keep = (f[faces] < 0.003).all(1)
     g, used, p, w, l = compact(faces[keep], body, weights, legs); t = uv[keep]
     pairs = links(g); edge = np.zeros(len(p), bool); edge[rim(g).ravel()] = True
@@ -120,22 +125,25 @@ def garment(body, faces, uv, weights, legs, hips, kind, shoulders, figure, under
         p = np.where(edge[:, None], p, relax(pairs, p, 1, 0.35) * (share * 0.9)[:, None] + p * (1 - share * 0.9)[:, None])
     flat = p.copy()
     # Legs apart keeps cloth from crumpling between them. A shirt only reaches the hips, and closing them again would crease it.
-    SPREAD = {"suit": 0.1, "vest": 0, "shorts": 0.2}[kind]
+    SPREAD = {"suit": 0.1, "vest": 0, "jacket": 0, "shorts": 0.2, "trousers": 0.2}[kind]
     # A dress form: the body without its small shapes, since cloth would never show them. Edges keep to the skin.
     ring = np.zeros(len(p), bool); ring[rim(g).ravel()] = True
     along_edge = ~ring[pairs[:, 0]] | (ring[pairs[:, 0]] & ring[pairs[:, 1]]); pairs = pairs[along_edge]
     p = astride(p, l, hips, SPREAD); solid = astride(body, legs, hips, SPREAD); skin = solid.copy()
+    if kind == "trousers":
+        boot = normals(faces, solid) * (TROUSERS["boot"] * ramp(0.34, 0.27, body[:, 1]))[:, None]; solid = solid + relax(links(faces), boot, 12); p = solid[used]
     if under is not None:
         worn = astride(under["p"], under["legs"], hips, SPREAD); solid[under["from"]] = worn + normals(under["faces"], worn) * 0.0015; p = np.where(np.isin(used, under["from"])[:, None], solid[used], p)
-    form = relax(pairs, p, 70, 0.5, edge)
+    form = relax(pairs, p, 420 if kind == "jacket" else 70, 0.5, edge)      # padding hides the shape under it
+    if kind == "trousers": form += (relax(pairs, form, 350, 0.5, edge) - form) * ramp(0.72, 0.84, flat[:, 1])[:, None]      # a roomy seat
     form += relax(pairs, normals(g, form), 6) * 0.0015 * ramp(0, 0.03, away(p, p[rim(g)]))[:, None]
     solid[used] = form
     tree = BVHTree.FromPolygons(solid.tolist(), faces.tolist())
     along, arm = sleeve(flat, shoulders); arm &= along > 0.02; y = flat[:, 1]
-    q = span(form, relax(pairs, normals(g, form), 4), pairs, {"suit": 260, "vest": 220, "shorts": 60}[kind], 0.0004, snug := edge & ((kind != "vest") | arm | (y > 1.2)))
+    q = span(form, relax(pairs, normals(g, form), 4), pairs, {"suit": 260, "vest": 220, "jacket": 260, "shorts": 60, "trousers": 90}[kind], 0.0004, snug := edge & ((kind not in ("vest", "jacket")) | arm | (y > 1.2)))
     line = rim(g); q = form + (q - form) * ramp(0, 0.05, away(p, p[line[snug[line].all(1)]]))[:, None]
     # Cloth under tension bridges hollows, so the form it settles on has none.
-    if kind != "shorts": solid[used] = q; tree = BVHTree.FromPolygons(solid.tolist(), faces.tolist())
+    if kind not in ("shorts", "trousers"): solid[used] = q; tree = BVHTree.FromPolygons(solid.tolist(), faces.tolist())
     n = relax(pairs, normals(g, q), 4); collar = edge & (y > 1.3)
     def longer(x, *bands):
         """Extra length down the body, in bands of height, width and share, for the cloth to gather up."""
@@ -149,11 +157,21 @@ def garment(body, faces, uv, weights, legs, hips, kind, shoulders, figure, under
         loose = 0.003 + (0.010 if figure == "man" else 0.007) * ramp(1.36, 1.1, y)
         start = q + n * np.where(arm, 0.006, loose)[:, None]
         out = drape(start, longer(start, (1.06, .07, .07)), g, solid, faces, 40, 0.005, 10, 0.2, 1.0, pins=collar.astype(float))
+    elif kind == "jacket":
+        # Padded, so it stands off the body and breaks into few, deep folds. Sleeves are cut long and gather at the cuff.
+        start = q + n * np.where(arm, 0.014 + 0.008 * ramp(0.1, 0.3, along), 0.017 + 0.012 * ramp(1.4, 1.1, y))[:, None]
+        rest = longer(start, (1.02, .06, .22), (1.2, .06, .1)); steps = np.linspace(0, 0.55, 300)
+        extra = sum(k * np.exp(-((steps - m) / r) ** 2) for m, r, k in ((.27, .05, .2), (.44, .05, .3)))
+        rest += np.array([0.66, -0.75, 0]) * np.sign(p[:, :1]) ** [[1, 0, 0]] * (np.interp(along, steps, np.cumsum(extra) * (steps[1] - steps[0])) * arm)[:, None]
+        out = drape(start, rest, g, solid, faces, 44, 0.012, 16, 1.6, 0.7, pins=(edge & (arm | (y > 1.3))).astype(float), gap=0.011)
+    elif kind == "trousers":
+        start = q + n * (0.006 + 0.017 * ramp(0.96, 0.7, y) + 0.006 * ramp(0.35, 0.15, y))[:, None]
+        out = drape(start, longer(start, (0.5, .07, .2), (0.24, .07, .3), (0.84, .05, .12)), g, solid, faces, 50, 0.02, 12, 0.7, 1.0, pins=ramp(0.985, 1.005, y), gap=0.004)
     else:
         start = q + n * (0.003 + 0.017 * ramp(0.93, 0.66, y))[:, None]
         out = drape(start, start, g, solid, faces, 44, 0.03, 7, 0.12, 1.0, pins=ramp(0.955, 0.97, y))
     # Cloth stretched across two limbs follows both of them.
-    w = w + (relax(pairs, w, 120 if kind == "suit" else 40) - w) * ramp(0.01, 0.06, away(flat, flat[rim(g)]))[:, None] * (y < 1.15)[:, None]
+    w = w + (relax(pairs, w, 120 if kind in ("suit", "jacket") else 40) - w) * ramp(0.01, 0.06, away(flat, flat[rim(g)]))[:, None] * (y < 1.15)[:, None]
     out = relax(pairs, outside(out, tree, 0.0016), 1, 0.3, edge)
     # A sewn edge is stiffer than the cloth beside it, and lies on the skin rather than in it.
     line = pairs[edge[pairs[:, 0]]]; out = np.where(edge[:, None], relax(line, out, 16), out); near = ramp(0.03, 0.01, away(flat, flat[rim(g)]))
