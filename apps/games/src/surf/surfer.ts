@@ -441,9 +441,9 @@ export class Surfer {
       const back = mad(b.contact.flow, sub(b.contact.flow, b.velocity), 0.12);
       for (const side of [-1, 1]) {
         const fan = side === out ? work : 0;
-        const rail = mad(mad(mad(position, b.nose, -0.51), b.left, side * 0.18), b.contact.normal, 0.045);
+        const rail = mad(mad(mad(position, b.nose, -0.51), b.left, side * 0.21), b.contact.normal, 0.02);
         const throwOut = add(add(scale(b.left, side * (1.2 + fan * 5.6)), scale(b.contact.normal, 1.55 + fan * 5.2)), back);
-        wake.splash(rail, throwOut, (720 * pressure + 2700 * fan) * dt, 0.7 + fan * 1.15, path, 0.08 + fan * 0.19);
+        wake.splash(rail, throwOut, (720 * pressure + 2700 * fan) * dt, 0.7 + fan * 1.15, path, 0.08 + fan * 0.19, 0.12, scale(b.left, side));
       }
     }
     let hand;

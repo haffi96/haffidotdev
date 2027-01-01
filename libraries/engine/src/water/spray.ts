@@ -70,7 +70,7 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
     0.004 + select(0.014, 0.021, lip || impact) * r6 * r6 * r6, drop);
   let axis = streakAxis(particle.velocity, normalize(frame.right.xyz), normalize(frame.up.xyz), radius, select(select(0.049, 0.027, shred), 0.007, drop));
   let gain = 3600.0 / f32(arrayLength(&puffs));
-  alpha = clamp(select(select(alpha, 0.78, shred) * gain, 0.78, drop), 0.0, 1.0);
+  alpha = clamp(select(select(alpha, 0.62, shred) * gain, 0.78, drop), 0.0, 1.0);
   let toEye = frame.eye.xyz - p;
   let dist = length(toEye);
   let fade = smoothstep(0.0, 0.08, k) * pow(1.0 - k, 1.4) * smoothstep(radius * 2.0 + 0.45, radius * 4.0 + 3.8, dist) * (1.0 - smoothstep(260.0, 420.0, dist));
@@ -78,7 +78,7 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
   let light = mix(0.35, 1.0, smoothstep(0.0, 5.0, p.y));
   let exposed = mix(0.48, 1.0, max(start.light.y, smoothstep(0.0, 1.6, p.y - start.position.y)));
   let lit = frame.ambient.rgb * (0.42 + 0.44 * exposed) + frame.sunColor.rgb * (0.075 + 0.37 * back) * light * exposed * select(1.0, 2.3, drop);
-  puffs[which.x] = Puff(vec4f(p, radius), vec4f(lit, alpha * fade * smoothstep(0.6, 1.0, frame.ocean.z)), vec4f(axis, rnd(n, 10.0) + age * 0.03, select(0.0, 1.0, drop)));
+  puffs[which.x] = Puff(vec4f(p, radius), vec4f(lit, alpha * fade * smoothstep(0.6, 1.0, frame.ocean.z)), vec4f(axis, rnd(n, 10.0) + age * 0.03, select(select(0.0, -1.0, shred), 1.0, drop)));
 }`;
 
 export const sprayWgsl = frameWgsl + /* wgsl */ `
@@ -101,12 +101,14 @@ struct Out {
 
 @fragment fn fs(v: Out) -> @location(0) vec4f {
   let r = length(v.uv);
-  let t = textureSample(foamMap, linearRepeat, v.uv * 0.11 + v.seed.x);
-  let d = textureSample(foamMap, linearRepeat, v.uv * 0.3 + v.seed.x * 1.7);
-  let body = clamp((1.0 - r) * 1.7 - (1.0 - t.w) * 1.05 - (1.0 - d.y) * 0.5, 0.0, 1.0);
-  let a = mix(smoothstep(0.0, 0.62, body), smoothstep(1.0, 0.24, r), v.seed.y) * v.tint.a;
+  // Beads are 1, mist 0. Shreds of water, -1, tear into lace so that they never read as discs.
+  let bead = max(v.seed.y, 0.0); let shred = max(-v.seed.y, 0.0);
+  let t = textureSample(foamMap, linearRepeat, v.uv * mix(0.11, 0.34, shred) + v.seed.x);
+  let d = textureSample(foamMap, linearRepeat, v.uv * mix(0.3, 0.8, shred) + v.seed.x * 1.7);
+  let body = clamp((1.0 - r) * 1.7 - (1.0 - t.w) * mix(1.05, 1.5, shred) - (1.0 - d.y) * mix(0.5, 0.95, shred), 0.0, 1.0);
+  let a = mix(smoothstep(0.0, 0.62, body), smoothstep(1.0, 0.24, r), bead) * v.tint.a;
   let rim = smoothstep(0.62, 0.95, r) * max(0.0, v.uv.y);
   let dazzle = smoothstep(0.45, 0.0, length(v.uv - vec2f(-0.14, 0.32)));
-  let sparkle = mix(0.76 + 0.46 * t.w, 0.78 + 1.9 * dazzle + rim, v.seed.y);
+  let sparkle = mix(0.76 + 0.46 * t.w, 0.78 + 1.9 * dazzle + rim, bead);
   return vec4f(v.tint.rgb * a * sparkle, a);
 }`;

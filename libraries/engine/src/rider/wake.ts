@@ -1,7 +1,7 @@
 /** The wake and spray that the board and the trailing hand leave. */
 import { frameWgsl } from "../gpu/device.ts";
 import { particlesWgsl } from "../gpu/particles.wgsl.ts";
-import { add, random, scale, type Vec3 } from "../math.ts";
+import { add, dot, mad, random, scale, type Vec3 } from "../math.ts";
 import type { Actor, ActorContext } from "../renderer.ts";
 import { surfacePoint, type Breaker } from "../surface/breaker.ts";
 import type { Press, Ripples } from "../water/ripples.ts";
@@ -172,8 +172,8 @@ export class Wake implements Actor {
     this.#trail?.step(dt, [{ name: "board", at: [tail[0], tail[2]], radius: 0.24, push: Math.min(0.3, speed * 0.05), foam: Math.min(0.55, speed * 0.12) }]);
   }
 
-  /** Throws `count` drops from around `from`, spread over the `path` covered since the last frame. `mist` is the share that hangs as fine spray. */
-  splash(from: Vec3, velocity: Vec3, count: number, spread: number, path: Vec3, mist: number, radius = 0.12) {
+  /** Throws `count` drops from around `from`, spread over the `path` covered since the last frame. `mist` is the share that hangs as fine spray. With `side`, none starts behind `from` as seen along it, which keeps the deck dry. */
+  splash(from: Vec3, velocity: Vec3, count: number, spread: number, path: Vec3, mist: number, radius = 0.12, side?: Vec3) {
     // Stochastic rounding keeps the emission rate independent of frame rate.
     // A seeded stream makes the same scripted ride repeatable.
     const next = this.#random;
@@ -188,7 +188,10 @@ export class Wake implements Actor {
       const size = sheet ? -0.028 - next() * 0.044 : kind < mist ? 0.096 + next() * 0.1
         : kind < mist + 0.36 ? 0.018 + next() * 0.023 : 0.0025 + next() ** 4 * 0.008;
       const back = next();
-      this.#drops.set([from[0] + r() * radius - path[0] * back, from[1] + next() * radius * 0.5 - path[1] * back, from[2] + r() * radius - path[2] * back, this.#wave.time - next() * 0.016, v[0], v[1], v[2], size], this.#next * DROP);
+      let off: Vec3 = [r() * radius, next() * radius * 0.5, r() * radius];
+      const inward = side ? Math.min(0, dot(off, side)) : 0;
+      if (side) off = mad(off, side, -2 * inward);
+      this.#drops.set([from[0] + off[0] - path[0] * back, from[1] + off[1] - path[1] * back, from[2] + off[2] - path[2] * back, this.#wave.time - next() * 0.016, v[0], v[1], v[2], size], this.#next * DROP);
       this.#next = (this.#next + 1) % DROPS;
     }
     this.#dirty = true;
