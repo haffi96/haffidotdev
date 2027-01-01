@@ -26,6 +26,7 @@ function App() {
   const navigate = useNavigate();
   const { tab } = Route.useSearch();
   const [data, setData] = useState<AppData | null>(null);
+  const [denied, setDenied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [companyName, setCompanyName] = useState("");
@@ -42,6 +43,10 @@ function App() {
     const response = await fetch("/api/app-data");
     if (response.status === 401) {
       await navigate({ to: "/login" });
+      return;
+    }
+    if (response.status === 403) {
+      setDenied(true);
       return;
     }
     setData((await response.json()) as AppData);
@@ -198,6 +203,25 @@ function App() {
     await loadData();
   }
 
+  async function signOut() {
+    await authClient.signOut();
+    await navigate({ to: "/login" });
+  }
+
+  if (denied) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-slate-100 px-6 dark:bg-slate-950">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle>Account not approved</CardTitle>
+            <CardDescription>This account is not approved to use the job agent. Sign in with an approved Google account.</CardDescription>
+          </CardHeader>
+          <CardContent><Button className="gap-2" onClick={signOut}><LogOut size={16} /> Sign out</Button></CardContent>
+        </Card>
+      </main>
+    );
+  }
+
   if (!data) {
     return <main className="grid min-h-screen place-items-center bg-slate-100 text-slate-700 dark:bg-slate-950 dark:text-slate-300">Loading workspace...</main>;
   }
@@ -217,10 +241,7 @@ function App() {
             <Button
               variant="outline"
               className="gap-2"
-              onClick={async () => {
-                await authClient.signOut();
-                await navigate({ to: "/login" });
-              }}
+              onClick={signOut}
             >
               <LogOut size={16} /> Sign out
             </Button>

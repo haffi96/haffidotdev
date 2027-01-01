@@ -2,6 +2,7 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { drizzle } from "drizzle-orm/d1";
+import { isApprovedUser } from "./access";
 import { authSchema } from "./auth-schema";
 import { getEnv } from "./env";
 
@@ -15,7 +16,9 @@ export const auth = betterAuth({
     schema: authSchema
   }),
   emailAndPassword: {
-    enabled: true
+    enabled: true,
+    // New accounts come from Google only, which verifies the email address.
+    disableSignUp: true
   },
   socialProviders: {
     google: {
@@ -35,6 +38,10 @@ export async function requireUser(request: Request) {
 
   if (!session?.user) {
     return { response: Response.json({ error: "Unauthorized" }, { status: 401 }) } as const;
+  }
+
+  if (!isApprovedUser(session.user)) {
+    return { response: Response.json({ error: "This account is not approved to use the job agent." }, { status: 403 }) } as const;
   }
 
   return { user: session.user } as const;
