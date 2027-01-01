@@ -133,27 +133,34 @@ def conifer(seed, whorls, spread, bare, droop, full, far=False):
     r = rng(seed); m = Mesh()
     bend = [(.012 * math.sin(t * 4 + seed), .012 * math.cos(t * 3 + seed), t) for t in np.linspace(0, .985, 4 if far else 8)]
     m.tube(bend, [.0135 * (1 - t[2]) ** .8 + .0012 for t in bend], 4 if far else 7, sway=[t[2] ** 2 * .3 for t in bend])
+    # Gaps, growth spurts and uneven light around the trunk break up the crown.
+    wind = r.uniform(0, math.tau)
     count = whorls // 2 if far else whorls
     for w in range(count):
         t = (w + r.uniform(0, .45)) / count
         z = bare + (1 - bare) * t ** .88
         if z > .975: continue
+        growth = .89 + .15 * math.sin(27 * t + wind) + r.uniform(-.1, .12)
         length = spread * (1 - t) ** .92 * (.72 + .28 * min(1, t * 7)) + .016
         arms = max(3, round((6.2 if not far else 4.4) * full * (1 - .45 * t)))
         for a in range(arms):
             angle = a / arms * math.tau + w * 2.4 + r.uniform(-.3, .3)
             out = Vector((math.cos(angle), math.sin(angle), 0)); side = Vector((-out.y, out.x, 0))
-            l = length * r.uniform(.62, 1.16)
-            lift = .5 * t - droop * (1 - t)
-            path, ups = [], []
+            if a > 1 and r.random() < .12: continue
+            l = length * growth * r.uniform(.58, 1.18) * (1 + .12 * math.sin(angle + wind))
+            # Attach at the actual bent trunk, with a staggered pitch even on the distant mesh.
+            root = Vector((.012 * math.sin(z * 4 + seed), .012 * math.cos(z * 3 + seed), z + r.uniform(-.011, .011)))
+            lift = .52 * t - droop * (1 - t) + r.uniform(-.21, .17)
+            path = []
             segs = 2 if far else 3
             for i in range(segs + 1):
                 s = i / segs
-                path.append(Vector((0, 0, z)) + out * l * s * .96 + Vector((0, 0, l * (lift * s - .32 * s * s + .24 * s ** 3))))
-            half = l * (.27 if not far else .42) + .005
+                path.append(root + out * l * s * .96 + Vector((0, 0, l * (lift * s - .32 * s * s + .24 * s ** 3))))
+            half = l * (.285 if not far else .46) + .005
             outer = lambda q: Vector((q.x, q.y, 0)).normalized() * .78 + Vector((0, 0, .62))
             base = .34 + .3 * t
-            for roll in ((-.72, .72) if not far else (.0,)):
+            tilt = r.uniform(-.3, .3)
+            for roll in ((tilt - .66, tilt + .66) if not far else (tilt + (-.66 if a % 2 else .66),)):
                 across = side * math.cos(roll) + Vector((0, 0, math.sin(roll)))
                 m.strip(path, [across] * (segs + 1), [half * .8] + [half] * segs, "needles", outer,
                     [base * r.uniform(.8, 1.1) * (1 - i / segs) + r.uniform(.78, 1.08) * i / segs for i in range(segs + 1)],
@@ -258,16 +265,16 @@ def needles(blade):
                 l = .04 * (1 - .45 * s) * r.uniform(.75, 1.15)
                 e = q + (n * side * .8 + d * r.uniform(.45, .8)) * l
                 young = s ** 2
-                tip = tinted((.055 + .075 * young, .13 + .105 * young, .052 + .015 * young), r)
+                tip = tinted((.039 + .066 * young, .105 + .099 * young, .061 + .021 * young), r)
                 blade((*q, lift + .001), (*e, lift + .004), .0032, tuple(x * .45 for x in tip), tip)
     twig((0, 0), (1, 0), .985, False, .02)
-    for k, x in enumerate(np.linspace(.06, .93, 21)):
+    for k, x in enumerate(np.linspace(.06, .93, 16)):
         for side in (-1, 1):
-            l = (.2 * (1 - x) ** .6 + .045) * r.uniform(.8, 1.08)
+            l = (.2 * (1 - x) ** .6 + .045) * r.uniform(.62, 1.12)
             start = (x + r.uniform(-.012, .012), 0); ang = side * r.uniform(.72, .95)
             d = (math.cos(ang), math.sin(ang)); twig(start, d, l, True, .008 * (k % 3))
             if l > .12:
-                for s2 in (.35, .62):
+                for s2 in (.35, .68):
                     for t2 in (-1, 1):
                         twig((start[0] + d[0] * l * s2, d[1] * l * s2), (math.cos(ang + t2 * .7), math.sin(ang + t2 * .7)), l * .33, True, .006)
 

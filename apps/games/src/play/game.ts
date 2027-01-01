@@ -118,7 +118,7 @@ export class Game {
     wave.setTime(20);
     const quality = { ...QUALITY[options.quality], ...(options.scale && { maxScale: options.scale }) };
     const [renderer, mesh] = await Promise.all([
-      Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output }), loadRider(options.rider),
+      Renderer.create(gpu, { quality, look: lookFor(options.breakName ?? "bay"), wave, output, reducedMotion: options.reducedMotion }), loadRider(options.rider),
     ]);
     const [rider, wake, coast] = await Promise.all([
       Rider.create(renderer.context, CAST[options.rider], mesh), Wake.create(renderer.context, wave), createCoast(renderer.context, options.breakName ?? "bay"),

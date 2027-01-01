@@ -49,7 +49,7 @@ struct Frame {
   ocean: vec4f,     // swell height, advance, breaker weight, water texture origin
   entry: vec4f,     // open-water X offset, world Z, sheet column and local Z at contact
   world: mat4x4f,   // the wide shadow map that scenery casts into
-  mirror: vec4f,    // height of the mirror plane, 1 while drawing the reflection, width of a wide shadow texel in metres
+  mirror: vec4f,    // height of the mirror plane, 1 while drawing the reflection, width of a wide shadow texel in metres, heading
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 `;

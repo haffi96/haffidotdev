@@ -1,4 +1,4 @@
-/** Sky, sun and painted cumulus, baked once into a panorama that the sky pass and the water reflections share. */
+/** Sky, sun and volumetric cumulus, baked once into a panorama that the sky pass and the water reflections share. */
 import { bakeTexture, frameWgsl, fullscreenWgsl, skyLookupWgsl, type Gpu } from "../gpu/device.ts";
 import { noiseWgsl } from "../gpu/noise.wgsl.ts";
 import type { Vec3 } from "../math.ts";
@@ -101,16 +101,19 @@ fn density(p: vec3f, c: f32, fine: bool) -> f32 {
   if (h < 0.0 || h > 1.0 || c < 0.02) { return 0.0; }
   // Flat below, towering where there is most cloud.
   let tower = 0.16 + 0.84 * c * c;
-  let shape = smoothstep(0.0, 0.045, h) * (1.0 - smoothstep(tower * 0.35, tower, h));
-  let big = textureSampleLevel(billows, smp, p / 5200.0, 0.0);
+  // Wind shears the upper lobes. Turbulence eats into the flat condensation layer below.
+  let curl = textureSampleLevel(billows, smp, p / 1840.0 + vec3f(0.4, 0.0, 0.2), 0.0);
+  let base = 0.09 * curl.x + 0.055 * curl.z;
+  let shape = smoothstep(base - 0.06, base + 0.065, h) * (1.0 - smoothstep(tower * 0.35, tower, h));
+  let big = textureSampleLevel(billows, smp, (p + vec3f(h * 1550.0, curl.x * 530.0, h * 720.0)) / 4900.0, 0.0);
   var d = big.x * shape * (0.45 + 0.55 * c) - (1.0 - c) * 0.3 - ${(0.36 - 0.55 * Math.max(0, look.cloudCover - 1)).toFixed(3)};
   if (d <= 0.0) { return 0.0; }
   if (fine) {
     let small = textureSampleLevel(billows, smp, p / 1150.0 + 0.3, 0.0);
     let wisp = textureSampleLevel(billows, smp, p / 310.0, 0.0).z;
     // Edges fray downwards into wisps and swell upwards into knobs.
-    let bite = mix(1.0 - small.z, small.z, clamp(h * 5.0, 0.0, 1.0));
-    d -= (1.0 - smoothstep(0.0, 0.3, d)) * ((1.0 - bite) * 0.17 + (1.0 - wisp) * 0.06);
+    let bite = small.x * 0.55 + small.z * 0.45;
+    d -= (1.0 - smoothstep(0.0, 0.3, d)) * ((0.82 - bite) * 0.32 + (0.74 - wisp) * 0.09);
   }
   return clamp(d * 5.0, 0.0, 1.0);
 }
@@ -125,7 +128,7 @@ fn bake(uv: vec2f) -> vec4f {
   var col = vec3f(0.0); var through = 1.0;
   if (d.y > 0.012) {
     let t0 = BASE / d.y; let t1 = min(TOP / d.y, t0 + 26000.0);
-    let n = 110.0;
+    let n = ${width >= 8192 ? 116 : width >= 4096 ? 96 : 72}.0;
     let step = (t1 - t0) / n;
     let jitter = hash1(vec3f(uv * vec2f(8192.0, 2048.0), 1.0));
     for (var i = 0.0; i < n && through > 0.015; i += 1.0) {
@@ -146,7 +149,7 @@ fn bake(uv: vec2f) -> vec4f {
       let deck = mix(1.0, 0.42 + 1.25 * smoothstep(0.28, 0.72, valueNoise3(vec3f(p.xz * 0.00062, 3.0)) * 0.6 + big4(p) * 0.4), ${Math.min(1, Math.max(0, (look.cloudCover - 1) * 4)).toFixed(2)});
       let lit = deck * shade + ${vec(look.sunColor)} * sun * 0.062 * (1.0 - 0.45 * exp(-rho * 5.0));
       let veil = 1.0 - exp(-max(t - 6000.0, 0.0) * 0.00003);
-      let alpha = 1.0 - exp(-rho * step * 0.013);
+      let alpha = 1.0 - exp(-rho * step * 0.0075);
       col += through * alpha * mix(lit, clear(vec3f(d.x, max(d.y, 0.02), d.z)), veil);
       through *= 1.0 - alpha;
     }
@@ -160,7 +163,7 @@ fn bake(uv: vec2f) -> vec4f {
     col += through * ci * (${vec(look.horizon)} * 0.7 + ${vec(look.sunColor)} * (0.02 + 0.07 * pow(max(mu, 0.0), 4.0)));
     through *= 1.0 - ci;
   }
-  return vec4f(min(col + sky * through, vec3f(60.0)), 1.0);
+  return vec4f(min(col + sky * through, vec3f(60.0)), through);
 }`,
   });
   billows.destroy();
@@ -193,6 +196,9 @@ export const skyPassWgsl =
   var c = skyColor(d, 0.6);
   if (d.y < 0.0) { c = mix(c, frame.horizon.rgb, smoothstep(0.0, -0.05, d.y)); }
   let s = dot(d, frame.sun.xyz);
-  c += frame.sunColor.rgb * smoothstep(0.99985, 0.99995, s) * 14.0;
+  if (s > 0.99985) {
+    let transmission = textureSampleLevel(skyMap, skySampler, skyUv(d), 1.0).a;
+    c += frame.sunColor.rgb * smoothstep(0.99985, 0.99995, s) * 14.0 * transmission;
+  }
   return vec4f(c, 1.0);
 }`;

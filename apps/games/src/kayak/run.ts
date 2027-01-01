@@ -25,7 +25,7 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
   void gpu.device.lost.then(info => { if (info.reason !== "destroyed") failed(info.message); });
   const output = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device: gpu.device, format: output });
-  const renderer = await Renderer.create(gpu, { look: riverLook, output, quality: setup.mobile ? QUALITY.medium : QUALITY.high });
+  const renderer = await Renderer.create(gpu, { look: riverLook, output, reducedMotion: setup.reduced, quality: setup.mobile ? QUALITY.medium : QUALITY.high });
   const boats = new Map<string, Promise<Craft>>();
   const load = (id: RiderId, ghost = false) => {
     const key = id + (ghost ? "-ghost" : "");

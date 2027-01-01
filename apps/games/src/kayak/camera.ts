@@ -75,6 +75,6 @@ export class Chase {
     const gaze = Math.min(this.#y + 0.92 - fall * 0.7, y + 1.0 - (ey - y - 1.5) * 0.3);
     const target: Vec3 = [x + sin * reach * 0.62, gaze - 0.12 * narrow + jolt * 0.6, z + reach * 0.62];
     const rush = smoothstep(5, 11, this.#speed);
-    return { eye: [ex, ey, ez], target, up: [reduced ? 0 : -this.#roll, 1, 0], fov: 0.9 + 0.34 * narrow + (reduced ? 0 : 0.14 * rush) };
+    return { eye: [ex, ey, ez], target, heading: bend, up: [reduced ? 0 : -this.#roll, 1, 0], fov: 0.9 + 0.34 * narrow + (reduced ? 0 : 0.14 * rush) };
   }
 }
