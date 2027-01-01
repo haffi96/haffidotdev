@@ -33,7 +33,9 @@ export function bank(z: number, side: number, d: number) {
   const step = (k + smoothstep(0, 0.5, s - k)) / beds;
   const x = center(z) + side * (halfWidth(z) + d);
   const rough = fbm2(x * 0.21, z * 0.21, 4) * lerp(0.25, 1.9, smoothstep(0.5, 9, d)) + fbm2(x * 0.045 + 9, z * 0.045, 3) * smoothstep(4, 30, d) * 7;
-  return 0.16 * Math.min(d, foot + 1) + top * lerp(t, step, c) + Math.max(0, d - foot - run * 0.8) * (0.26 + 0.34 * c) + rough;
+  // A wall at the water is no wall further up: behind it the valley side climbs evenly.
+  const climb = lerp(c, 0.45, smoothstep(6, 34, d)), rise = top * lerp(1, 0.6, smoothstep(12, 60, d));
+  return 0.16 * Math.min(d, foot + 1) + rise * lerp(t, step, c) + Math.max(0, d - foot - run * 0.8) * (0.26 + 0.34 * climb) + rough;
 }
 const shore = (z: number, side: number, d: number): Vec3 => [center(z) + side * (halfWidth(z) + d), level(z) + bank(z, side, d), z];
 
