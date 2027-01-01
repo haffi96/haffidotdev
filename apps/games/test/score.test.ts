@@ -59,3 +59,15 @@ test("automatic turns cannot farm points and a deliberate turn counts after rele
   assert.equal(score.step([snap], { sent: false }, 0.5, HANDS_OFF)?.pending, points(snap));
   assert.equal(score.step([snap], { sent: false }, 4, HANDS_OFF)?.total, points(snap));
 });
+
+test("a named transition boosts a chain once, then resets on a bank", () => {
+  const score = new SurfScore();
+  const step = (moves: Move[], dt = 0) => score.step(moves, { sent: false }, dt, carving);
+  const first = step([barrel, air])!;
+  assert.equal(first.link, "Barrel launch");
+  assert.equal(first.pending, 2 * (points(barrel) + points(air) + 100));
+  const bottom = { ...snap, name: "Bottom turn" } as const;
+  assert.equal(step([bottom])?.pending, 3 * (points(barrel) + points(air) + 100 + points(bottom)));
+  assert.equal(step([], 4)?.link, undefined);
+  assert.equal(step([air, bottom])?.link, "Touchdown");
+});

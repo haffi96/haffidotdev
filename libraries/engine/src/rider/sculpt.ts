@@ -282,7 +282,7 @@ const hands = (size: number, arms: number) => {
 /** The face opening and hairline: above 0 is under hair. */
 export const hairline = (x: number, y: number, z: number, style: Character["hair"]) => {
   x = Math.abs(x);
-  if (style === "ponytail")
+  if (style === "ponytail" || style === "knot")
     return Math.min((Math.hypot(x / FACE.wide, (y - FACE.middle) / FACE.tall) - 1) * 0.075 + Math.max(0.012 - z, 0) * 3, y - (1.638 - 0.04 * smoothstep(0.02, -0.075, z)));
   const brim = y - 1.687 - 0.004 * smoothstep(0.02, 0.05, x);
   const temple = 0.041 - z - Math.max(1.685 - y, 0) * 0.42;
@@ -328,7 +328,7 @@ const clumps = (a: number, along: number, count: number, seed: number) => {
 const hair = ({ hair: style }: Character) => {
   const s = new Solid();
   const C = HAIR.centre;
-  const D = HAIR.pole[style];
+  const D = style === "ponytail" || style === "knot" ? HAIR.pole.ponytail : HAIR.pole.crop;
   const X = normalize(cross([0, 1, 0], D));
   const U = cross(D, X);
   const groove = (x: number, y: number, z: number, count: number, deep: number, seed: number) => {
@@ -341,6 +341,14 @@ const hair = ({ hair: style }: Character) => {
   const lock = (joint: string, points: Vec3[], radii: number[], blend: number) => {
     for (let i = 0; i < points.length - 1; i++) s.add(joint, blend, cone(points[i]!, points[i + 1]!, radii[i]!, radii[i + 1]!));
   };
+
+  if (style === "curls") {
+    // A rounded crown, shorter at the temples. Broad clumps define the silhouette even without strands.
+    s.add("head", 0.018, ellipsoid([0, 1.682, -0.029], [0.092, 0.096, 0.106]));
+    s.carve(0.012, (x, y, z) => y - 1.634 - 0.04 * smoothstep(-0.003, 0.06, z) + 0.047 * smoothstep(-0.04, -0.12, z));
+    s.offset = (x, y, z) => ripple(x * 46, y * 46, z * 46) * 0.009 + ripple(x * 98, y * 98, z * 98) * 0.003;
+    return s;
+  }
 
   if (style === "crop") {
     // Full on top and pushed forwards, clipped short at the sides (the clipped part is painted on the scalp).
@@ -372,6 +380,10 @@ const hair = ({ hair: style }: Character) => {
     const { angle, along } = tailFrame(x, y, z);
     return (clumps(angle, along * 2, 9, 2.1) - 0.7) * 0.004 * smoothstep(0, 0.15, along);
   };
+  if (style === "knot") {
+    s.add("head", 0.006, ellipsoid(HAIR.knot, [0.043, 0.043, 0.043]));
+    return s;
+  }
   const T = HAIR.tail;
   s.add("tail1", 0.004, ellipsoid(add(T[0]!, [0, -0.002, -0.008]), [0.0185, 0.0185, 0.0125], qAxis([1, 0, 0], 0.5)));
   lock("tail1", [add(T[0]!, [0, -0.003, -0.014]), mid(T[0]!, T[1]!, 0.55), T[1]!], [0.0115, 0.0165, 0.0185], 0.006);

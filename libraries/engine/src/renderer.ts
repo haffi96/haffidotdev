@@ -2,6 +2,7 @@
 import { bakeSky, skyPassWgsl, type SkyLook } from "./world/sky.ts";
 import { bloomWgsl, finishWgsl, shaftsWgsl } from "./gpu/post.wgsl.ts";
 import { FRAME_FLOATS, type Gpu } from "./gpu/device.ts";
+import { Resolution } from "./gpu/resolution.ts";
 import { bakeFoam, POINT, sheetWgsl, waterGrid, waterWgsl } from "./water/water.ts";
 import { PUFF, puffsWgsl, sprayWgsl } from "./water/spray.ts";
 import { Waves } from "./water/waves.ts";
@@ -78,6 +79,7 @@ export class Renderer {
   /** Share of the output size the scene is drawn at. */
   scale: number;
   adaptive = true;
+  #resolution = new Resolution();
   /** Smoothed GPU milliseconds, or 0 when the browser does not measure it. */
   gpuMs = 0;
   /** The same for each part: shaping the sea, shadow, scene, finish. */
@@ -308,26 +310,21 @@ export class Renderer {
     };
   }
 
+  #rescale(elapsed: number, budget: number, gpu: boolean) {
+    const wanted = this.#resolution.update(this.scale, this.quality, elapsed, budget, gpu);
+    if (wanted === this.scale) return;
+    this.scale = wanted;
+    this.#build();
+  }
+
   /** Nudges drawing resolution so that GPU time stays inside `budget` milliseconds. */
   adapt(budget: number) {
-    if (!this.adaptive || !this.gpuMs) return;
-    const { minScale, maxScale } = this.quality;
-    const wanted = clamp(this.scale * Math.sqrt((budget * 0.9) / this.gpuMs), minScale, maxScale);
-    // Rebuilding the images costs a frame, so ignore small changes.
-    if (Math.abs(wanted - this.scale) < 0.06 && !(wanted === maxScale && this.scale < maxScale - 0.01)) return;
-    this.scale = clamp(wanted, this.scale * 0.85, this.scale * 1.1);
-    this.#build();
+    if (this.adaptive && this.gpuMs) this.#rescale(this.gpuMs, budget, true);
   }
 
   /** The same without GPU timing: watches how long frames take against what the screen can show. */
   adaptToFrames(frameMs: number, refreshMs: number) {
-    if (!this.adaptive || this.gpuMs) return;
-    const { minScale, maxScale } = this.quality;
-    const late = frameMs > refreshMs * 1.2;
-    const wanted = clamp(this.scale * (late ? 0.88 : 1.03), minScale, maxScale);
-    if (wanted === this.scale) return;
-    this.scale = wanted;
-    this.#build();
+    if (this.adaptive && !this.gpuMs) this.#rescale(frameMs, refreshMs, false);
   }
 
   get size() {

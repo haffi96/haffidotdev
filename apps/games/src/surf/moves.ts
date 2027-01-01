@@ -1,7 +1,7 @@
 /** Names what the surfer just did, from the ride. Scores and combos can be built on the moves this reports. */
 import type { Surfer } from "./surfer.ts";
 
-const releases = { kick: "Kickflip", shove: "360 Shove-it", tre: "Tre flip" } as const;
+const releases = { kick: "Kickflip", heel: "Heelflip", double: "Double kickflip", shove: "360 Shove-it", tre: "Tre flip" } as const;
 
 export type Move =
   | {

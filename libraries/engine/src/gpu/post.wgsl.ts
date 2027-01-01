@@ -67,7 +67,30 @@ fn froth(uv: vec2f, time: f32) -> f32 {
   let seed = rnd2(floor(cell));
   let p = fract(cell) - (0.24 + seed.xy * 0.52);
   let r = length(p) / (0.013 + 0.2 * seed.z * seed.z);
-  return (1.0 - smoothstep(0.72, 1.0, r)) * (0.23 + 0.66 * smoothstep(0.4, 0.79, r) + 0.2 * sin(time + seed.x * 22.0));
+  let glint = 1.0 - smoothstep(0.06, 0.39, length(p / (0.013 + 0.2 * seed.z * seed.z) - vec2f(0.19, -0.49)));
+  return (1.0 - smoothstep(0.72, 1.0, r)) * (0.1 + 0.66 * smoothstep(0.4, 0.79, r) + 0.82 * glint);
+}
+
+// Suspended foam scatters sunlight into moving shafts. Bend the sun ray
+// through the free surface (air to water), keeping the beam direction tied
+// to the horizon as the camera rolls. At full immersion the remount is hidden.
+fn underWater(sceneColor: vec3f, uv: vec2f, aspect: f32, depth: f32) -> vec3f {
+  let time = frame.wave.w;
+  let pos = uv * vec2f(aspect, 1.0);
+  let drift = sin(pos.y * 9.0 + time * 2.0) * 0.014 + sin(pos.y * 24.0 - time * 3.0) * 0.006;
+  let small = froth((pos + vec2f(drift, time * 0.24)) * 61.0, time);
+  let large = froth((pos + vec2f(-drift, time * 0.47)) * 19.0, time);
+  let toSun = -refract(-frame.sun.xyz, vec3f(0,1,0), 0.75);
+  let skew = dot(toSun, normalize(frame.right.xyz)) / max(0.45, dot(toSun, normalize(frame.up.xyz)));
+  // Blend to a screen-space curtain during the cut between the two cameras.
+  let x = pos.x + pos.y * mix(skew, 0.28, depth) + drift;
+  let ray = sin(27.0 * x + sin(18.0 * x + time)) * 0.5 + 0.5;
+  let shafts = ray * ray * (0.44 + 0.56 * sin(x * 52.0 - time * 1.3));
+  let light = (1.0 - uv.y) * (1.0 - uv.y) * (0.62 + 0.35 * shafts);
+  let through = exp(-vec3f(3.8, 1.7, 1.3) * depth) * (1.0 - depth);
+  let water = mix(vec3f(0.003, 0.028, 0.049), vec3f(0.031, 0.34, 0.49), light);
+  let foam = (frame.ambient.rgb + frame.sunColor.rgb * vec3f(0.013, 0.05, 0.085)) * (0.33 * small + 0.57 * large);
+  return mix(water, sceneColor, through) + (foam + frame.sunColor.rgb * vec3f(0.003, 0.01, 0.013) * shafts * light) * depth;
 }
 
 /** Water on the lens. Returns refraction offset, glass coverage and glint. */
@@ -96,7 +119,13 @@ fn drops(uv: vec2f, aspect: f32, size: f32, amount: f32, seed: f32, light: vec2f
   var glass = 0.0;
   var glint = 0.0;
   let wet = frame.forward.w;
-  if (wet > 0.01) {
+  let depth = frame.ambient.w;
+  if (depth > 0.0) {
+    let phase = vec2f(uv.x * aspect, uv.y) * vec2f(9.0, 14.0) + frame.wave.w * vec2f(2.1, -3.8);
+    let refraction = sin(phase.yx + 0.54 * sin(phase * 1.7)) + 0.28 * sin(phase.yx * 3.4);
+    uv = clamp(uv + refraction * depth * 0.027 / vec2f(aspect, 1.0), vec2f(0.002), vec2f(0.998));
+  }
+  if (wet > 0.01 && depth < 0.95) {
     let sun = vec2f(dot(frame.sun.xyz, frame.right.xyz) / aspect, -dot(frame.sun.xyz, frame.up.xyz));
     let light = sun / max(length(sun), 0.04);
     let a = drops(uv, aspect, 9.0, wet * 0.55, 1.0, light);
@@ -129,6 +158,7 @@ fn drops(uv: vec2f, aspect: f32, size: f32, amount: f32, seed: f32, light: vec2f
   var c = max(c0 + clamp((c0 - around) * 0.45, -c0 * 0.25, c0 * 0.25 + 0.02), vec3f(0.0));
   c += textureSampleLevel(bloom, smp, v.uv, 0.0).rgb * 0.095;
   c = c * (1.0 - 0.10 * glass) + (frame.ambient.rgb * 0.35 + frame.sunColor.rgb * 0.022) * glint;
+  if (depth > 0.0) { c = underWater(c, v.uv, aspect, depth); }
   let q = v.uv - 0.5;
   c *= (1.0 - dot(q, q) * 0.42) * frame.eye.w;
   c = curve(c * vec3f(1.03, 1.0, 0.985));
@@ -137,18 +167,6 @@ fn drops(uv: vec2f, aspect: f32, size: f32, amount: f32, seed: f32, light: vec2f
   // Warm highlights, cool shadows.
   c = mix(c * vec3f(0.97, 1.0, 1.045), c * vec3f(1.03, 1.0, 0.96), smoothstep(0.15, 0.85, l));
   if (TO_SRGB) { c = select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308)); }
-  let depth = frame.ambient.w;
-  if (depth > 0.0) {
-    let time = frame.wave.w;
-    let pos = v.uv * vec2f(aspect, 1.0);
-    let drift = sin(pos.y * 9.0 + time * 2.0) * 0.014 + sin(pos.y * 24.0 - time * 3.0) * 0.006;
-    let small = froth((pos + vec2f(drift, time * 0.24)) * 61.0, time);
-    let large = froth((pos + vec2f(-drift, time * 0.47)) * 19.0, time);
-    let ray = sin(29.0 * (pos.x - 0.25 * pos.y) + sin(pos.x * 18.0 + time));
-    let light = pow(1.0 - v.uv.y, 2.0) * (0.74 + 0.07 * ray);
-    let water = mix(vec3f(0.015, 0.14, 0.21), vec3f(0.27, 0.77, 0.82), light);
-    c = mix(c, water, depth) + vec3f(0.67, 0.97, 1.0) * (0.23 * small + 0.4 * large) * depth;
-  }
   let n = fract(sin(dot(v.position.xy, vec2f(12.9898, 78.233))) * 43758.5453) - 0.5;
   return vec4f(c + n / 200.0, 1.0);
 }`;

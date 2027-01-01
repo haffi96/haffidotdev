@@ -15,6 +15,7 @@ export const emeraldBay: Look = {
   ambient: [0.25, 0.39, 0.48],
   cloudCover: 0.83,
   headlands: true,
+  palms: true,
   seed: 3.4,
   haze: 0.0006,
   exposure: 0.84,

@@ -87,6 +87,7 @@ export class Surfer {
   trick = 0;
   #tap = 0;
   #tapSteer = 0;
+  #tapPace = 0;
   #released = false;
   #kick = Infinity;
   release?: BoardRelease;
@@ -240,21 +241,25 @@ export class Surfer {
     if (b.air > MEANT) held.press = false;
     const free = b.airborne && this.#sent;
     const spin = free && !held.steer ? steer : 0;
-    const flip = free && !held.pace ? -pace : 0;
+    let flip = free && !held.pace ? -pace : 0;
     // Remember the strongest direction during a fresh tap. On touchscreens
     // the steering finger often comes up a frame before the jump finger.
     this.#kick += dt;
     if (free && !press) {
       if (this.#tap > 0 && this.#tap < 0.18 && b.velocity[1] > 1 && !this.release) {
-        this.release = this.#tapSteer > 0.25 ? "shove" : this.#tapSteer < -0.25 ? "tre" : "kick";
+        this.release = Math.abs(this.#tapPace) > Math.max(0.35, Math.abs(this.#tapSteer))
+          ? this.#tapPace > 0 ? "heel" : "double"
+          : this.#tapSteer > 0.25 ? "shove" : this.#tapSteer < -0.25 ? "tre" : "kick";
         this.#kick = 0;
       }
       this.#released = true;
-      this.#tap = this.#tapSteer = 0;
+      this.#tap = this.#tapSteer = this.#tapPace = 0;
     } else if (free && this.#released && press) {
       if (Math.abs(steer) > Math.abs(this.#tapSteer)) this.#tapSteer = steer;
-      // Body flips, descent and repeat presses after a catch go straight to grabs.
-      this.#tap = Math.abs(flip) > 0.25 || b.velocity[1] <= 1 || this.release ? Infinity : this.#tap + dt;
+      if (Math.abs(pace) > Math.abs(this.#tapPace)) this.#tapPace = pace;
+      this.#tap = b.velocity[1] <= 1 || this.release ? Infinity : this.#tap + dt;
+      // A vertical flick releases the deck. Hold longer to commit the whole body.
+      if (this.#tap < 0.18) flip = 0;
     }
     const tuck = free && press && !held.press && this.kick >= 1 && (this.#tap === 0 || this.#tap >= 0.18);
     const reach = tuck && Math.abs(spin) > 0.25 ? Math.sign(spin) : 0;
@@ -313,7 +318,7 @@ export class Surfer {
   #takeoff(controls: Controls, sent: boolean) {
     this.#kick = this.#land = Infinity;
     this.release = undefined;
-    this.#tap = this.#tapSteer = 0;
+    this.#tap = this.#tapSteer = this.#tapPace = 0;
     this.#released = false;
     this.#sent = sent;
     this.#held = controls;

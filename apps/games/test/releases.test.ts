@@ -5,7 +5,7 @@ import { emeraldWave } from "../src/surf/location.ts";
 import { Moves, type Move } from "../src/surf/moves.ts";
 import { Surfer } from "../src/surf/surfer.ts";
 
-const attempt = (hz: number, direction: number, steerUntil: number) => {
+const attempt = (hz: number, direction: number, steerUntil: number, vertical = 0) => {
   const wave = emeraldWave();
   wave.setTime(20);
   const surfer = new Surfer(wave);
@@ -20,7 +20,7 @@ const attempt = (hz: number, direction: number, steerUntil: number) => {
     const press = surfer.sent ? air >= 0.1 && air < 0.22 : launch;
     for (let k = 0; k < Math.round(1 / (hz * STEP)); k++) {
       wave.setTime(wave.time + STEP);
-      surfer.step(STEP, { steer, pace: 0, press });
+      surfer.step(STEP, { steer, pace: surfer.sent && press ? vertical : 0, press });
       if (surfer.kick < 1 && surfer.sent) airborneRelease = true;
       moves.push(...watch.watch(surfer, STEP));
     }
@@ -44,4 +44,14 @@ test("the steering or jump finger can lift first without changing the board rele
 test("a directional board release links with a rider spin", () => {
   const move = attempt(60, -1, 0.95);
   assert.ok(move && move.release === "Tre flip" && move.halves <= -2);
+});
+
+test("vertical taps flip the deck independently of the rider", () => {
+  for (const hz of [30, 120]) {
+    for (const sign of [1, -1]) {
+      const move = attempt(hz, 0, 0, sign);
+      assert.equal(move?.release, sign === 1 ? "Heelflip" : "Double kickflip");
+      assert.equal(move?.flips, 0);
+    }
+  }
 });

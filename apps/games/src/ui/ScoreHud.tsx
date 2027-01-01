@@ -37,6 +37,7 @@ export const ScoreHud = (props: { score: ScoreFrame }) => {
           <span class="display text-xl">+{format.format(props.score.pending)}</span>
           <span class="text-xs">{props.score.count} {props.score.count === 1 ? "move" : "moves"}</span>
         </div>
+        <Show when={props.score.link}><p class="text-xs font-bold text-marigold">{props.score.link} +100</p></Show>
         <div class="ride-clock" aria-hidden="true">
           <div style={{ transform: `scaleX(${props.score.remaining})` }} />
         </div>

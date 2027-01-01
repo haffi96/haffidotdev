@@ -50,6 +50,7 @@ fn lipEdges(x: f32, full: f32) -> vec4f {
 export const HAIR = {
   centre: [0, 1.655, -0.012] as Vec3,
   pole: { ponytail: normalize([0, 0.035, -0.096]), crop: normalize([0.018, 0.09, -0.042]) },
+  knot: [0, 1.729, -0.115] as Vec3,
   tail: [[0, 1.69, -0.105], [0, 1.655, -0.185], [0, 1.575, -0.235], [0, 1.43, -0.262]] as Vec3[],
 };
 /** Edge of the opening for the face in long hair: half width, height, middle. */

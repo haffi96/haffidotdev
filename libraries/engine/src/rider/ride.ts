@@ -27,7 +27,7 @@ const motionOffsets = (m?: BoardMotion) => {
   if (m?.air !== undefined) blendClip(out, clips.pop, m.air);
   if (m?.land !== undefined) blendClip(out, clips.land, m.land, clamp(m.impact ?? 1, 0, 1));
   if (m?.trick) blendClip(out, m.trick > 0 ? clips.nose : clips.tail, Math.abs(m.trick), 1, true);
-  if (m?.kick) blendClip(out, clips[m.release ?? "kick"], m.kick, 1, true);
+  if (m?.kick) blendClip(out, clips[m.release === "shove" || m.release === "tre" ? m.release : "kick"], m.kick, 1, true);
   return out;
 };
 
@@ -105,7 +105,10 @@ const reach = (pose: Pose, upper: number, lower: number, end: number, target: Ve
   const a = length(OFFSET[lower]!);
   const b = length(OFFSET[end]!);
   let to = sub(target, root);
-  const d = clamp(length(to), Math.abs(a - b) + 0.02, (a + b) * 0.995);
+  // Keep at least 34 degrees between the folded bones. A wrist brought
+  // closer to the shoulder would fold through the biceps and invert the
+  // bend frame when the forearm passes perpendicular to the reach axis.
+  const d = clamp(length(to), Math.max(Math.abs(a - b) + 0.02, (a + b) * 0.3), (a + b) * 0.995);
   to = normalize(to);
   const cos = clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
   const side = normalize(mad(pole, to, -dot(pole, to)));
@@ -131,7 +134,8 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
   const kick = clamp(s.motion?.kick ?? 0, 0, 1);
   const scoop = s.motion?.release ? boardReleases[s.motion.release].scoop : 0;
   // Resolve hip motion as leg flexion so the pelvis and knees move together.
-  const c = clamp(clamp(s.crouch, 0, 1) + grab * 0.22 - action.rise / 0.345, 0, 1.22);
+  const style = pose.style;
+  const c = clamp(clamp(lerp(style.compression, 1, s.crouch), 0, 1) + grab * 0.22 - action.rise / 0.345, 0, 1.22);
   const breath = Math.sin(s.time * 2.1) * 0.006 + Math.sin(s.time * 5.3) * 0.004;
   const up = normalize(s.up);
 
@@ -139,7 +143,7 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
   const tuck = grab * smoothstep(0.65, 1.15, c);
   const height = (lerp(0.845, 0.5, c) - tuck * 0.056) * H + breath;
   const centre = add(s.board, add(scale(nose, -0.035), scale(deck, 0.01)));
-  const into = s.lean * s.side;
+  const into = s.lean * s.side * style.turn;
   const hips = add(centre, add(scale(up, height), add(scale(open, -0.03 - 0.12 * c + into * 0.07), scale(nose, -0.02 + 0.05 * c + action.shift * H))));
   const heading = normalize(add(scale(open, Math.cos(32 * deg)), scale(nose, Math.sin(32 * deg))));
   const x0 = normalize(cross(up, heading));
@@ -202,18 +206,22 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
     const span = length(offset[lower]!) + length(offset[hand]!);
     const sweep = Math.sin(s.time * 2.4 + m) * 0.026;
     const balance = lead ? into : -into;
-    // The shoulder blade slides forward with the leading arm and drops at rest.
-    const shrug = -6 + 7 * balance + 4 * Math.abs(into);
-    pose.bend(J[`clavicle${S}`]!, qMul(qAxis(Y, m * (lead ? -9 : 4) * deg), qAxis(Z, m * shrug * deg)));
+    // The shoulder blade rotates up with a raised arm and glides around
+    // the ribs for a grab. This keeps the shoulder out of the ear at rest.
+    const lift = lead ? action.frontUp : action.backUp;
+    const hold = lead ? Math.max(trick, 0) : Math.max(grab * (1 - Math.max(trick, 0)), -trick);
+    const shrug = -8 + 6 * balance + 3 * Math.abs(into) + 35 * lift - 4 * hold;
+    const swing = (lead ? -11 : 4) - 6 * balance - 14 * hold;
+    pose.bend(J[`clavicle${S}`]!, qMul(qAxis(Y, m * swing * deg), qAxis(Z, m * shrug * deg)));
     pose.follow(upper);
     const shoulder = pose.position[upper]!;
-    const down = (lead ? 0.49 : 0.61) - 0.42 * balance - 0.14 * c + sweep;
+    const down = (lead ? 0.62 : 0.79) - 0.42 * balance - 0.14 * c + sweep;
     const direction = lead
-      ? add(scale(out, 0.39 + 0.19 * into), add(scale(forward, 0.72), scale(up, -down)))
-      : add(scale(out, 0.9), add(scale(forward, 0.02 + 0.18 * c), scale(up, -down)));
-    const extension = (lead ? 0.89 : 0.91) - 0.05 * c + 0.035 * Math.abs(into);
+      ? add(scale(out, style.reach * (0.39 + 0.14 * into)), add(scale(forward, 0.72), scale(up, -down)))
+      : add(scale(out, style.reach * (0.76 + 0.16 * Math.abs(into))), add(scale(forward, 0.08 + 0.18 * c), scale(up, -down)));
+    const extension = (lead ? 0.87 : 0.89) - 0.05 * c + 0.045 * Math.abs(into);
     let reachOut = scale(normalize(direction), span * extension);
-    reachOut = mad(reachOut, up, H * (lead ? action.frontUp : action.backUp));
+    reachOut = mad(reachOut, up, H * lift);
     reachOut = mad(reachOut, nose, H * (lead ? action.frontAlong : action.backAlong));
     // The water draws the hand back along the face. As the rider leans closer
     // the elbow bends and the hand can sweep further behind the shoulder.
@@ -234,7 +242,6 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
       fingers = mad(scale(normal, -1), stream, 0.48 + 0.46 * deep);
     }
     // In a nose reach the front hand takes over and the rear arm counterbalances.
-    const hold = lead ? Math.max(trick, 0) : Math.max(grab * (1 - Math.max(trick, 0)), -trick);
     if (hold) {
       const along = lead ? 0.61 : -0.025 + 0.52 * Math.min(0, trick);
       const rail = add(s.board, add(scale(open, lead ? -0.16 : 0.20), add(scale(nose, along), scale(deck, 0.155))));
@@ -248,12 +255,12 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
       reachOut = mad(reachOut, n, (-drop - dot(n, reachOut)) * skim);
     }
     // Keep a soft bend and send the elbow back and out, away from the ribs.
-    const relaxed = add(scale(out, lead ? 0.22 : 0.36), add(scale(forward, -1), scale(up, lead ? -0.76 : -0.38)));
+    const relaxed = add(scale(out, lead ? 0.32 : 0.41), add(scale(forward, -1), scale(up, lead ? -0.7 : -0.42)));
     const pole = water ? mad(relaxed, water.normal, 0.85 * skim) : relaxed;
     const target = mad(shoulder, normalize(reachOut), clamp(length(reachOut), span * 0.58, span * 0.977));
     reach(pose, upper, lower, hand, target, pole, [-0.1 * m, 0, -1]);
     // Rotate around the forearm, with only a slight bend at the wrist.
-    const twist = qAxis(offset[hand]!, m * ((lead ? 42 : 48) - hold * 25) * deg);
+    const twist = qAxis(offset[hand]!, m * ((lead ? 37 : 42) + 8 * balance - hold * 25) * deg);
     pose.rotation[lower] = qMul(pose.rotation[lower]!, twist);
     pose.bend(hand, qAxis(Z, -m * (5 + 4 * c) * deg));
     if (skim > 0) {
@@ -324,8 +331,11 @@ export const paddleOnBoard = (pose: Pose, board: Vec3, rotation: Quat, stroke: n
   const pitch = (degrees: number) => qMul(rotation, qAxis(X, degrees * deg));
   pose.position[J.hips!] = local(0, 0.113, -0.115);
   pose.rotation[J.hips!] = pitch(89);
-  pose.set(J.spine!, pitch(85));
-  pose.set(J.chest!, qMul(pitch(71), qAxis(Y, 0.09 * effort * Math.sin(stroke))));
+  // Rotate around the long axis of the torso. Roll the pulling shoulder
+  // into the water while its partner clears the surface on recovery.
+  const roll = effort * Math.sin(stroke);
+  pose.set(J.spine!, qMul(pitch(85), qAxis(Y, -0.065 * roll)));
+  pose.set(J.chest!, qMul(pitch(71), qAxis(Y, -0.18 * roll)));
   pose.set(J.neck!, pitch(44));
   pose.set(J.head!, pitch(17));
   for (const S of ["L", "R"] as const) {
@@ -335,17 +345,25 @@ export const paddleOnBoard = (pose: Pose, board: Vec3, rotation: Quat, stroke: n
     pose.set(J[`shin${S}`]!, pitch(102 + 5 * effort * Math.cos(phase)));
     pose.set(J[`foot${S}`]!, pitch(158));
     pose.set(J[`toes${S}`]!, pitch(163));
-    pose.bend(J[`clavicle${S}`]!, qAxis(Y, -m * 0.23 * effort * Math.cos(phase)));
+    const pull = Math.sin(phase);
+    const along = Math.cos(phase);
+    const recovery = Math.max(0, -pull);
+    const extend = 0.22 * along + 0.09 * recovery;
+    pose.bend(J[`clavicle${S}`]!, qMul(qAxis(Y, -m * 0.12 * effort * pull), qAxis(Z, m * effort * extend)));
     const upper = J[`upperArm${S}`]!;
     const lower = J[`foreArm${S}`]!;
     const wrist = J[`hand${S}`]!;
     pose.follow(upper);
-    const pull = Math.sin(phase);
-    // Rest with arms draped forward, only plant the palms for the pop-up.
-    const rest = mix3(local(m * 0.17, 0.081, 0.743), local(m * 0.195, 0.06, 0.24), brace);
-    const hand = mix3(rest, local(m * (0.35 + 0.1 * pull ** 2),
-      0.101 - 0.341 * pull, 0.32 + 0.474 * Math.cos(phase)), effort);
-    const elbow = qRotate(rotation, [m * 0.63, 0.48 + 0.31 * effort, -0.79]);
+    // The catch reaches ahead. The palm draws in close for the pull,
+    // then skims wide with the elbow above the hand on the way forward.
+    const strokeHand = local(m * (0.345 + 0.092 * recovery ** 2),
+      0.092 - 0.266 * pull - 0.091 * recovery ** 2, 0.371 + 0.426 * along);
+    const rest = local(m * 0.17, 0.081, 0.743);
+    const plant = local(m * 0.195, 0.06, 0.24);
+    // During a pop-up effort already fades with brace. Let this stroke
+    // end directly at the rail, without passing through the resting pose.
+    const hand = mad(mix3(rest, plant, brace), sub(strokeHand, rest), Math.min(effort, 1 - brace));
+    const elbow = qRotate(rotation, [m * (0.63 + 0.27 * effort), 0.48 + effort * (0.18 + 0.7 * recovery), -0.79 + 0.48 * effort]);
     reach(pose, upper, lower, wrist, hand, elbow, [-0.1 * m, 0, -1]);
     pose.bend(wrist, qAxis(Z, -m * 0.1));
     if (brace > 0) {
