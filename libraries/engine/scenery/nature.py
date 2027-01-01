@@ -404,7 +404,7 @@ def show(mesh, name, material):
 meshes = {
     "boulder0": stone(11, (1, .86, .72), rough=.1), "boulder1": stone(12, (1.05, .8, .62), 13, .1), "boulder2": stone(13, (.92, 1, .8), 21, .13),
     "boulder3": stone(14, (1.2, .74, .55), 15, .09), "cobble0": stone(15, (1, .84, .6), 30, .07, triangles=130), "cobble1": stone(16, (1, .72, .55), 24, .08, triangles=130),
-    "crag0": stone(21, (1, .7, 1.5), rough=.055, triangles=1900, blocks=4), "crag1": stone(22, (.85, .75, 1.7), rough=.06, triangles=1900, blocks=5), "crag2": stone(23, (1.35, .7, 1.1), rough=.055, triangles=1900, blocks=5),
+    "crag0": stone(21, (.84, .58, 1.5), rough=.055, triangles=1900, blocks=4), "crag1": stone(22, (.85, .75, 1.7), rough=.06, triangles=1900, blocks=5), "crag2": stone(23, (1.35, .66, .68), rough=.05, triangles=1900, blocks=5),
     "log": log(4), "fern": clump(6, "fern", 6, .9, .45), "shrub": clump(7, "shrub", 5, .9, .22),
 }
 trees = {"spruce": (31, 36, .185, .06, .42, 1.0), "fir": (32, 31, .235, .05, .22, 1.1), "pine": (33, 21, .22, .36, -.06, .95)}

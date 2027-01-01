@@ -112,6 +112,9 @@ const turned = (roll: () => number, tilt: number): Quat =>
   qMul(qAxis([roll() - 0.5, 0, roll() - 0.5], (roll() - 0.5) * 2 * tilt), qAxis([0, 1, 0], roll() * Math.PI * 2));
 const pick = <T>(list: readonly T[], r: number) => list[Math.min(list.length - 1, Math.floor(r * list.length))]!;
 
+/** Pieces of cliff from the kit: how far each reaches sideways and down from its middle, as a share of its size. */
+const CRAGS = [{ model: "crag0", reach: 0.57, foot: 1 }, { model: "crag1", reach: 0.54, foot: 1 }, { model: "crag2", reach: 1.01, foot: 0.6 }] as const;
+
 export function dressing(): Placement[] {
   const roll = random(117);
   const out: Placement[] = [];
@@ -150,7 +153,10 @@ export function dressing(): Placement[] {
       const level = roll(), size = (1.9 + roll() * 3.1) * (0.6 + 0.5 * c);
       const p = shore(at, side, foot + run * (0.15 + 0.85 * level) + size * 0.12);
       p[1] = Math.min(p[1], p[1] - size * 0.2 + top * 0.03);
-      out.push({ model: pick(["crag0", "crag1", "crag2"] as const, roll()), position: p, rotation: turned(roll, 0.16), scale: size, tint: grey() });
+      const crag = pick(CRAGS, roll());
+      // One whose foot comes down to the water stands back, so that the hull never passes through it.
+      if (p[1] - crag.foot * size < bedHeight(p[0], at) + 2.8) p[0] += side * Math.max(0, crag.reach * size - 0.4 - side * (p[0] - center(at)) + halfWidth(at));
+      out.push({ model: crag.model, position: p, rotation: turned(roll, 0.16), scale: size, tint: grey() });
     }
     // Trees crowd the rims and thin out down the gentler banks.
     for (let z = START; z < END; z += 0.5) {
