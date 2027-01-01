@@ -199,7 +199,7 @@ Each one ends in something you can open on your phone. We do not start the next 
 **M3. Kayak.** River surface, two-thumb paddling, rapids, eddies, rolling, one river with time trials.
 *Gate:* no sport-specific code added to the engine's core parts. The same riders work with only new outfits and poses.
 
-*Built so far:* Cascade Gorge has 13 gates, three ledges, rock collisions, eddies, a recovery roll, a ghost and replay, and new Blender paddle actions. The renderer uses the existing actor interface. Check the two-thumb controls and performance on physical phones before closing this milestone.
+*Built so far:* Cascade Gorge has 13 gates, three ledges, rock collisions, eddies, a recovery roll, a ghost and replay, and new Blender paddle actions. The gorge is a full 3D place now: eroded cliffs, conifers, waterfalls and a clear river, drawn by shared engine parts that Surf can use too. Check the two-thumb controls and performance on physical phones before closing this milestone.
 
 **M4. Paddle board.** Calm-water touring and downwind racing.
 *Gate:* mostly built from existing parts. If not, we fix the engine before going on.

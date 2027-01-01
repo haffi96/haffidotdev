@@ -106,7 +106,8 @@ export function readRun(run: Run, elapsed: number): KayakFrame {
   };
 }
 
-export const archive = replayStore<Run>("kayak-v1", run =>
+// Raise the number whenever the course or handling changes, or old ghosts would paddle through rocks that have moved.
+export const archive = replayStore<Run>("kayak-v2", run =>
   RIDER_IDS.includes(run?.rider) && run.take?.stride === WIDTH + 1 &&
   run.take.frames instanceof Float32Array && run.take.frames.length >= 2 * run.take.stride &&
   run.take.frames.length % run.take.stride === 0 && run.take.start === 0 &&

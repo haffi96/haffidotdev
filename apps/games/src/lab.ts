@@ -13,13 +13,16 @@ const ask = <T extends FromWorker["type"]>(message: ToWorker, answer: T) =>
     worker.postMessage(message);
   });
 
+const encode = async ({ blob, ...rest }: Extract<FromWorker, { type: "shot" }>) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return JSON.stringify({ ...rest, png: btoa(text) });
+};
+
 Object.assign(window, {
-  lab: async (options: ShotOptions) => {
-    const { blob, ...rest } = await ask({ type: "shoot", options }, "shot");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let text = "";
-    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return JSON.stringify({ ...rest, png: btoa(text) });
-  },
+  lab: async (options: ShotOptions) => encode(await ask({ type: "shoot", options }, "shot")),
+  /** With options, sets a scene up. Without, moves it on by a sixtieth of a second. Returns the picture. */
+  film: async (options?: ShotOptions) => encode(await ask({ type: "film", options }, "shot")),
   parity: async () => JSON.stringify((await ask({ type: "parity" }, "parity")).results),
 });

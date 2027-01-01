@@ -1,9 +1,9 @@
 import { openGpu } from "@haffi/engine/gpu/device";
-import { clamp, lerp, qRotate } from "@haffi/engine/math";
-import { QUALITY, Renderer, type View } from "@haffi/engine/renderer";
+import { QUALITY, Renderer } from "@haffi/engine/renderer";
 import type { RiderId } from "@haffi/engine/rider/cast";
 import { createBoat } from "./boat.ts";
-import { bedHeight, center, halfWidth, height } from "./course.ts";
+import { Chase, orbit } from "./camera.ts";
+import { height } from "./course.ts";
 import { Kayak, type KayakFrame } from "./physics.ts";
 import { createRiver, riverLook } from "./river.ts";
 import { RaceTape, readRun, type Run } from "./replay.ts";
@@ -11,36 +11,6 @@ import type { Mode, Notify, Session, Setup } from "./session.ts";
 
 const idle = { left: false, right: false, roll: false, back: false };
 type Craft = Awaited<ReturnType<typeof createBoat>>;
-
-function follow(frame: KayakFrame, aspect: number, reduced: boolean, menu: boolean, time: number): View {
-  const [x, y, z] = frame.position;
-  const narrow = clamp((1.4 - aspect) / 0.9, 0, 1);
-  if (menu) {
-    const swing = reduced ? 0 : Math.sin(time * 0.26) * 0.26;
-    const distance = 3.3 + narrow * 0.95;
-    // Leave the left side of a landscape screen clear for the course menu.
-    const pan = clamp((aspect - 1) * 1.65, 0, 1.65);
-    const dx = Math.sin(0.73 + swing), dz = Math.cos(0.73 + swing);
-    return {
-      eye: [x + dx * distance - dz * pan, y + 1.43, z + dz * distance + dx * pan],
-      target: [x - 0.11 - dz * pan, y + 0.13 - narrow * 0.36, z + dx * pan],
-      fov: 0.8 + narrow * 0.42,
-    };
-  }
-  const aim = qRotate(frame.rotation, [0, 0, 1]);
-  const bend = (center(z + 9) - center(z)) / 9;
-  const dir = lerp(bend, aim[0], reduced ? 0.05 : 0.27);
-  const back = 4.12 + 0.18 * narrow;
-  const ez = z - back;
-  const margin = halfWidth(ez) - 0.75;
-  const ex = center(ez) + clamp(x - back * dir - center(ez), -margin, margin);
-  const above = Math.max(lerp(bedHeight(x, z), y, reduced ? 0.12 : 0.38) + 1.95, bedHeight(ex, ez) + 1.65);
-  return {
-    eye: [ex, above, ez],
-    target: [x + 2 * dir, lerp(y, bedHeight(x, z + 2), 0.42) + 0.54, z + 2],
-    fov: 0.82 + 0.38 * narrow + (reduced ? 0 : clamp((frame.speed - 6) * 0.013, 0, 0.08)),
-  };
-}
 
 export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: Setup, notify: Notify): Promise<Session> {
   const gpu = await openGpu();
@@ -69,6 +39,7 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
   let ghost: Run | undefined;
   let replay: Run | undefined;
   let race = new Kayak();
+  const chase = new Chase();
   let tape: RaceTape | undefined;
   let keys = idle;
   let tap = idle;
@@ -136,7 +107,9 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
         renderer.actors.push(rival);
       }
     }
-    const view = follow(s, canvas.width / canvas.height, setup.reduced, mode === "menu", clock);
+    const aspect = canvas.width / canvas.height;
+    const view = mode === "menu" ? orbit(s, aspect, setup.reduced, clock) : chase.view(s, aspect, setup.reduced);
+    renderer.mirror = river.look(view.eye, view.target);
     renderer.lens = setup.reduced ? 0 : Math.min(0.56, Math.acos(Math.cos(s.bank)) * 0.18);
     renderer.render(ctx.getCurrentTexture().createView(), view, { position: s.position, radius: 2.4, speed: s.speed }, s.elapsed);
     if (gap > 0 && gap < 250) gaps.push(gap);

@@ -21,7 +21,7 @@ Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKE
 
 ## Kayak
 
-Open `/kayak` for the Cascade Gorge time trial. Cross 13 gates along 480 m of river. Three ledges drop 1.8, 2.7 and 3.6 metres. The clock includes two seconds per missed gate and three per capsize. Each challenge earns a star towards the same career used by Surf.
+Open `/kayak` for the Cascade Gorge time trial. Cross 13 gates along 480 m of river. Three ledges drop 2, 3 and 4.4 metres. The clock includes two seconds per missed gate and three per capsize. Each challenge earns a star towards the same career used by Surf.
 
 | Move | Touch | Keyboard |
 |---|---|---|
@@ -34,7 +34,23 @@ Open `/kayak` for the Cascade Gorge time trial. Cross 13 gates along 480 m of ri
 
 Choose a rider with the arrows. The selection carries between games. At the finish, replay the run or race again. The fastest full recording, ranked including penalties, stays in IndexedDB on this device. Turn on Ghost to race it. Replays store up to ten minutes at 30 samples per second. A longer descent still earns progress.
 
-The river, gate layout, camera, sound mix and 120 Hz simulation live in `src/kayak`. The current field, equipment renderer, two-bone reach, clip sampling, progress and replay storage live in the shared engine. Water rendering and hull physics use the same riverbed and current functions. The [animation guide](../../libraries/engine/animation/README.md) explains how to edit the paddle strokes in Blender.
+The river, gate layout, camera, sound mix and 120 Hz simulation live in `src/kayak`. The current field, equipment renderer, two-bone reach, clip sampling, progress and replay storage live in the shared engine. Water, banks and hull physics all follow `course.ts`, so moving a gate, ledge or boulder there moves it everywhere. The [animation guide](../../libraries/engine/animation/README.md) explains how to edit the paddle strokes in Blender.
+
+## Scenery
+
+Both games draw their land with `@haffi/engine/world/landscape`. Rocks, trees, ferns and palms come from one Blender script, and the results in `public/scenery` are committed, so neither the site build nor CI needs Blender. To change them, edit the script and run it with Blender 5.2 or later. It takes about ten seconds:
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python libraries/engine/scenery/nature.py
+```
+
+## Recording
+
+`pnpm shoot` draws real frames on this machine's GPU. Give a shot `seconds` to record a 60 fps video, which needs ffmpeg:
+
+```sh
+pnpm shoot shots '[{"name":"gorge","kayak":{"from":33},"time":0,"seconds":15,"width":2560,"height":1440}]'
+```
 
 ## Surf breaks and controls
 
