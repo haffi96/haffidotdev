@@ -1,10 +1,10 @@
 # Games
 
-Sports games that run in the browser on phones and desktops. Surfing is the first. The plan is in [PLAN.md](./PLAN.md); the engine is in [`libraries/engine`](../../libraries/engine).
+Sports games that run in the browser on phones and desktops. Open `/surf` or `/kayak` from the hub. The plan is in [PLAN.md](./PLAN.md) and the engine is in [`libraries/engine`](../../libraries/engine).
 
 ```sh
-pnpm --filter @haffi/games dev      # http://localhost:5173, the game is at /surf
-pnpm --filter @haffi/games check    # types, and surfing physics tests
+pnpm --filter @haffi/games dev      # http://localhost:5173, open /surf or /kayak
+pnpm --filter @haffi/games check    # types and game tests
 pnpm deploy:games                   # manual production deploy from the repo root
 ```
 
@@ -14,12 +14,29 @@ WebGPU only works on `https://` pages and `localhost`, so test phones against th
 
 Changes to `apps/games`, `libraries/engine`, `libraries/shared` or the shared Games build action trigger both workflows. Each workflow also runs when its own file changes.
 
-- [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf`. It checks that the page serves the new JavaScript bundle over HTTPS before updating the PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
+- [Preview games](../../.github/workflows/preview-games.yml) deploys same-repository PRs to `https://games-pr-<N>.preview.haffi.dev/surf`. It verifies both /surf and /kayak and checks the deployed bundles over HTTPS before updating the PR comment. The preview environment has no production routes. [Cloudflare cleanup](../../.github/workflows/cloudflare-cleanup.yml) removes the preview Worker and domain when the PR closes.
 - [Deploy games](../../.github/workflows/deploy-games.yml) publishes `main` to [games.haffi.dev](https://games.haffi.dev/surf). You can also run the workflow manually against `main`.
 
-Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies, builds both riders and bundles the site. It caches the models until the sculpting inputs change. CI needs neither Blender nor a GPU.
+Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies, builds all four riders and bundles the site. It caches the models until the sculpting inputs change. CI needs neither Blender nor a GPU.
 
-## Breaks and controls
+## Kayak
+
+Open `/kayak` for the Cascade Gorge time trial. Cross 13 gates along 480 m of river. Three ledges drop 1.8, 2.7 and 3.6 metres. The clock includes two seconds per missed gate and three per capsize. Each challenge earns a star towards the same career used by Surf.
+
+| Move | Touch | Keyboard |
+|---|---|---|
+| Paddle straight | Hold both blades | ↑ or W |
+| Turn right | Left blade | ← or A |
+| Turn left | Right blade | → or D |
+| Backpaddle | Brake | ↓ or S |
+| Roll or recover | Roll or Recover | Space |
+| Pause | Pause | Escape |
+
+Choose a rider with the arrows. The selection carries between games. At the finish, replay the run or race again. The fastest full recording, ranked including penalties, stays in IndexedDB on this device. Turn on Ghost to race it. Replays store up to ten minutes at 30 samples per second. A longer descent still earns progress.
+
+The river, gate layout, camera, sound mix and 120 Hz simulation live in `src/kayak`. The current field, equipment renderer, two-bone reach, clip sampling, progress and replay storage live in the shared engine. Water rendering and hull physics use the same riverbed and current functions. The [animation guide](../../libraries/engine/animation/README.md) explains how to edit the paddle strokes in Blender.
+
+## Surf breaks and controls
 
 The arrows beside the break name cycle between Emerald Bay (6 m), Glass Point (7.5 m) and Outer Reef (9.5 m). The selection is saved on the device. Each break uses its own height, peel speed, curl and lighting from `src/surf/location.ts`.
 

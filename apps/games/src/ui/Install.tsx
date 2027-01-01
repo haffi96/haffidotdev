@@ -52,7 +52,7 @@ export const Install = () => {
         </Show>
       </Show>
       <Show when={import.meta.env.PROD && "serviceWorker" in navigator}>
-        <p class="mt-5 text-sm">Save all breaks and riders for offline play on this device. Close all Games tabs and reopen to use the latest download.</p>
+        <p class="mt-5 text-sm">Save both games and all riders for offline play on this device. Close all Games tabs and reopen to use the latest download.</p>
         <button type="button" class="mt-3 bg-cream/15 px-4 py-3 font-medium" disabled={!!status()} onClick={() => {
           setFailed(false);
           void download().catch(() => setFailed(true));

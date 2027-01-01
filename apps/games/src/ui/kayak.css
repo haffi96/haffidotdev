@@ -1,0 +1,129 @@
+.kayak {
+  --edge: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  --bottom: max(1rem, env(safe-area-inset-bottom));
+  --top: max(1rem, env(safe-area-inset-top));
+  touch-action: manipulation;
+}
+.kayak button, .river-top > * {
+  padding: .7rem .9rem;
+  min-height: 44px;
+  min-width: 44px;
+  background: #071a2bcf;
+  font-size: .88rem;
+  font-weight: 650;
+  text-align: center;
+}
+.kayak button:active, .kayak button[aria-pressed=true] {
+  background: var(--color-marigold);
+  color: var(--color-deep);
+}
+.kayak .primary {
+  width: 100%;
+  color: var(--color-deep);
+  background: var(--color-coral);
+  font-size: 1.65rem;
+  font-weight: 800;
+  padding-block: 1rem;
+}
+.kayak button:disabled { opacity: .7; }
+.river-top, .river-replay, .blades {
+  position: absolute;
+  left: var(--edge);
+  right: var(--edge);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem;
+}
+.river-top { top: var(--top); }
+.river-top > * { padding-inline: clamp(.4rem, 2vw, 1rem); }
+.river-top strong { color: var(--color-marigold); }
+.river-menu {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  padding: 3rem var(--edge) var(--bottom);
+  max-height: calc(100% - var(--top) - 3rem);
+  overflow: auto;
+  touch-action: pan-y;
+}
+.river-menu > div { max-width: 25rem; margin-inline: auto; }
+.river-menu h1 { margin-top: .3rem; font-size: clamp(2.5rem, 12vw, 3.7rem); }
+.river-menu div > button:not(.primary) { background-color: #071a2bbd; }
+.river-menu div > button[aria-pressed=true] { color: var(--color-marigold); }
+.river-menu button[aria-label] { font-size: 1.8rem; line-height: 1; padding: .3rem; }
+.river-progress::-webkit-progress-bar { background: #071a2b77; }
+.river-progress::-webkit-progress-value { background: var(--color-marigold); }
+.river-progress {
+  appearance: none;
+  position: absolute;
+  left: var(--edge);
+  width: calc(100% - 2 * var(--edge));
+  top: calc(var(--top) + 3.25rem);
+  height: 4px;
+  accent-color: var(--color-marigold);
+}
+.river-hint {
+  position: absolute;
+  top: calc(var(--top) + 4rem);
+  margin-inline: auto;
+  inset-inline: 1rem;
+  width: fit-content;
+  background: #071a2bcf;
+  font-size: .87rem;
+  font-weight: 600;
+  padding: .45rem .75rem;
+}
+.river-hint:empty { display: none; }
+.blades, .river-replay { bottom: var(--bottom); }
+.blades { align-items: flex-end; pointer-events: none; }
+.blades button { touch-action: none; pointer-events: auto; }
+.blades > .blade {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  background: #071a2b9e;
+  border: 1px solid #f6ecd68a;
+  width: clamp(5.2rem, 26vw, 7rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.blades > .blade::before {
+  content: "";
+  display: block;
+  height: 2rem;
+  width: 1rem;
+  background: currentColor;
+  clip-path: polygon(42% 0,58% 0,58% 36%,98% 55%,86% 100%,14% 100%,2% 55%,42% 36%);
+  transform: rotate(32deg);
+}
+.blades > .right::before { transform: rotate(-32deg); }
+.blades > div { display: grid; gap: 4px; }
+.blades button.roll { background: var(--color-coral); color: var(--color-deep); }
+.river-replay input { flex: 1; min-width: 0; accent-color: var(--color-marigold); }
+.river-modal {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-content: safe center;
+  overflow-y: auto;
+  touch-action: pan-y;
+  background: #071a2b9c;
+  padding: var(--top) var(--edge) var(--bottom);
+}
+.river-modal > div { background: #071a2bef; padding: 1.4rem; width: min(100%, 23rem); }
+.river-modal button:not(.primary) { background: #f6ecd615; margin: .5rem .35rem 0 0; }
+.kayak dialog { touch-action: pan-y; }
+@media (orientation: landscape) {
+  .river-menu > div { margin-left: 0; max-width: min(45vw, 24rem); }
+  .river-menu { padding-top: .5rem; }
+  .river-menu h1 { font-size: clamp(2rem, 5vw, 3.45rem); }
+  .blades > div { display: flex; flex: 1; justify-content: space-between; margin-inline: .6rem; }
+}
+@media (max-height: 480px) {
+  .river-menu h1 { font-size: 2.1rem; }
+  .river-menu .primary { padding-block: .6rem; }
+  .river-menu button { padding-inline: .5rem; }
+  .blades > .blade { width: 5.2rem; }
+}

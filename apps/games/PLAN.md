@@ -2,7 +2,7 @@
 
 Goal: a family of sports games that run in the browser on phones and desktops, look like a studio made them, and share one engine and one cast of characters. Surfing comes first, then kayaking and paddle boarding, then a snowboarding game to prove the engine works away from water.
 
-Status, 1 January 2027. The Surf launch build includes all four riders, unlockable kits, three breaks, the surf log, achievements, replays, ghosts and the installable hub. The remaining launch checks are the first-time barrel test, silhouette review and sustained performance on physical phones and a laptop. [Testing and controls](./README.md)
+Status, 1 January 2027. The Surf launch build includes all four riders, unlockable kits, three breaks, the surf log, achievements, replays, ghosts and the installable hub. The Kayak preview includes Cascade Gorge, time trials, shared stars and ghost racing. Surf has silhouette sheets and a barrel-first tutorial. Uncoached first-time play and physical phone checks remain open. [Testing and controls](./README.md)
 
 ## What we are aiming for
 
@@ -198,6 +198,8 @@ Each one ends in something you can open on your phone. We do not start the next 
 
 **M3. Kayak.** River surface, two-thumb paddling, rapids, eddies, rolling, one river with time trials.
 *Gate:* no sport-specific code added to the engine's core parts. The same riders work with only new outfits and poses.
+
+*Built so far:* Cascade Gorge has 13 gates, three ledges, rock collisions, eddies, a recovery roll, a ghost and replay, and new Blender paddle actions. The renderer uses the existing actor interface. Check the two-thumb controls and performance on physical phones before closing this milestone.
 
 **M4. Paddle board.** Calm-water touring and downwind racing.
 *Gate:* mostly built from existing parts. If not, we fix the engine before going on.

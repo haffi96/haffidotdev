@@ -24,3 +24,16 @@ pnpm --filter @haffi/engine check
 ```
 
 The exporter also runs with Python 3.11 and the Blender 4.3 `bpy` module. It samples each F-curve at the scene frame rate. The generic [blendClip](../src/animation.ts) function interpolates those samples and sums offsets in named channels. Other games can supply their own channels and choose between elapsed time and normalized progress. [Board stance](../src/rider/ride.ts) applies the controls before the final hand and foot constraints.
+
+## Kayak
+
+Open [paddle.blend](./paddle.blend) in Blender 4.3 to adjust the Stroke, Reverse or Brace action. The paddle empty drives the shaft centre and its custom properties drive torso rotation, lean and blade angles. The runtime mirrors the stroke for the opposite side and solves the arms to both grips.
+
+From the repository root, export the edited curves and check the grip and roll tests.
+
+```sh
+blender -b --python-exit-code 1 --python libraries/engine/animation/paddle.py
+pnpm --filter @haffi/games check
+```
+
+Keep the editable scene and [baked tracks](../../../apps/games/src/kayak/actions.ts) together. The optional `-- --create` argument rebuilds the scene from the script and overwrites manual edits.

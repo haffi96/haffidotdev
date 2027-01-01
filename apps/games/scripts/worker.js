@@ -15,7 +15,7 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  const page = request.mode === "navigate" && /^\/(surf\/?)?$/.test(url.pathname);
+  const page = request.mode === "navigate" && /^\/((?:surf|kayak)\/?)?$/.test(url.pathname);
   const path = page ? "/" : url.pathname;
   if (!page && !files.includes(path)) return;
   event.respondWith(caches.open(current).then(async cache => {
