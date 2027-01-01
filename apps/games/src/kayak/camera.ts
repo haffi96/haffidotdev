@@ -60,21 +60,21 @@ export class Chase {
     this.#air = frame.airborne; this.#last = frame.elapsed;
 
     const sin = Math.sin(this.#heading), cos = Math.cos(this.#heading);
-    const back = 3.35 + 0.85 * narrow + this.#speed * 0.035;
+    const back = 2.97 + 1.12 * narrow + this.#speed * 0.026;
     const ez = z - back * cos;
     const margin = halfWidth(ez) - 0.9;
     const ex = center(ez) + clamp(this.#x - back * sin - center(ez), -margin, margin);
     const jolt = reduced ? 0 : this.#sink;
     // Ledges behind the boat must not swallow the lens.
     const clear = Math.max(bedHeight(ex, ez), bedHeight(ex, ez + 0.7)) + 0.95;
-    const ey = Math.max(this.#y + 1.5 + 0.55 * narrow, clear) + jolt;
+    const ey = Math.max(this.#y + 1.24 + 0.76 * narrow, clear) + jolt;
     // Look further down as the river falls away ahead.
     const reach = 4.6;
     const fall = clamp(level(z) - level(z + reach), 0, 2.2);
     // The boat never drops out of the bottom of the picture.
-    const gaze = Math.min(this.#y + 0.92 - fall * 0.7, y + 1.0 - (ey - y - 1.5) * 0.3);
+    const gaze = Math.min(this.#y + 0.79 - fall * 0.73, y + 1.0 - (ey - y - 1.5) * 0.3);
     const target: Vec3 = [x + sin * reach * 0.62, gaze - 0.12 * narrow + jolt * 0.6, z + reach * 0.62];
     const rush = smoothstep(5, 11, this.#speed);
-    return { eye: [ex, ey, ez], target, heading: bend, up: [reduced ? 0 : -this.#roll, 1, 0], fov: 0.9 + 0.34 * narrow + (reduced ? 0 : 0.14 * rush) };
+    return { eye: [ex, ey, ez], target, heading: bend, up: [reduced ? 0 : -this.#roll, 1, 0], fov: 0.91 + 0.33 * narrow + (reduced ? 0 : 0.14 * rush) };
   }
 }

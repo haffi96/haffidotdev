@@ -117,7 +117,7 @@ export function dressing(): Placement[] {
   const out: Placement[] = [];
   const boulders = ["boulder0", "boulder1", "boulder2", "boulder3"] as const;
   const grey = (): Vec3 => { const v = 0.78 + roll() * 0.44; return [v * (0.97 + roll() * 0.09), v, v * (0.95 + roll() * 0.08)]; };
-  const green = (): Vec3 => { const v = 0.74 + roll() * 0.5; return [v * (0.86 + roll() * 0.4), v, v * (0.75 + roll() * 0.3)]; };
+  const green = (): Vec3 => { const v = 0.65 + roll() * 0.51; return [v * (0.7 + roll() * 0.55), v, v * (0.86 + roll() * 0.49)]; };
 
   // The ones that count: each stands exactly where the hull will hit it.
   for (const r of rocks) {
@@ -211,6 +211,32 @@ export function slalom() {
     }
   };
   const white: Vec3 = [0.86, 0.84, 0.78], red: Vec3 = [0.86, 0.055, 0.02], dark: Vec3 = [0.025, 0.03, 0.035], green: Vec3 = [0.015, 0.34, 0.1];
+  // Enamel number plates on the centre wire. Local +X reads left when looking downstream.
+  const plate = (x: number, y: number, z: number, gate: number) => {
+    const ink = gate % 2 ? green : red;
+    const digits = String(gate + 1);
+    const half = 0.17 + digits.length * 0.115;
+    const mid = y - 0.32;
+    box([x, mid, z], half, 0.26, white, gate, y);
+    box([x, mid, z], half - 0.025, 0.235, ink, gate, y, 0.022);
+    for (const side of sides) {
+      const pin = x + side * (half - 0.07);
+      tube([pin, y, z], [pin, mid + 0.22, z], 0.014, dark, gate, y);
+    }
+    // Three bars and two pairs of uprights, raised slightly above the coloured face.
+    const masks = [119, 36, 93, 109, 46, 107, 123, 37, 127, 111];
+    for (let i = 0; i < digits.length; i++) {
+      const mask = masks[Number(digits[i])]!;
+      const cx = x + ((digits.length - 1) / 2 - i) * 0.236;
+      for (let bit = 0; bit < 7; bit++) {
+        if (!(mask & (1 << bit))) continue;
+        const bar = bit % 3 === 0;
+        const dx = bar ? 0 : bit % 3 === 1 ? 0.069 : -0.069;
+        const dy = bar ? 0.15 - 0.05 * bit : bit < 3 ? 0.075 : -0.075;
+        box([cx + dx, mid + dy, z], bar ? 0.091 : 0.022, bar ? 0.022 : 0.075, white, gate, y, 0.032);
+      }
+    }
+  };
   const string = (x: number, z: number, half: number, gate: number, finish = false) => {
     const water = bedHeight(x, z), y = water + 3.5, hang = finish ? 0.9 : 0.42;
     for (const side of sides) {
@@ -230,7 +256,7 @@ export function slalom() {
       tube([anchor, last[1] + 0.3, z], [anchor + side * 0.1, last[1] - 4.5, z], 0.07, [0.2, 0.14, 0.09], gate, 0);
     }
     tube([x - half, y, z], [x + half, y, z], 0.014, dark, gate, y + 9);
-    if (!finish) { box([x, y - 0.24, z], 0.26, 0.17, white, gate, y); box([x, y - 0.24, z], 0.21, 0.12, gate % 2 ? green : red, gate, y, 0.02); return; }
+    if (!finish) return plate(x, y, z, gate);
     for (let row = 0; row < 4; row++) for (let i = 0; i < 40; i++)
       box([x - half + (i + 0.5) * half / 20, y - 0.12 - row * 0.24, z], half / 40, 0.12, (row + i) % 2 ? white : dark, gate, y);
   };
@@ -248,17 +274,20 @@ export function survey() {
   for (let j = 0; j < nz; j++) {
     const z = START + (END - START) * j / (nz - 1), wide = halfWidth(z) + margin, flat = level(z);
     const near = rocks.filter((r) => Math.abs(z - r.z) < 11), energy = rapid(z);
-    let lip = 0;
+    let lip = 0, plunge = 0;
     for (const drop of drops) {
       const d = (z - drop.z) / drop.length;
       // White from the brink, heaviest in the hole at the foot, then thinning downstream.
+      plunge = Math.max(plunge, smoothstep(0, 0.28, d) * smoothstep(1.1, 0.72, d));
       lip = Math.max(lip, smoothstep(0.1, 0.6, d) * smoothstep(3.1, 1.1, d));
     }
     for (let i = 0; i < nx; i++) {
       const off = (2 * i / (nx - 1) - 1) * wide, x = center(z) + off, k = (j * nx + i) * 4;
       const flow = current(x, z), e = 0.12;
       const edge = halfWidth(z) - Math.abs(off);
-      let foam = Math.max(lip * (0.8 + 0.3 * noise2(x * 0.9, z * 0.3)), smoothstep(0.9, 0.1, edge) * 0.55 * (0.4 + energy));
+      // A clear tongue runs down the steep part of the drop. Broken water closes over it in the hole.
+      const tongue = smoothstep(2.7, 0.25, Math.abs(off - 1.3 * Math.sin(z * 0.38))) * plunge;
+      let foam = Math.max(lip * (0.84 + 0.32 * noise2(x * 0.9, z * 0.3) - 0.48 * tongue), smoothstep(0.9, 0.1, edge) * 0.55 * (0.4 + energy));
       for (const r of near) {
         const along = z - r.z, side = Math.abs(x - r.x), d = Math.hypot(x - r.x, along) - r.radius;
         // A pillow upstream, then two seams that trail away from the shoulders.
