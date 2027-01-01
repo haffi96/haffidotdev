@@ -128,7 +128,7 @@ export class Ocean {
     rider.board = { position, rotation };
     rider.light = { sky: 1, sun: 0.62, wet: 1 };
     paddleOnBoard(rider.pose, position, rotation, this.stroke, this.effort);
-    wake.paddle(sea, mad(position, nose, -0.75), this.speed, dt);
+    wake.paddle(mad(position, nose, -0.75), this.speed, dt);
     for (const hand of HANDS) {
       const p = rider.pose.position[hand]!;
       const surface = sea.sample(p[0], p[2]).position;

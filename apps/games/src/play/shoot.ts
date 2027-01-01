@@ -7,6 +7,7 @@ import { standOnBoard, Tail } from "@haffi/engine/rider/ride";
 import { Rider } from "@haffi/engine/rider/rider";
 import { measureParity } from "@haffi/engine/surface/parity";
 import { BREAKS, emeraldBay, waveFor, lookFor, fixedView, type ViewName } from "../surf/location.ts";
+import { createCoast } from "../surf/coast.ts";
 import { Game, loadRider } from "./game.ts";
 import type { FromWorker, ShotOptions } from "./messages.ts";
 
@@ -59,6 +60,7 @@ const sea = async (gpu: Gpu, o: ShotOptions): Promise<Frame> => {
   wave.setTime(o.time);
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
   const renderer = await Renderer.create(gpu, { quality, look: lookFor(o.breakName ?? "bay"), wave, output: "rgba8unorm" });
+  renderer.scenery = await createCoast(renderer.context, o.breakName ?? "bay");
   const { front } = wave;
   const view: View = o.camera
     ? { ...o.camera, eye: [o.camera.eye[0] + front, o.camera.eye[1], o.camera.eye[2]], target: [o.camera.target[0] + front, o.camera.target[1], o.camera.target[2]] }

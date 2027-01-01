@@ -135,7 +135,7 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
   const scoop = s.motion?.release ? boardReleases[s.motion.release].scoop : 0;
   // Resolve hip motion as leg flexion so the pelvis and knees move together.
   const style = pose.style;
-  const c = clamp(clamp(lerp(style.compression, 1, s.crouch), 0, 1) + grab * 0.22 - action.rise / 0.345, 0, 1.22);
+  const c = clamp(clamp(lerp(style.compression + 0.12, 1, s.crouch), 0, 1) + grab * 0.22 - action.rise / 0.345, 0, 1.22);
   const breath = Math.sin(s.time * 2.1) * 0.006 + Math.sin(s.time * 5.3) * 0.004;
   const up = normalize(s.up);
 
@@ -144,7 +144,7 @@ export const standOnBoard = (pose: Pose, s: Stance) => {
   const height = (lerp(0.845, 0.5, c) - tuck * 0.056) * H + breath;
   const centre = add(s.board, add(scale(nose, -0.035), scale(deck, 0.01)));
   const into = s.lean * s.side * style.turn;
-  const hips = add(centre, add(scale(up, height), add(scale(open, -0.03 - 0.12 * c + into * 0.07), scale(nose, -0.02 + 0.05 * c + action.shift * H))));
+  const hips = add(centre, add(scale(up, height), add(scale(open, -0.03 - 0.12 * c + into * 0.13), scale(nose, -0.02 + 0.05 * c + action.shift * H))));
   const heading = normalize(add(scale(open, Math.cos(32 * deg)), scale(nose, Math.sin(32 * deg))));
   const x0 = normalize(cross(up, heading));
   const base = qBasis(x0, up, cross(x0, up));

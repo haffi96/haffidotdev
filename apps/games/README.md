@@ -44,13 +44,18 @@ Both games draw their land with `@haffi/engine/world/landscape`. Rocks, trees, f
 blender -b --factory-startup --python-exit-code 1 --python libraries/engine/scenery/nature.py
 ```
 
+`src/kayak/gorge.ts` shapes the canyon. `src/surf/coast.ts` shapes an 1800 m shore behind each surf break, which repeats as the wave runs down the line.
+
 ## Recording
 
-`pnpm shoot` draws real frames on this machine's GPU. Give a shot `seconds` to record a 60 fps video, which needs ffmpeg:
+`pnpm shoot` draws real frames on this machine's GPU. Give a shot `seconds` to record a 60 fps video, which needs ffmpeg. These two show most of each game:
 
 ```sh
-pnpm shoot shots '[{"name":"gorge","kayak":{"from":33},"time":0,"seconds":15,"width":2560,"height":1440}]'
+pnpm shoot shots '[{"name":"gorge","kayak":{"from":32},"time":0,"seconds":15,"width":2560,"height":1440}]'
+pnpm shoot shots '[{"name":"ride","time":1.5,"seconds":15,"width":2560,"height":1440,"ride":{"ocean":true,"camera":"chase","script":[[1.35,0,-1],[3.45,0,0,1],[3.95,-1,0],[4.55,0.75,0],[6.45,0.05,-1],[6.75,0,1],[8.05,0.9,0.75],[9,-1,0.4],[9.7,0.45,1],[11.15,1,0,1],[13.13,0,0],[13.655,1,0,1],[16.3,0,0],[17,-0.5,0]]}}]'
 ```
+
+To measure GPU time, give a still `"frames":90`. A single frame, or a video, leaves the GPU idling at low clocks and reads several times too slow. Set `SHOOT_TIMEOUT` in milliseconds for long videos.
 
 ## Surf breaks and controls
 
@@ -108,6 +113,8 @@ The [Blender source and export guide](../../libraries/engine/animation/README.md
 | `audio/sound` | Start an audio session from a user gesture, layer filtered loops and trigger short bursts |
 | `gpu/particles.wgsl` | Move spray or debris through wind with drag and stretch fast particles along their velocity |
 | `water/optics.wgsl` | Estimate the refracted path and wavelength-dependent light loss through water |
+
+The wake is kept in the coordinates the sea had when it was flat (`Trail` in `rider/wake`), so its foam climbs the face with the water it was whipped into. Kayak uses the same ripple map on its river.
 
 The chase camera eases around turns and follows part of an aerial rotation, with a maximum bank of about six degrees. Reduced motion disables the extra swing, bounce and bank. The camera and sound share the same measure of enclosure under the lip.
 

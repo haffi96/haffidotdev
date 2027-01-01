@@ -4,6 +4,9 @@ import { bloomWgsl, finishWgsl, occlusionWgsl, shaftsWgsl, smoothWgsl } from "./
 import { FRAME_FLOATS, type Gpu } from "./gpu/device.ts";
 import { Resolution } from "./gpu/resolution.ts";
 import { bakeFoam, POINT, sheetWgsl, waterGrid, waterWgsl } from "./water/water.ts";
+import { Ripples } from "./water/ripples.ts";
+import { Trail } from "./rider/wake.ts";
+import type { Landscape } from "./world/landscape.ts";
 import { PUFF, puffsWgsl, sprayWgsl } from "./water/spray.ts";
 import { Waves } from "./water/waves.ts";
 import type { SwellField, WaveEntry } from "./surface/swell.ts";
@@ -39,6 +42,10 @@ export const QUALITY: Record<"low" | "medium" | "high", Quality> = {
 };
 
 export type Look = SkyLook & { ambient: Vec3; haze: number; exposure: number;
+  /** Colour of the shore that the sea mirrors low on its landward side. */
+  land?: Vec3;
+  /** How grey the water itself is, 0 to 1, and how hard the sun glitters on it: 1 in the clear, 0 behind cloud. */
+  murk?: number; glint?: number;
   /** Multipliers on the shared film curve, and a push towards red or blue. */
   contrast?: number; saturation?: number; warmth?: number };
 
@@ -66,6 +73,8 @@ export type ActorContext = {
   /** Scenery upside down. Alpha is 0 where only sky would show. */
   mirror: GPUTexture;
   mirrorFrame: GPUBuffer;
+  /** The wake of whatever rides the wave. */
+  trail?: Trail;
   quality: Quality;
   samples: number;
   /** Share of fine detail, such as hair, that the device can afford. 0 to 1. */
@@ -116,13 +125,17 @@ export class Renderer {
   /** Water on the lens, 0 to 1. */
   lens = 0;
   immersion = 0;
+  /** Land behind everything, and where it stands along x and z. */
+  scenery?: Landscape;
+  sceneryAt: readonly [number, number] = [0, 0];
   /** Height of flat water that should reflect the scenery. */
   mirror?: number;
 
   ocean?: SwellField;
   /** Corresponding points on the rolling swell and the breaking sheet. */
   entry?: WaveEntry;
-  materialOrigin = 0;
+  get materialOrigin() { return this.context.trail?.origin ?? 0; }
+  set materialOrigin(metres: number) { if (this.context.trail) this.context.trail.origin = metres; }
   #profile?: GPUBuffer;
 
   /** Change the active ride without recreating GPU pipelines or the sky. */
@@ -212,13 +225,14 @@ export class Renderer {
     const open = device.createTexture({ label: "no occlusion", size: [1, 1], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: open }, new Uint8Array([255, 255, 255, 255]), {}, [1, 1]);
     this.#open = open.createView();
-    const [sky, waves, foam] = await Promise.all([
+    const [sky, waves, foam, ripples] = await Promise.all([
       bakeSky(gpu, this.look, Math.min(quality.sky, device.limits.maxTextureDimension2D)),
       wave && Waves.create(gpu),
       wave && bakeFoam(gpu),
+      wave && Ripples.create(gpu),
     ]);
     this.context = {
-      gpu, frame: this.#frame, sky, shadow, world, mirror, mirrorFrame: this.#mirrorFrame, quality, samples: quality.samples, detail: quality.name === "low" ? 0.7 : quality.name === "medium" ? 0.85 : 1, sampler: repeat, skySampler, shadowSampler: compare,
+      gpu, frame: this.#frame, sky, shadow, world, mirror, mirrorFrame: this.#mirrorFrame, trail: ripples && new Trail(ripples), quality, samples: quality.samples, detail: quality.name === "low" ? 0.7 : quality.name === "medium" ? 0.85 : 1, sampler: repeat, skySampler, shadowSampler: compare,
     };
 
     const module = (label: string, code: string) => device.createShaderModule({ label, code });
@@ -261,7 +275,7 @@ export class Renderer {
       studio: group(studio, { 0: frame, 3: this.#shadowView, 4: compare }),
     };
 
-    if (wave && waves && foam) {
+    if (wave && waves && foam && ripples) {
       this.#waves = waves;
       this.#grid = waterGrid(device, quality.nx, quality.nu);
       this.#puffs = device.createBuffer({ label: "puffs", size: quality.spray * PUFF * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX });
@@ -283,7 +297,7 @@ export class Renderer {
           vertex: {
             module: waterModule, buffers: [{ arrayStride: POINT * 4, attributes: floats(4) }],
           },
-          fragment: { module: waterModule, targets: [scene] },
+          fragment: { module: waterModule, targets: [scene], constants: { MURK: this.look.murk ?? 0, GLINT: this.look.glint ?? 1, ...Object.fromEntries((this.look.land ?? [0, 0, 0]).map((v, i) => [`LAND_${"RGB"[i]}`, v])) } },
           primitive: { cullMode: "none" },
           depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
         }),
@@ -299,7 +313,7 @@ export class Renderer {
       this.#pipelines.spray = spray;
       this.#groups.water = group(water, {
         0: frame, 1: sky.createView(), 2: repeat, 3: waves.texture.createView(), 4: foam.createView(),
-        6: this.#shadowView, 7: compare, 8: skySampler,
+        6: this.#shadowView, 7: compare, 8: skySampler, 9: ripples.texture.createView(), 10: this.#linear, 11: { buffer: ripples.at },
       });
       this.#groups.spray = group(spray, { 0: frame, 2: repeat, 4: foam.createView() });
       const work = (pipeline: GPUComputePipeline, items: number, resources: Record<number, GPUBindingResource>) => ({
@@ -407,13 +421,15 @@ export class Renderer {
     const { device } = this.gpu;
     const look = studio ? STUDIO : this.look;
     const wave = studio ? undefined : this.wave;
-    const actors = studio ? [studio] : this.actors;
+    const scenery = studio ? undefined : this.scenery;
+    const actors = studio ? [studio] : scenery ? [scenery, ...this.actors] : this.actors;
     const aspect = t.width / t.height;
     const tan = Math.tan(view.fov / 2);
     const forward = normalize(sub(view.target, view.eye));
     const right = normalize(cross(forward, view.up ?? [0, 1, 0]));
     const up = cross(right, forward);
     const near = 0.08;
+    scenery?.look(view.eye, forward, this.sceneryAt);
     const d = this.#data;
     const viewProj = mat4Mul(perspective(view.fov, aspect, near), lookAt(view.eye, view.target, view.up));
     d.set(viewProj, 0);

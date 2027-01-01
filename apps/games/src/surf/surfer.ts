@@ -379,7 +379,7 @@ export class Surfer {
     const ease = 1 - Math.exp(-dt * 8);
     this.#light.sky += (clamp(b.contact.sky, 0, 1) - this.#light.sky) * ease;
     this.#light.sun += (clamp(b.contact.sun, 0, 1) - this.#light.sun) * ease;
-    rider.light = { sky: lerp(0.55, 1, this.#light.sky), sun: this.#light.sun * 0.6, wet: 0.75 };
+    rider.light = { sky: lerp(0.55, 1, this.#light.sky), sun: this.#light.sun * 0.85, wet: 0.75 };
     // The rider's own speed, against air that stands still outside the wave's frame.
     const { velocity } = this.focus;
     const wind: Vec3 = [-velocity[0], -velocity[1], -velocity[2] - this.#wave.options.celerity * 0.6];

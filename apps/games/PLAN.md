@@ -189,6 +189,8 @@ Each one ends in something you can open on your phone. We do not start the next 
 
 *Status, 26 December 2026:* built, along with parts of M1 (board physics, touch and keyboard controls, chase camera, wake and rail spray, barrel timer). CPU and GPU agree on the surface to within 2.2 mm. Still open: frame times on the OnePlus and the check on an iPhone.
 
+*Update, 1 January 2027:* the painted coast is gone. Each break has a real shore with parallax, whitewater rolls in domes with mist over the impact, the lip tears into strands, and the wake belongs to the water. Surf takes 1.9 to 2.9 ms of GPU time at 1080p on an RTX 2070 Super. Phones are still untested.
+
 **M1. One perfect ride.** Rider on the wave, surf physics, touch and keyboard controls, spray, barrel camera, sound, wipeouts, scoring, one location.
 *Built so far:* a board with weight, spin, twelve hull patches and fins that stall; a rider whose legs and balance carry the load; jumps, spins, flips and grabs; ragdoll falls. `src/surf/moves.ts` names each air, turn and barrel, ready for scoring and combos. Scoring, combos, the tutorial and reactive audio are in place. Physical phone tests remain open.
 *Gate:* someone who has never seen it gets a barrel within five minutes, and wants another go.

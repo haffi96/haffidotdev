@@ -168,7 +168,7 @@ fn strandLight(position: vec3f, N: vec3f, open: f32) -> vec4f {
   let hemi = mix(water, frame.ambient.rgb * (0.25 + 0.75 * skyVis), N.y * 0.5 + 0.5);
   let sea = step(0.01, frame.wave.y);
   let glow = frame.sunColor.rgb * vec3f(0.012, 0.062, 0.058) * sea * (0.35 + 0.65 * clamp(0.3 - N.z * 0.7, 0.0, 1.0)) * (1.0 - 0.45 * sunVis);
-  let fill = (frame.ambient.rgb * 0.24 + frame.sunColor.rgb * vec3f(0.036, 0.03, 0.026)) * sea * (0.35 + 0.65 * nv);
+  let fill = (frame.ambient.rgb * 0.36 + frame.sunColor.rgb * vec3f(0.024, 0.021, 0.019)) * sea * (0.35 + 0.65 * nv);
   let warm = frame.horizon.rgb * 0.24 * pow(clamp(dot(N, normalize(vec3f(L.x, 0.1, L.z))) * 0.5 + 0.5, 0.0, 1.0), 2.0) * skyVis;
   let behind = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0) * (1.0 - nv);
   let rim = pow(1.0 - nv, 3.0) * clamp(nl * 0.7 + 0.5, 0.0, 1.0) * clamp(dot(-V, L) + 0.35, 0.0, 1.0) * shadow;
@@ -324,7 +324,7 @@ fn bodyPaint(p: vec3f, n: vec3f) -> Paint {
   let waist = falloff((p.y - 1.07) / 0.075) + 0.8 * falloff((p.y - 0.9) / 0.06) + 0.7 * falloff(along / 0.05) * step(0.13, x);
   let q = p * vec3f(9.0, 62.0, 9.0) + noise(p * 14.0) * 5.0;
   let close = clamp(0.0016 / pixel - 0.3, 0.0, 1.0);
-  var fold = vec3f(0.0, (noise(q) - 0.5) * waist * 0.5, 0.0) + grit(p * 90.0) * 0.07;
+  var fold = vec3f(0.0, (noise(q) - 0.5) * waist * 0.95, 0.0) + grit(p * 90.0) * 0.07 + grit(p * vec3f(17.0, 31.0, 17.0) + noise(p * 8.0) * 2.0) * 0.3;
   var knit = 0.5;
   if (close > 0.0) { fold += grit(p * 640.0) * 0.22 * close; knit = mix(0.5, noise(p * 700.0), close); }
   let hem3 = 1.0 - 0.35 * edge(abs(out + 0.001) - 0.0012);
@@ -539,7 +539,7 @@ fn shade(m: Paint, s: Surface) -> vec3f {
   // The wave glows on the side that faces it, and light bouncing about the barrel fills the rest.
   let sea = step(0.01, frame.wave.y);
   let glow = frame.sunColor.rgb * vec3f(0.012, 0.062, 0.058) * sea * (0.35 + 0.65 * clamp(-N.z * 0.7 + 0.3, 0.0, 1.0)) * (1.0 - 0.45 * sunVis);
-  let fill = (frame.ambient.rgb * 0.24 + frame.sunColor.rgb * vec3f(0.036, 0.03, 0.026)) * sea * (0.35 + 0.65 * clamp(dot(N, V), 0.0, 1.0));
+  let fill = (frame.ambient.rgb * 0.36 + frame.sunColor.rgb * vec3f(0.024, 0.021, 0.019)) * sea * (0.35 + 0.65 * clamp(dot(N, V), 0.0, 1.0));
   let warm = frame.horizon.rgb * 0.24 * pow(clamp(dot(N, normalize(vec3f(L.x, 0.1, L.z))) * 0.5 + 0.5, 0.0, 1.0), 2.0) * skyVis;
   // Creases in skin glow red instead of going grey.
   let crease = mix(vec3f(open), pow(vec3f(max(s.open, 0.02)), vec3f(1.0, 1.2, 1.3)), m.skin);

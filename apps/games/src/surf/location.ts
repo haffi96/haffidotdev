@@ -14,11 +14,13 @@ export const emeraldBay: Look = {
   sunColor: [11, 6.3, 3.1],
   ambient: [0.25, 0.39, 0.48],
   cloudCover: 0.83,
-  headlands: true,
-  palms: true,
+  land: [0.05, 0.075, 0.04],
   seed: 3.4,
   haze: 0.0006,
-  exposure: 0.84,
+  exposure: 0.92,
+  contrast: 1.05,
+  saturation: 1.12,
+  warmth: 0.02,
 };
 
 export const BREAKS = ["bay", "point", "outer"] as const;
@@ -34,16 +36,16 @@ export const BREAK_INFO = {
 const looks: Record<BreakName, Look> = {
   bay: emeraldBay,
   point: {
-    sun: normalize([0.63, 0.81, 0.56]),
+    sun: normalize([0.66, 0.66, -0.36]),
     zenith: [0.024, 0.18, 0.45], horizon: [0.42, 0.63, 0.76], dusk: [0.6, 0.85, 0.92],
     glow: [1.9, 1.8, 1.6], sunColor: [8.2, 7.7, 6.5], ambient: [0.36, 0.52, 0.63],
-    cloudCover: 0.57, headlands: true, seed: 9.1, haze: 0.00042, exposure: 0.78,
+    cloudCover: 0.57, land: [0.16, 0.14, 0.09], seed: 9.1, haze: 0.00042, exposure: 1.02, contrast: 1.04, saturation: 1.1,
   },
   outer: {
     sun: normalize([0.77, 0.33, 0.46]),
-    zenith: [0.024, 0.064, 0.155], horizon: [0.20, 0.32, 0.46], dusk: [0.66, 0.48, 0.49],
-    glow: [1.1, 0.64, 0.54], sunColor: [7.8, 6.7, 6.3], ambient: [0.28, 0.41, 0.57],
-    cloudCover: 0.91, headlands: false, seed: 17.7, haze: 0.001, exposure: 0.91,
+    zenith: [0.1, 0.135, 0.16], horizon: [0.36, 0.42, 0.44], dusk: [0.62, 0.6, 0.53],
+    glow: [0.9, 0.84, 0.7], sunColor: [5.6, 5.3, 4.8], ambient: [0.34, 0.42, 0.45],
+    cloudCover: 1.32, land: [0.03, 0.04, 0.045], seed: 17.7, haze: 0.00085, exposure: 1.0, contrast: 1.1, saturation: 0.9, warmth: -0.01, murk: 0.6, glint: 0.14,
   },
 };
 

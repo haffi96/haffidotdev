@@ -36,22 +36,22 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
   let impact = kind >= 0.47 && kind < 0.78;
   if (crest) {
     phase = mix(-1.2, 0.5, r4); u = ${CREST}.0 + mix(-9.0, 1.0, r5);
-    speed = vec3f((r6 - 0.5) * 2.0, 1.5 + r7 * 4.5, -0.7 - r6 * 4.5); size = 0.21 + r7 * 0.54; drag = 1.5; alpha = 0.22;
+    speed = vec3f((r6 - 0.5) * 2.0, 1.5 + r7 * 4.5, -0.7 - r6 * 4.5); size = 0.4 + r7 * 1.15; drag = 1.5; alpha = 0.1;
   } else if (lip) {
     // Droplets peel off the free edge, initially following its downward arc.
     phase = mix(0.09, 0.94, r4); u = ${TIP}.0;
-    speed = vec3f((r6 - 0.5) * 1.8, 0.6 - 12.0 * phase + r7 * 1.8, 5.0 + r5 * 3.0); size = 0.1 + r7 * 0.23; drag = 0.7; alpha = 0.12;
+    speed = vec3f((r6 - 0.5) * 1.8, 0.6 - 12.0 * phase + r7 * 1.8, 5.0 + r5 * 3.0); size = 0.16 + r7 * 0.3; drag = 0.7; alpha = 0.16;
   } else if (impact) {
     // The falling lip buries itself. Eject spray from the receiving water,
     // where the impact first throws a high fan then a low, broad roller.
     phase = mix(1.03, 2.2, r4 * r4); u = ${TROUGH}.0 - 4.0 * r5;
     let jet = 1.0 - smoothstep(1.03, 1.56, phase);
     let burst = 0.8 + 0.2 * sin(frontThen * 1.85);
-    speed = vec3f((r6 - 0.45) * 5.0, 2.4 + r7 * (4.2 + 5.5 * jet) * burst, 2.0 + r5 * (8.0 - 4.5 * jet));
-    size = 0.32 + r7 * 0.78; drag = 1.1; alpha = 0.29;
+    speed = vec3f((r6 - 0.45) * 5.0, 2.6 + r7 * (4.6 + 7.5 * jet) * burst, 2.0 + r5 * (8.0 - 4.5 * jet));
+    size = 0.55 + r7 * 1.75; drag = 1.1; alpha = 0.5;
   } else {
     phase = mix(1.9, 7.0, r4); u = mix(${TIP}.0, ${CREST + 5}.0, r5);
-    speed = vec3f((r6 - 0.5) * 3.0, 2.0 + r7 * 4.5, (r5 - 0.3) * 4.0); size = 0.5 + r7 * 1.25; drag = 1.0; alpha = 0.25;
+    speed = vec3f((r6 - 0.5) * 3.0, 2.0 + r7 * 4.5, (r5 - 0.3) * 4.0); size = 0.8 + r7 * 2.1; drag = 1.0; alpha = 0.3;
   }
   var x = frontThen - phase / frame.wave.z;
   if (impact) {
@@ -64,7 +64,7 @@ fn rnd(n: f32, k: f32) -> f32 { return fract(sin(n * 12.9898 + k * 78.233) * 437
   let wind = vec3f(0.0, 0.0, -frame.wave.y * select(0.42, 0.06, impact || lip));
   let particle = ballistic(start.position, speed, age, wind, vec3f(0.0, -9.81, 0.0), drag);
   let p = particle.position;
-  let radius = select(size * (0.4 + 1.4 * sqrt(k)), 0.009 + 0.039 * r6 * r6, drop);
+  let radius = select(size * (0.4 + 1.4 * sqrt(k)), 0.008 + select(0.03, 0.05, lip || impact) * r6 * r6 * r6, drop);
   let axis = streakAxis(particle.velocity, normalize(frame.right.xyz), normalize(frame.up.xyz), radius, select(0.07, 0.004, drop));
   let gain = 3600.0 / f32(arrayLength(&puffs));
   alpha = clamp(select(alpha * gain, 0.83, drop), 0.0, 1.0);

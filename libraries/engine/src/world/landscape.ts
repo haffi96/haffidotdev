@@ -2,13 +2,13 @@
  * Land and everything that grows or lies on it. Any location can use it: hand over ground, a list of
  * placements and a palette. Draws lit, into the wide shadow map, and upside down for water to mirror.
  */
-import { bakeTexture, frameWgsl, worldShadowWgsl, type Gpu } from "../gpu/device.ts";
+import { bakeTexture, frameWgsl, skyLookupWgsl, worldShadowWgsl, type Gpu } from "../gpu/device.ts";
 import { noiseWgsl } from "../gpu/noise.wgsl.ts";
 import type { Quat, Vec3 } from "../math.ts";
 import type { Actor, ActorContext } from "../renderer.ts";
 
-/** Haze that thickens with distance and lies in the low ground, glowing under the sun. */
-export const airWgsl = /* wgsl */ `
+/** Haze that thickens with distance and lies in the low ground, glowing under the sun. Needs `hazeOf`, its colour. */
+const thickAir = /* wgsl */ `
 fn air(c: vec3f, p: vec3f) -> vec3f {
   let away = p - frame.eye.xyz;
   let dist = length(away);
@@ -21,9 +21,12 @@ fn air(c: vec3f, p: vec3f) -> vec3f {
   let glow = frame.sunColor.rgb * (0.022 * pow(s, 3.0) + 0.05 * pow(s, 14.0));
   // Blue scatters out of the way first, so far shapes cool before they fade.
   let through = pow(vec3f(1.0 - amount), vec3f(0.82, 0.95, 1.12));
-  return c * through + (frame.horizon.rgb + glow) * (1.0 - through);
+  return c * through + (hazeOf(d) + glow) * (1.0 - through);
 }
 `;
+export const airWgsl = "fn hazeOf(d: vec3f) -> vec3f { return frame.horizon.rgb; }\n" + thickAir;
+/** The same, fading into the very sky that stands behind. Needs `skyMap` and `skySampler`. */
+const skyAirWgsl = skyLookupWgsl + "fn hazeOf(d: vec3f) -> vec3f { return mix(frame.horizon.rgb, skyColor(normalize(vec3f(d.x, max(d.y, 0.0) * 0.5 + 0.03, d.z)), 5.0), 0.7); }\n" + thickAir;
 
 /** Height, slope and tone of weathered rock, and of river pebbles. Both tile. */
 export const bakeStone = (gpu: Gpu, size = 1024) => bakeTexture(gpu, {
@@ -125,7 +128,7 @@ const upload = (device: GPUDevice, data: Uint8Array<ArrayBuffer> | Uint16Array<A
 
 /** Bytes per point of ground: position, normal, then look. */
 const SOIL = 20;
-/** Ground under construction. `look` is plants or soil, snow, wetness and openness to the sky, each 0 to 1. */
+/** Ground under construction. `look` is plants or soil, snow or surf, wetness and openness to the sky, each 0 to 1. */
 export class Ground {
   #data: ArrayBuffer;
   #floats: Float32Array;
@@ -141,10 +144,12 @@ export class Ground {
     this.#bytes = new Int8Array(this.#data);
     this.#looks = new Uint8Array(this.#data);
   }
-  point(p: Vec3, n: Vec3, look: readonly [number, number, number, number]) {
+  /** `shade` is how much of the sun distant land hides, for what the shadow map does not reach. */
+  point(p: Vec3, n: Vec3, look: readonly [number, number, number, number], shade = 0) {
     const id = this.#count++;
     this.#floats.set(p, id * 5);
     for (let i = 0; i < 3; i++) this.#bytes[id * SOIL + 12 + i] = Math.round(n[i]! * 127);
+    this.#bytes[id * SOIL + 15] = Math.round(Math.min(1, Math.max(0, shade)) * 127);
     for (let i = 0; i < 4; i++) this.#looks[id * SOIL + 16 + i] = Math.round(Math.min(1, Math.max(0, look[i]!)) * 255);
     return id;
   }
@@ -166,17 +171,27 @@ export type Placement = {
   /** Metres from the middle of the model to its farthest corner for stones; height for plants. */
   scale: number;
   tint?: Vec3;
+  /** For plants: how much of the sun distant land hides. */
+  shade?: number;
 };
-export type Palette = { stone: Vec3; warm: Vec3; soil: Vec3; moss: Vec3; leaves: Vec3; bounce: Vec3; wind: number; /** Metres of wet rock above still water. */ tide: number };
+export type Palette = { stone: Vec3; warm: Vec3; soil: Vec3; moss: Vec3; leaves: Vec3; bounce: Vec3; wind: number; /** Metres of wet rock above still water. */ tide: number; /** Loose ground without plants. Stone and warm grit by default. */ sand?: Vec3; /** Share of the location's haze that lies over the land. 1 by default. */ mist?: number };
 
 const rgb = (v: Vec3) => `vec3f(${v.map((x) => x.toFixed(4)).join(", ")})`;
-const wgsl = (k: Palette) => frameWgsl + worldShadowWgsl + airWgsl + /* wgsl */ `
+const wgsl = (k: Palette, repeat: number) => frameWgsl + worldShadowWgsl + skyAirWgsl.replaceAll("frame.horizon.w", `(frame.horizon.w * ${(k.mist ?? 1).toFixed(3)})`) + /* wgsl */ `
+@group(0) @binding(8) var skyMap: texture_2d<f32>;
+@group(0) @binding(9) var skySampler: sampler;
 @group(0) @binding(1) var stoneMap: texture_2d<f32>;
 @group(0) @binding(2) var pebbleMap: texture_2d<f32>;
 @group(0) @binding(3) var leafMap: texture_2d<f32>;
 @group(0) @binding(4) var repeat: sampler;
 @group(0) @binding(5) var worldMap: texture_depth_2d;
 @group(0) @binding(6) var compare: sampler_comparison;
+// Where the land stands along x and z, and the middle of the stretch that is drawn.
+@group(0) @binding(7) var<uniform> place: vec4f;
+fn home(p: vec3f) -> vec3f {
+  let x = p.x + place.x;
+  return vec3f(x + ${repeat.toFixed(1)} * round((place.z - x) / ${Math.max(1, repeat).toFixed(1)}), p.y, p.z + place.y);
+}
 // Set where no leaves will be drawn, which lets hidden pixels be rejected before shading.
 override OPAQUE: bool = false;
 // Off on slower devices: one projection of each map instead of two, and the fine one only up close.
@@ -197,11 +212,12 @@ struct Model {
 }
 fn spin(q: vec4f, v: vec3f) -> vec3f { let t = 2.0 * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
 fn placed(v: Model) -> vec3f {
-  var p = v.at.xyz + spin(v.turn, v.p.xyz) * v.at.w;
+  let root = home(v.at.xyz);
+  var p = root + spin(v.turn, v.p.xyz) * v.at.w;
   // Gusts roll through the trees. Each tip has a flutter of its own.
   let t = frame.wave.w * ${k.wind.toFixed(2)};
-  let gust = 0.6 + 0.4 * sin(t * 0.7 + v.at.x * 0.06 + v.at.z * 0.05);
-  let lean = sin(t * 1.5 + v.at.x * 0.3 + v.at.z * 0.23) * 0.55 + sin(t * 3.7 + p.x * 1.7 + p.y * 0.9) * 0.24;
+  let gust = 0.6 + 0.4 * sin(t * 0.7 + root.x * 0.06 + root.z * 0.05);
+  let lean = sin(t * 1.5 + root.x * 0.3 + root.z * 0.23) * 0.55 + sin(t * 3.7 + p.x * 1.7 + p.y * 0.9) * 0.24;
   p += vec3f(0.8, -0.12, 0.6) * lean * gust * v.p.w * min(v.at.w, 9.0) * 0.045 * ${Math.sqrt(k.wind).toFixed(2)};
   return p;
 }
@@ -213,10 +229,13 @@ fn placed(v: Model) -> vec3f {
 struct Cast { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) kind: u32 }
 @vertex fn modelDepth(v: Model) -> Cast { return Cast(frame.world * vec4f(placed(v), 1.0), v.uv, u32(round(v.c.w * 255.0))); }
 @fragment fn cut(v: Cast) { if (v.kind == 1u && textureSampleLevel(leafMap, repeat, v.uv, 1.5).a < 0.35) { discard; } }
-@vertex fn ground(@location(0) p: vec3f, @location(1) n: vec4f, @location(2) look: vec4f) -> Out {
-  return Out(frame.viewProj * vec4f(p, 1.0), p, n.xyz, look, vec2f(), 3u, vec4f(1.0));
+// The instance number says which copy of the stretch this is.
+fn laid(p: vec3f, i: u32) -> vec3f { return p + vec3f(place.x + (f32(i) - ${COPIES}.0) * ${repeat.toFixed(1)}, 0.0, place.y); }
+@vertex fn ground(@location(0) own: vec3f, @location(1) n: vec4f, @location(2) look: vec4f, @builtin(instance_index) i: u32) -> Out {
+  let p = laid(own, i);
+  return Out(frame.viewProj * vec4f(p, 1.0), p, n.xyz, look, vec2f(), 3u, vec4f(1.0, 1.0, 1.0, n.w));
 }
-@vertex fn groundDepth(@location(0) p: vec3f) -> @builtin(position) vec4f { return frame.world * vec4f(p, 1.0); }
+@vertex fn groundDepth(@location(0) own: vec3f, @builtin(instance_index) i: u32) -> @builtin(position) vec4f { return frame.world * vec4f(laid(own, i), 1.0); }
 
 struct Tri { value: vec4f, n: vec3f }
 fn onto(axis: i32, v: vec3f) -> vec2f { return select(select(v.xy, v.xz, axis == 1), v.zy, axis == 0); }
@@ -260,7 +279,8 @@ fn shade(v: Out, facing: bool) -> vec4f {
   if (!OPAQUE && frame.mirror.y > 0.5 && v.p.y < frame.mirror.x - 0.05) { discard; }
   var n = normalize(v.n);
   let eye = normalize(frame.eye.xyz - v.p);
-  let shadow = worldShadow(worldMap, compare, v.p, n);
+  var shadow = worldShadow(worldMap, compare, v.p, n);
+  if (v.kind != 0u) { shadow *= 1.0 - v.tint.w; }
   let above = v.p.y - frame.mirror.x;
   if (!OPAQUE && v.kind == 1u) {
     let t = textureSampleGrad(leafMap, repeat, v.uv, ux, uy);
@@ -313,7 +333,7 @@ fn shade(v: Out, facing: bool) -> vec4f {
     let hold = flatness * (1.0 - snow);
     let soil = ${rgb(k.soil)} * (0.55 + 0.8 * grit.value.a) * (0.5 + 0.5 * smoothstep(0.0, 0.4, grit.value.r));
     c = mix(c, soil, hold * smoothstep(0.1, 0.35, plants));
-    c = mix(c, mix(${rgb(k.stone)} * 1.2, ${rgb(k.warm)}, grit.value.a) * (0.4 + 0.8 * grit.value.r), hold * (1.0 - smoothstep(0.05, 0.3, plants)));
+    c = mix(c, ${k.sand ? rgb(k.sand) : `mix(${rgb(k.stone)} * 1.2, ${rgb(k.warm)}, grit.value.a)`} * (0.4 + 0.8 * grit.value.r), hold * (1.0 - smoothstep(0.05, 0.3, plants)));
     N = normalize(mix(N, grit.n, hold * 0.8));
     open *= mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.5, grit.value.r), hold);
   }
@@ -345,12 +365,14 @@ struct Pixel { @location(0) color: vec4f, @builtin(sample_mask) mask: u32 }
 }`;
 
 const INSTANCE = 28;
+/** Repeated land may lie this many stretches either way. */
+const COPIES = 4096;
 type Batch = { near: Piece; far?: Piece; card?: Piece; first: number; count: number };
 type Patch = { center: Vec3; radius: number; batches: Batch[] };
 
 export type Landscape = Actor & {
   /** Where the camera is and where it looks, so that the rest can be skipped. */
-  look(eye: Vec3, forward: Vec3): void;
+  look(eye: Vec3, forward: Vec3, /** Moves all of it along x and z. */ at?: readonly [x: number, z: number]): void;
 };
 
 export async function landscape(c: ActorContext, options: {
@@ -359,9 +381,13 @@ export async function landscape(c: ActorContext, options: {
   patch?: number;
   /** Distances at which models switch to their lighter versions. */
   far?: number; card?: number;
+  /** Lays the same stretch end to end along x for ever, each this many metres long. */
+  repeat?: number;
+  /** Whether it casts shadows near the subject. */
+  casts?: boolean;
 }): Promise<Landscape> {
   const { device, hdr } = c.gpu;
-  const { root, placements, palette, patch = 24, far = 26, card = 78 } = options;
+  const { root, placements, palette, patch = 24, far = 26, card = 78, repeat = 0, casts = true } = options;
   const size = c.quality.name === "low" ? 512 : 1024;
   const [kit, stone, pebbles] = await Promise.all([loadKit(c.gpu, root), bakeStone(c.gpu, size), bakePebbles(c.gpu, size)]);
 
@@ -391,7 +417,7 @@ export async function landscape(c: ActorContext, options: {
         for (let i = 0; i < 4; i++) shorts[at * 14 + 8 + i] = Math.round(p.rotation[i]! * 32767);
         const tint = p.tint ?? [1, 1, 1];
         for (let i = 0; i < 3; i++) bytes[at * INSTANCE + 24 + i] = Math.round(Math.min(1, tint[i]! * 0.5) * 255);
-        bytes[at * INSTANCE + 27] = 255;
+        bytes[at * INSTANCE + 27] = near.plant ? Math.round((p.shade ?? 0) * 255) : 255;
         at++;
       }
     }
@@ -402,7 +428,8 @@ export async function landscape(c: ActorContext, options: {
     points: upload(device, g.bytes, GPUBufferUsage.VERTEX), triangles: upload(device, new Uint32Array(g.triangles), GPUBufferUsage.INDEX), chunks: g.chunks,
   }));
 
-  const module = device.createShaderModule({ label: "landscape", code: wgsl(palette) });
+  const module = device.createShaderModule({ label: "landscape", code: wgsl(palette, repeat) });
+  const place = device.createBuffer({ label: "place", size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const shape: GPUVertexBufferLayout[] = [
     { arrayStride: KIT, attributes: [{ shaderLocation: 0, offset: 0, format: "snorm16x4" }, { shaderLocation: 1, offset: 8, format: "snorm8x4" },
       { shaderLocation: 2, offset: 12, format: "unorm16x2" }, { shaderLocation: 3, offset: 16, format: "unorm8x4" }] },
@@ -415,6 +442,8 @@ export async function landscape(c: ActorContext, options: {
     { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} },
     ...[1, 2, 3].map((binding) => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: {} })),
     { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+    { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: {} },
+    { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 9, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
   ];
   const layout = device.createBindGroupLayout({ entries });
   const full = device.createBindGroupLayout({ entries: [...entries,
@@ -435,13 +464,18 @@ export async function landscape(c: ActorContext, options: {
   ]);
   const base = (frame: GPUBuffer): GPUBindGroupEntry[] => [
     { binding: 0, resource: { buffer: frame } }, { binding: 1, resource: stone.createView() }, { binding: 2, resource: pebbles.createView() },
-    { binding: 3, resource: kit.foliage.createView() }, { binding: 4, resource: c.sampler },
+    { binding: 3, resource: kit.foliage.createView() }, { binding: 4, resource: c.sampler }, { binding: 7, resource: { buffer: place } },
+    { binding: 8, resource: c.sky.createView() }, { binding: 9, resource: c.skySampler },
   ];
   const seen = (frame: GPUBuffer) => device.createBindGroup({ layout: full, entries: [...base(frame),
     { binding: 5, resource: c.world.createView() }, { binding: 6, resource: c.shadowSampler }] });
   const groups = { main: seen(c.frame), mirror: seen(c.mirrorFrame), world: device.createBindGroup({ layout, entries: base(c.frame) }) };
 
-  let eye: Vec3 = [0, 0, 0], forward: Vec3 = [0, 0, 1];
+  let eye: Vec3 = [0, 0, 0], forward: Vec3 = [0, 0, 1], shift: readonly [number, number] = [0, 0];
+  const middle = () => eye[0] + forward[0] * repeat * 0.3;
+  /** Which copy of a repeated stretch stands nearest. */
+  const copy = (x: number) => repeat ? Math.round((middle() - x - shift[0]) / repeat) : 0;
+  const home = (p: Vec3): Vec3 => [p[0] + shift[0] + copy(p[0]) * repeat, p[1], p[2] + shift[1]];
   const visible = (center: Vec3, radius: number, reach: number) => {
     const d: Vec3 = [center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]];
     const away = Math.hypot(...d);
@@ -461,9 +495,10 @@ export async function landscape(c: ActorContext, options: {
       pass.setVertexBuffer(1, instances);
       pass.setIndexBuffer(kit.indices, "uint16");
       for (const p of patches) {
+        const center = home(p.center);
         const away = which === "world"
-          ? (Math.hypot(p.center[0] - eye[0] - forward[0] * 30, p.center[2] - eye[2] - forward[2] * 30) < 95 + p.radius ? Math.hypot(p.center[0] - eye[0], p.center[2] - eye[2]) : -1)
-          : visible(p.center, p.radius, which === "mirror" ? 170 : 2600);
+          ? (Math.hypot(center[0] - eye[0] - forward[0] * 30, center[2] - eye[2] - forward[2] * 30) < 95 + p.radius ? Math.hypot(center[0] - eye[0], center[2] - eye[2]) : -1)
+          : visible(center, p.radius, which === "mirror" ? 170 : 2600);
         if (away < 0) continue;
         for (const b of p.batches) {
           if (plants !== undefined && b.near.plant !== plants) continue;
@@ -482,21 +517,22 @@ export async function landscape(c: ActorContext, options: {
       pass.setVertexBuffer(0, g.points);
       pass.setIndexBuffer(g.triangles, "uint32");
       for (const k of g.chunks) {
-        if (which === "world" ? Math.hypot(k.center[0] - eye[0], k.center[2] - eye[2]) > 130 + k.radius : visible(k.center, k.radius, which === "mirror" ? 400 : 1e9) < 0) continue;
-        pass.drawIndexed(k.count, 1, k.first);
+        const center = home(k.center);
+        if (which === "world" ? Math.hypot(center[0] - eye[0], center[2] - eye[2]) > 130 + k.radius : visible(center, k.radius, which === "mirror" ? 400 : 1e9) < 0) continue;
+        pass.drawIndexed(k.count, 1, k.first, 0, COPIES + copy(k.center[0]));
       }
     }
   };
   return {
-    look(at, towards) {
-      eye = at; forward = towards;
+    look(at, towards, offset = [0, 0]) {
+      eye = at; forward = towards; shift = offset;
       // Nearest first, so that what they hide is never shaded.
-      const away = (p: { center: Vec3 }) => (p.center[0] - eye[0]) ** 2 + (p.center[2] - eye[2]) ** 2;
-      patches.sort((a, b) => away(a) - away(b));
+      const away = new Map(patches.map((p) => { const c = home(p.center); return [p, (c[0] - eye[0]) ** 2 + (c[2] - eye[2]) ** 2]; }));
+      patches.sort((a, b) => away.get(a)! - away.get(b)!);
     },
-    prepare() {},
+    prepare(queue) { queue.writeBuffer(place, 0, new Float32Array([shift[0], shift[1], repeat ? middle() : 0, 0])); },
     shadow() {},
-    world(pass) { draw(pass, "world"); },
+    ...(casts && { world(pass: GPURenderPassEncoder) { draw(pass, "world"); } }),
     mirror(pass) { draw(pass, "mirror"); },
     draw(pass) { draw(pass, "main"); },
   };
