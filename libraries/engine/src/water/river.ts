@@ -23,6 +23,8 @@ export type Survey = {
   absorb: Vec3; silt: Vec3; stones: readonly [Vec3, Vec3];
 };
 
+/** How far a submerged eye sees, and in how many steps the silt thickens up to there. */
+const VEIL = 15, SHEETS = 20;
 const f = (x: number) => x.toFixed(5);
 const rgb = (v: Vec3) => `vec3f(${v.map(f).join(", ")})`;
 const channelWgsl = (s: Survey, table: number, shape: number, smp: number) => /* wgsl */ `
@@ -72,6 +74,11 @@ const wgsl = (s: Survey) => frameWgsl + worldShadowWgsl + airWgsl + channelWgsl(
 // Off on slower devices: fewer layers of ripple, foam and light on the bed.
 override FINE: bool = true;
 ` + ripplesWgsl + /* wgsl */ `
+// Light scattered by the silt towards a submerged eye: brightest looking up and into the sun.
+fn murky(ray: vec3f, depth: f32) -> vec3f {
+  let sun = -refract(-frame.sun.xyz, vec3f(0.0, 1.0, 0.0), 0.75);
+  return ${rgb(s.silt)} * (frame.sunColor.rgb * (0.16 + 0.22 * pow(max(dot(ray, sun), 0.0), 3.0)) + frame.ambient.rgb * 0.6) * (0.45 + 0.75 * smoothstep(-0.8, 0.9, ray.y)) * exp(-${rgb(s.absorb)} * depth);
+}
 struct Out { @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1) map: vec2f, @location(2) lift: f32 }
 // Slope and height of the travelling waves. Those too short for the mesh at this distance are left to shading.
 fn trains(p: vec2f, rough: f32, fade: f32) -> vec3f {
@@ -180,6 +187,46 @@ fn nearShadow(p: vec3f) -> f32 {
   let white = vec3f(0.86, 0.9, 0.91) * (frame.sunColor.rgb * 0.27 * shadow * (0.3 + 0.7 * max(dot(lump, L), 0.0)) + frame.ambient.rgb * (0.66 + 0.2 * lump.y)) * (0.72 + 0.34 * lace1.y);
   c = mix(c, white, cover * mix(0.72, 0.97, amount));
   return vec4f(air(c, p), 1.0);
+}
+
+// From underneath: the sky crowds into a bright window overhead. Past its edge the surface only mirrors the murk.
+@fragment fn under(v: Out) -> @location(0) vec4f {
+  let p = v.p; let V = normalize(frame.eye.xyz - p); let L = frame.sun.xyz;
+  let flow = textureSampleLevel(shapeMap, bilinear, v.map, 0.0).ba;
+  let state = textureSampleLevel(stateMap, bilinear, v.map, 0.0);
+  let near = ripple(p.xz); let dx = dpdx(p.xz); let dy = dpdy(p.xz);
+  let broad = carried(chopMap, p.xz, flow, 0.115, 1.7, dx, dy); let fine = carried(chopMap, p.xz, flow, 0.43, 0.8, dx, dy);
+  let slope = state.xy + trains(p.xz, state.a, 1.0).xy + near.yz * 1.15 + (broad.gb + fine.gb - 1.0) * (0.5 + state.a);
+  let N = normalize(vec3f(slope.x, -1.0, slope.y));
+  let nv = clamp(dot(N, V), 0.0, 1.0);
+  let clear = 1.0 - 1.777 * (1.0 - nv * nv);
+  let out = normalize(-V * 1.333 - N * (sqrt(max(clear, 0.0)) - 1.333 * nv));
+  let sun = worldShadow(worldMap, compare, p, vec3f(0.0, 1.0, 0.0));
+  let sky = skyColor(normalize(vec3f(out.x, max(out.y, 0.05), out.z)), 2.0) + frame.sunColor.rgb * sun * (0.5 * pow(max(dot(out, L), 0.0), 24.0) + 0.05);
+  let amount = clamp(max(state.b, near.w), 0.0, 1.0);
+  let lace = carried(foamMap, p.xz, flow, 0.16, 1.3, dx, dy);
+  let cover = smoothstep(0.98 - amount, 1.4 - amount, lace.x + 0.05) * smoothstep(0.02, 0.14, amount);
+  let c = mix(mix(murky(vec3f(-V.x, V.y, -V.z), 0.3), sky * vec3f(0.5, 0.86, 0.9), smoothstep(0.0, 0.22, clear)), frame.ambient.rgb * 0.5 + frame.sunColor.rgb * sun * 0.1, cover * 0.8);
+  return vec4f(c, 1.0);
+}
+
+// Silt between a submerged eye and everything else, as sheets one behind another. The surface, seen from either
+// side, hides the sheets beyond it, so all that is left to ask is on which side of it each ray sets out.
+struct Veil { @builtin(position) clip: vec4f, @location(0) ray: vec3f, @location(1) under: f32, @location(2) @interpolate(flat) span: vec2f }
+fn surface(p: vec2f) -> f32 {
+  let r = reach(p.y); let uv = mapAt(p, r);
+  return r.z + textureSampleLevel(shapeMap, bilinear, uv, 0.0).r + trains(p, textureSampleLevel(stateMap, bilinear, uv, 0.0).a, 1.0).z + ripple(p).x;
+}
+@vertex fn veil(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Veil {
+  let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+  let far = ${VEIL}.0 * pow(0.008, f32(k) / ${SHEETS - 1}.0); let next = select(far * ${(0.008 ** (1 / (SHEETS - 1))).toFixed(5)}, 0.0, k == ${SHEETS - 1}u);
+  let ray = frame.forward.xyz + q.x * frame.right.xyz + q.y * frame.up.xyz; let near = frame.eye.xyz + ray * 0.08;
+  return Veil(vec4f(q * far, 0.08, far), ray, surface(near.xz) - near.y, vec2f(far, select(far - next, 99.0, k == 0u)));
+}
+@fragment fn silt(v: Veil) -> @location(0) vec4f {
+  let far = length(v.ray); let deep = max(v.under - v.ray.y * v.span.x, 0.0);
+  // Thicker towards the bottom, where no bed is drawn.
+  return vec4f(murky(v.ray / far, min(deep, 1.6)), (1.0 - exp(-v.span.y * far * (0.28 + 0.24 * deep))) * smoothstep(-0.004, 0.004, v.under));
 }`;
 
 export async function riverWater(c: ActorContext, s: Survey) {
@@ -215,25 +262,33 @@ export async function riverWater(c: ActorContext, s: Survey) {
   const points = buffer(grid, GPUBufferUsage.VERTEX), triangles = buffer(index, GPUBufferUsage.INDEX);
   const module = device.createShaderModule({ label: "river", code: wgsl(s) });
   const flow = channelWgsl(s, 4, 5, 6) + "fn flowAt(p: vec2f) -> vec2f { return textureSampleLevel(shapeMap, bilinear, mapAt(p, reach(p.y)), 0.0).ba; }";
-  const [pipeline, chop, foam, pebbles, ripples] = await Promise.all([
-    device.createRenderPipelineAsync({
-      label: "river", layout: "auto", vertex: { module, buffers: [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }] }] },
-      fragment: { module, constants: { FINE: Number(high) }, targets: [{ format: hdr }] }, multisample: { count: c.samples },
-      depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
-    }),
+  const pipe = (label: string, vertexEntry: string, entryPoint: string, rest: Partial<GPURenderPipelineDescriptor> = {}, blend?: GPUBlendState) => device.createRenderPipelineAsync({
+    label, layout: "auto", multisample: { count: c.samples },
+    vertex: { module, entryPoint: vertexEntry, buffers: blend ? [] : [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }] }] },
+    fragment: { module, entryPoint, constants: entryPoint === "fs" ? { FINE: Number(high) } : {}, targets: [{ format: hdr, blend }] },
+    depthStencil: { format: "depth32float", depthWriteEnabled: !blend, depthCompare: "greater" }, ...rest,
+  });
+  const over: GPUBlendComponent = { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" };
+  const [pipeline, below, veil, chop, foam, pebbles, ripples] = await Promise.all([
+    pipe("river", "vs", "fs"), pipe("river from below", "vs", "under", { primitive: { cullMode: "back" } }), pipe("silt", "veil", "silt", {}, { color: over, alpha: {} }),
     bakeChop(c), bakeFoam(c.gpu, 1024), bakePebbles(c.gpu, high ? 1024 : 512),
     Ripples.create(c.gpu, flow, [{ binding: 4, resource: channel }, { binding: 5, resource: shape }, { binding: 6, resource: clampTo }]),
   ]);
   const resources: GPUBindingResource[] = [{ buffer: c.frame }, channel, shape, clampTo, state, c.sky.createView(), c.skySampler, c.sampler,
     chop.createView(), foam.createView(), pebbles.createView(), c.shadow.createView(), c.shadowSampler, c.world.createView(), c.mirror.createView(),
     ripples.texture.createView(), clampTo, { buffer: ripples.at }];
-  const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: resources.map((resource, binding) => ({ binding, resource })) });
+  const bind = (p: GPURenderPipeline, skip: number[] = []) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: resources.map((resource, binding) => ({ binding, resource })).filter((e) => !skip.includes(e.binding)) });
+  const group = bind(pipeline), belowGroup = bind(below, [10, 11, 14]), veilGroup = bind(veil, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   return {
     foam,
     step(dt: number, x: number, z: number, presses: Press[]) { ripples.step(dt, x, z, presses); },
-    draw(pass: GPURenderPassEncoder) {
-      pass.setPipeline(pipeline); pass.setBindGroup(0, group);
-      pass.setVertexBuffer(0, points); pass.setIndexBuffer(triangles, "uint32"); pass.drawIndexed(index.length);
+    /** `submerged` also shows the surface from underneath, for an eye at or below it. */
+    draw(pass: GPURenderPassEncoder, submerged = false) {
+      pass.setVertexBuffer(0, points); pass.setIndexBuffer(triangles, "uint32");
+      if (submerged) { pass.setPipeline(below); pass.setBindGroup(0, belowGroup); pass.drawIndexed(index.length); }
+      pass.setPipeline(pipeline); pass.setBindGroup(0, group); pass.drawIndexed(index.length);
     },
+    /** Silt in front of everything a submerged eye sees. Drawn last. */
+    murk(pass: GPURenderPassEncoder) { pass.setPipeline(veil); pass.setBindGroup(0, veilGroup); pass.draw(3, SHEETS); },
   };
 }

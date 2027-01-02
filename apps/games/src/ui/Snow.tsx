@@ -3,6 +3,7 @@ import { audioSession } from "@haffi/engine/audio/sound";
 import { CAST, RIDER_IDS, type RiderId } from "@haffi/engine/rider/cast";
 import { readCareer, saveCareer } from "../career.ts";
 import { clock } from "../play/clock.ts";
+import { readSeat, saveSeat, SEAT_NAMES, type Seat } from "../play/seat.ts";
 import type { SnowFrame } from "../snow/physics.ts";
 import { gates, LENGTH } from "../snow/piste.ts";
 import { launch, type Mode, type Session, type Update } from "../snow/session.ts";
@@ -36,6 +37,7 @@ export function Snow() {
   const [error, setError] = createSignal("");
   const [rider, setRider] = createSignal<RiderId>(RIDER_IDS.find(id => id === setting("rider")) ?? "woman");
   const [sound, setSound] = createSignal(setting("snow.sound") !== "off");
+  const [seat, setSeat] = createSignal<Seat>(readSeat());
   const [paused, setPaused] = createSignal(false);
   const [frame, setFrame] = createSignal<SnowFrame>();
   const [best, setBest] = createSignal<Run>();
@@ -54,6 +56,12 @@ export function Snow() {
     session?.send({ type: "pause", on });
     if (!on && sound()) audio.start();
     audio.pause(on);
+  };
+  const look = () => {
+    const next = seat() === "chase" ? "first" : "chase";
+    setSeat(next);
+    saveSeat(next);
+    session?.send({ type: "camera", seat: next });
   };
   const save = async (run?: Run) => {
     const result = await archive(course, run);
@@ -154,6 +162,7 @@ export function Snow() {
     const key = (e: KeyboardEvent) => {
       if (!active() || busy()) return;
       if (e.code === "Escape" && e.type === "keydown" && !e.repeat) return pause(!paused());
+      if (e.code === "KeyC" && e.type === "keydown" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) look();
     };
     const hide = () => {
       if (document.hidden && active()) pause(true);
@@ -165,7 +174,7 @@ export function Snow() {
     });
     document.addEventListener("visibilitychange", hide);
     void save();
-    void launch(holder, { ...size(), rider: rider(), mobile: touch, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches }, receive)
+    void launch(holder, { ...size(), rider: rider(), seat: seat(), mobile: touch, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches }, receive)
       .then(s => {
         if (closed) return s.stop();
         session = s;
@@ -188,6 +197,8 @@ export function Snow() {
       <span class="mr-2 text-marigold">{stars().includes(g.id) ? "★" : "☆"}</span>{g.objective}
     </li>}</For>
   </ul>;
+  // Space is the jump, so the button lets go of it.
+  const viewButton = (name = "") => <button class={name} title="Switch view (C)" onClick={e => { look(); e.currentTarget.blur(); }}>{SEAT_NAMES[seat()]}</button>;
   const riding = () => mode() === "race" && !paused() && !busy();
   return <main class="kayak snow fixed inset-0 isolate select-none overflow-hidden">
     <div ref={holder} class="absolute inset-0 -z-10" />
@@ -197,6 +208,7 @@ export function Snow() {
       <Show when={mode() === "menu"}>
         <header class="river-top">
           <a href="/">All games</a>
+          {viewButton()}
           <button onClick={toggleAudio}>Sound {sound() ? "on" : "off"}</button>
         </header>
         <section class="river-menu shade">
@@ -230,6 +242,7 @@ export function Snow() {
           <span>{frame()?.passed ?? 0}/{gates.length} gates</span>
         </header>
         <progress class="river-progress" value={frame()?.position[2] ?? 0} max={LENGTH} aria-label="Distance" />
+        <Show when={!paused()}>{viewButton("river-view")}</Show>
         <Show when={feedback()} fallback={<Show when={mode() === "race" && !paused() && (frame()?.elapsed ?? 0) < 6}>
           <p class="river-hint">{touch ? "Drag to carve · Hold Jump, let go at the lip" : "← → to carve · Hold Space, let go at the lip"}</p>
         </Show>}>{said => <p class="snow-said" role="status">
@@ -246,6 +259,7 @@ export function Snow() {
         <section class="river-modal"><div>
           <h2 class="display text-5xl">Paused</h2>
           <button class="primary display mt-5" onClick={() => pause(false)}>Resume</button>
+          {viewButton()}
           <button onClick={toggleAudio}>Sound {sound() ? "on" : "off"}</button>
           <button onClick={() => change("menu")}>End session</button>
           {goals()}
@@ -271,6 +285,7 @@ export function Snow() {
       <p class="mt-4">{touch ? "Drag left or right to carve, up to tuck and down to brake. Hold Jump to crouch and let go at the lip." : "← → carve. ↑ tucks for speed, ↓ brakes. Hold Space to crouch and let go at the lip."}</p>
       <p class="mt-3">In the air, {touch ? "drag left or right" : "hold ← or →"} to spin and let go to line up the landing. {touch ? "Drag up for a method grab, down for an indy." : "↑ grabs a method, ↓ an indy."} Spin with a grab for the most points.</p>
       <p class="mt-3">Each gate is worth 150. Every second under 1:15 is worth 40.</p>
+      <p class="mt-3">The view button{touch ? "" : " (C)"} changes between watching from behind and seeing through the rider's own eyes.</p>
       {goals()}
       <p class="mt-4 text-xs opacity-75">Motions and muscle data: Booca All Sports, <a class="underline" href="https://booca.org">booca.org</a>, <a class="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, fitted to these riders.</p>
       <button class="primary display mt-4" onClick={() => rules.close()}>Got it</button>

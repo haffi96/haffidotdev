@@ -7,12 +7,13 @@ import type { RiderId } from "@haffi/engine/rider/cast";
 import type { Gear } from "@haffi/engine/rider/gear";
 import type { Wake } from "@haffi/engine/rider/wake";
 import { surfacePoint, type Breaker } from "@haffi/engine/surface/breaker";
+import { Eyes } from "./eyes.ts";
 import { soundFrame, type SoundFrame } from "./sound.ts";
 import { mood, type Surfer } from "./surfer.ts";
 
 type Model = Pick<Rider, "gear" | "character" | "board" | "light" | "pose" | "mood">;
 
-export const ANGLES = ["Director", "Chase", "Ahead", "Shore", "Crane"] as const;
+export const ANGLES = ["Director", "Chase", "Ahead", "Shore", "Crane", "Rider's eyes"] as const;
 export type Angle = typeof ANGLES[number];
 export type BestRide = {
   take: Take; score: number; barrel: number; rider: RiderId; gear: Gear;
@@ -132,8 +133,10 @@ function direct(take: Take) {
 export class RidePlayback {
   readonly ride: BestRide;
   readonly #frame = new Float32Array(WIDTH);
+  readonly #later = new Float32Array(WIDTH);
   readonly #point = surfacePoint();
   readonly #shots;
+  #eyes?: Eyes;
   settings: ReplaySettings = { angle: "Director", rate: 1, paused: false };
   time = 0;
   end: number;
@@ -147,7 +150,11 @@ export class RidePlayback {
     this.end = ride.take.duration;
   }
 
+  /** Set while the picture is the rider's own. */
+  get eyes() { return this.settings.angle === "Rider's eyes" ? this.#eyes : undefined; }
+
   control(settings: ReplaySettings) {
+    if (settings.seek !== undefined || settings.angle !== this.settings.angle) this.#eyes?.cut();
     this.settings = settings;
     if (settings.seek !== undefined) this.time = clamp(settings.seek, 0, this.ride.take.duration);
     this.end = Math.min(this.ride.take.duration, settings.clip ? this.time + 10 * settings.rate : Infinity);
@@ -194,7 +201,21 @@ export class RidePlayback {
     }
     this.#previous = this.time;
     const position = vector(f, FOCUS);
-    return { position, sound, speed: f[SPEED]!, view: this.#view(wave, aspect, position, sound) };
+    const view = settings.angle === "Rider's eyes" ? this.#within(rider, wave, aspect, position, sound) : this.#view(wave, aspect, position, sound);
+    return { position, sound, speed: f[SPEED]!, view };
+  }
+
+  /** The tape has no velocities. They come from where the board, or the turning body in the air, is a moment later. */
+  #within(rider: Model, wave: Breaker, aspect: number, focus: Vec3, sound: SoundFrame) {
+    const { take } = this.ride, f = this.#frame, from = Math.min(this.time, take.duration - 0.05);
+    const at = sound.fall || sound.air ? FOCUS : BOARD;
+    readTake(take, from, this.#later);
+    const start = vector(this.#later, at);
+    readTake(take, from + 0.05, this.#later);
+    return (this.#eyes ??= new Eyes(wave, !this.#motion)).watch({
+      rider, time: wave.time, aspect, focus, way: scale(sub(vector(this.#later, at), start), 20), nose: qRotate(rider.board.rotation, [0, 0, 1]),
+      u: f[U]!, cover: sound.cover, air: sound.air > 0, fallen: sound.fall, standing: 1, face: 1,
+    });
   }
 
   #view(wave: Breaker, aspect: number, p: Vec3, sound: SoundFrame): View {

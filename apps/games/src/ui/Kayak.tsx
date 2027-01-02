@@ -9,6 +9,7 @@ import { archive, type Run } from "../kayak/replay.ts";
 import { launch, type Mode, type Session, type Update } from "../kayak/session.ts";
 import { riverMix } from "../kayak/sound.ts";
 import { challenges, clock, scoreRun } from "../kayak/trial.ts";
+import { readSeat, saveSeat, SEAT_NAMES, type Seat } from "../play/seat.ts";
 import "./kayak.css";
 
 const course = "cascade-v1";
@@ -31,6 +32,7 @@ export function Kayak() {
   const [error, setError] = createSignal("");
   const [rider, setRider] = createSignal<RiderId>(RIDER_IDS.find(id => id === setting("rider")) ?? "woman");
   const [sound, setSound] = createSignal(setting("kayak.sound") !== "off");
+  const [seat, setSeat] = createSignal<Seat>(readSeat());
   const [paused, setPaused] = createSignal(false);
   const [frame, setFrame] = createSignal<KayakFrame>();
   const [best, setBest] = createSignal<Run>();
@@ -54,6 +56,12 @@ export function Kayak() {
     session?.send({ type: "pause", on });
     if (!on && sound()) audio.start();
     audio.pause(on);
+  };
+  const look = () => {
+    const next = seat() === "chase" ? "first" : "chase";
+    setSeat(next);
+    saveSeat(next);
+    session?.send({ type: "camera", seat: next });
   };
   const save = async (run?: Run) => {
     const result = await archive(course, run);
@@ -150,6 +158,10 @@ export function Kayak() {
     const key = (e: KeyboardEvent) => {
       if (!active() || busy()) return;
       if (e.code === "Escape" && e.type === "keydown" && !e.repeat) return pause(!paused());
+      if (e.code === "KeyC") {
+        if (e.type === "keydown" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) look();
+        return;
+      }
       if (mode() === "race" && !paused()) input.key(e);
     };
     const hide = () => {
@@ -161,7 +173,7 @@ export function Kayak() {
     addEventListener("blur", input.clear);
     document.addEventListener("visibilitychange", hide);
     void save();
-    void launch(holder, { ...size(), rider: rider(), mobile: touch, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches }, receive)
+    void launch(holder, { ...size(), rider: rider(), seat: seat(), mobile: touch, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches }, receive)
       .then(s => {
         if (closed) return s.stop();
         session = s;
@@ -193,6 +205,7 @@ export function Kayak() {
       <span class="mr-2 text-marigold">{stars().includes(g.id) ? "★" : "☆"}</span>{g.objective}
     </li>}</For>
   </ul>;
+  const viewButton = (name = "") => <button class={name} title="Switch view (C)" onClick={e => { look(); e.currentTarget.blur(); }}>{SEAT_NAMES[seat()]}</button>;
   const time = () => (frame()?.elapsed ?? 0) + (frame()?.penalty ?? 0);
   return <main class="kayak fixed inset-0 isolate select-none overflow-hidden">
     <div ref={holder} class="absolute inset-0 -z-10" />
@@ -201,6 +214,7 @@ export function Kayak() {
       <Show when={mode() === "menu"}>
         <header class="river-top">
           <a href="/">All games</a>
+          {viewButton()}
           <button onClick={toggleAudio}>Sound {sound() ? "on" : "off"}</button>
         </header>
         <section class="river-menu shade">
@@ -235,6 +249,7 @@ export function Kayak() {
           <span>{frame()?.passed ?? 0}/{gates.length} gates</span>
         </header>
         <progress class="river-progress" value={frame()?.position[2] ?? 0} max={LENGTH} aria-label="Distance" />
+        <Show when={!paused()}>{viewButton("river-view")}</Show>
         <Show when={!paused() && mode() === "race"} fallback={
           <Show when={!paused()}><section class="river-replay">
             <button onClick={() => change("menu")}>End replay</button>
@@ -257,6 +272,7 @@ export function Kayak() {
         <section class="river-modal"><div>
           <h2 class="display text-5xl">Paused</h2>
           <button class="primary display mt-5" onClick={() => pause(false)}>Resume</button>
+          {viewButton()}
           <button onClick={toggleAudio}>Sound {sound() ? "on" : "off"}</button>
           <button onClick={() => change("menu")}>End session</button>
           {goals()}
@@ -280,6 +296,7 @@ export function Kayak() {
       <h2 class="display pt-6 text-4xl">Run the rapids</h2>
       <p class="mt-4">Pass between the flags. Hold both blades or ↑ to go straight. The left blade (A) turns you right. The right blade (D) turns you left.</p>
       <p class="mt-3">Brake (↓) paddles backwards. Roll (Space) rights the boat after a capsize. Each missed gate costs 2 seconds and each capsize costs 3.</p>
+      <p class="mt-3">The view button (C) changes between watching from behind the boat and seeing through the paddler's own eyes.</p>
       {goals()}
       <button class="primary display mt-4" onClick={() => rules.close()}>Got it</button>
     </dialog>

@@ -86,7 +86,7 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
     createSlalom(c, boat),
   ]);
   const spray = await createSpray(c, boat, water.foam);
-  let airborne = false, landed = -1, previous = 0;
+  let airborne = false, landed = -1, previous = 0, submerged = false;
   return {
     update(s) {
       const dt = s.elapsed - previous;
@@ -119,6 +119,8 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
       water.step(dt, x + dx * -3, z - 3, presses);
     },
     look(eye, target) {
+      // The corners of the picture dip under a little before its middle does.
+      submerged = eye[1] < height(eye[0], eye[2], previous) + 0.15;
       land.look(eye, normalize([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]));
       // Mirror about the water a little ahead, where reflections show most.
       return height(target[0], eye[2] + 7) * 0.5 + level(eye[2] + 12) * 0.5;
@@ -127,7 +129,7 @@ export async function createRiver(c: ActorContext): Promise<Actor & { update(s: 
     shadow() {},
     world(pass) { land.world!(pass); poles.world(pass); },
     mirror(pass) { land.mirror!(pass); poles.mirror(pass); },
-    draw(pass) { land.draw(pass); poles.draw(pass); water.draw(pass); },
-    over(pass) { spray(pass); },
+    draw(pass) { land.draw(pass); poles.draw(pass); water.draw(pass, submerged); },
+    over(pass) { spray(pass); if (submerged) water.murk(pass); },
   };
 }

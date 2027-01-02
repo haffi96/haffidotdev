@@ -109,10 +109,10 @@ export class Ocean {
   }
 
   /** Continue the actual paddle trajectory as the current accelerates the board. */
-  deck(elapsed = 0) {
-    const { heading, sea, speed } = this;
-    const x = this.x + speed * Math.sin(heading) * elapsed;
-    const vz = speed * Math.cos(heading);
+  deck(elapsed = 0, heading = this.heading) {
+    const { sea, speed } = this;
+    const x = this.x + speed * Math.sin(this.heading) * elapsed;
+    const vz = speed * Math.cos(this.heading);
     const z = this.z + elapsed * (vz + (sea.speed - vz) * elapsed * 0.65);
     const { normal, position } = sea.sample(x, z);
     const left = normalize(cross(normal, [Math.sin(heading), 0, Math.cos(heading)]));
@@ -122,9 +122,9 @@ export class Ocean {
     return { position, rotation, nose };
   }
 
-  pose(rider: Rider, wake: Wake, aspect: number, dt: number): View {
+  pose(rider: Rider, wake: Wake, aspect: number, dt: number, heading = this.heading): View {
     const { sea } = this;
-    const { position, rotation, nose } = this.deck();
+    const { position, rotation, nose } = this.deck(0, heading);
     rider.board = { position, rotation };
     rider.light = { sky: 1, sun: 0.62, wet: 1 };
     paddleOnBoard(rider.pose, position, rotation, this.stroke, this.effort);

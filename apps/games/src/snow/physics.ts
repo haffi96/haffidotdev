@@ -48,7 +48,8 @@ const G = 9.81, DOWN = 2.1;
 export const PAR = 75, GATE = 150;
 /** What everybody does after the line. */
 const STOP: SnowInput = { steer: 0, pace: -1, jump: false };
-const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+/** From one heading to another, the short way round. */
+export const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const ease = (rate: number) => 1 - Math.exp(-rate * STEP);
 
 /** What a landed jump is called and worth. */

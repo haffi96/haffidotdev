@@ -4,6 +4,7 @@ import type { RiderId } from "@haffi/engine/rider/cast";
 import { Motions } from "@haffi/engine/rider/motion";
 import { add } from "@haffi/engine/math";
 import { Chase, orbit } from "./camera.ts";
+import { Eyes } from "./eyes.ts";
 import { posing } from "./menu.ts";
 import { HANDS_OFF, Snowboard, type SnowFrame, type SnowInput } from "./physics.ts";
 import { snowboarder, type Snowboarder } from "./rider.ts";
@@ -37,7 +38,8 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
   let chosen = setup.rider, rider = first;
   let rival: Snowboarder | undefined, ghost: Playback | undefined, replay: Playback | undefined;
   let board = new Snowboard(STANCES[chosen]), tape = new Tape();
-  const chase = new Chase();
+  const chase = new Chase(), eyes = new Eyes(setup.reduced);
+  let seat = setup.seat, turned = false;
   let keys = HANDS_OFF, tap = false;
   let mode: Mode = "menu", paused = false, told = false;
   let previous = 0, lastReport = 0, adjusted = 0, clock = 0, generation = 0;
@@ -78,25 +80,30 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
     requestAnimationFrame(draw);
     const gap = previous ? now - previous : 0;
     previous = now;
-    if (paused) return;
-    const dt = Math.min(gap / 1000, 0.1);
+    // A held picture is only drawn again when it is seen from somewhere else.
+    if (paused && !turned) return;
+    const dt = paused ? 0 : Math.min(gap / 1000, 0.1);
+    turned = false;
     clock += dt;
     let s: SnowFrame;
     if (mode === "menu") s = posing(board.frame(), setup.reduced ? 0 : clock);
     else if (replay) s = replay.at(clock);
     else { board.step(dt, held); s = board.frame(); }
+    const aspect = canvas.width / canvas.height, within = seat === "first" && mode !== "menu";
+    rider.inside(within && eyes.inside(s), aspect);
     rider.update(s);
-    mountain.update(s, rider);
+    mountain.update(s, rider, setup.reduced);
     renderer.actors.length = 2;
     renderer.actors[0] = mountain;
     renderer.actors[1] = rider;
     if (rival && ghost && mode === "race" && s.elapsed < ghost.run.time) {
       const other = ghost.at(s.elapsed);
       rival.update(other);
-      if (Math.hypot(other.position[0] - s.position[0], other.position[2] - s.position[2]) > 0.7) renderer.actors.push(rival);
+      // Up close, a ghost would hide the rider, or the whole run from the rider's own eyes.
+      if (Math.hypot(other.position[0] - s.position[0], other.position[2] - s.position[2]) > (within ? 2.4 : 0.7)) renderer.actors.push(rival);
     }
-    const aspect = canvas.width / canvas.height;
-    const view = mode === "menu" ? orbit(s, aspect, setup.reduced, clock) : chase.view(s, aspect, setup.reduced);
+    const outside = mode === "menu" ? orbit(s, aspect, setup.reduced, clock) : chase.view(s, aspect, setup.reduced);
+    const view = within ? eyes.view(s, rider.pose, aspect, outside) : outside;
     mountain.look(s, view.eye, view.target);
     renderer.render(ctx.getCurrentTexture().createView(), view, { position: add(s.position, [0, 0.7, 0]), radius: 2.2, speed: s.speed }, s.elapsed);
     if (gap > 0 && gap < 250) gaps.push(gap);
@@ -109,7 +116,7 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
       gaps.length = 0;
       adjusted = now;
     }
-    if (told || mode === "menu") return;
+    if (told || paused || mode === "menu") return;
     // The ride out after the line is worth a moment before anything covers it.
     if (replay ? clock >= replay.duration : s.finished && s.elapsed > s.time + 1.6) {
       told = true;
@@ -127,6 +134,7 @@ export async function start(canvas: OffscreenCanvas | HTMLCanvasElement, setup: 
       case "input": keys = c.keys; tap ||= keys.jump; break;
       case "resize": resize(c.width, c.height); break;
       case "pause": paused = c.on; previous = 0; keys = HANDS_OFF; tap = false; break;
+      case "camera": seat = c.seat; turned = true; eyes.cut(); break;
       case "menu": void change(chosen, "menu").catch(failed); break;
       case "rider": void change(c.id, "menu").catch(failed); break;
       case "race": void change(chosen, "race", c.ghost).catch(failed); break;

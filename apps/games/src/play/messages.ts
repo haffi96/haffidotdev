@@ -31,9 +31,9 @@ export type ShotOptions = {
   /** Surf for `time` seconds first. Each entry holds its controls until its own time, then the next takes over. */
   ride?: { ocean?: boolean; paddleAt?: number; camera: CameraName; script: [until: number, steer: number, pace: number, press?: 0 | 1][] };
   /** Paddle Cascade Gorge on autopilot, from `from` seconds into the run. `time` counts from there. `close` puts `camera` in the boat's own space. */
-  kayak?: { from?: number; menu?: boolean; close?: boolean };
+  kayak?: { from?: number; menu?: boolean; close?: boolean; /** Through the rider's own eyes. */ first?: boolean };
   /** Ride Ravenhorn on autopilot, from `from` seconds into the run. `close` puts `camera` in the rider's own space: x to the left of travel, z ahead. */
-  snow?: { from?: number; menu?: boolean; close?: boolean };
+  snow?: { from?: number; menu?: boolean; close?: boolean; /** Through the rider's own eyes. */ first?: boolean };
   quality?: QualityName;
   scale?: number;
   /** Draw this many times, to measure GPU time. */

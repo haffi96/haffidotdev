@@ -32,6 +32,8 @@ export class Chase {
   #air = false;
   #last = -1;
 
+  cut() { this.#last = -1; }
+
   view(frame: KayakFrame, aspect: number, reduced: boolean): View {
     const [x, y, z] = frame.position;
     const narrow = clamp((1.3 - aspect) / 0.8, 0, 1);

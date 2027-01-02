@@ -20,14 +20,17 @@ const arms = (["L", "R"] as const).map(side => ({
 export type Fitting = { position: Vec3; rotation: Quat };
 
 /** The shaft drives both hands, with separate IK at each shoulder.
- * All fitting coordinates are in the same world space as the skeleton. */
-export function paddle(pose: Pose, s: KayakFrame): Fitting[] {
+ * All fitting coordinates are in the same world space as the skeleton.
+ * `seated` is for a camera at the eyes. It paddles at a lower angle, so that the upper hand passes under the
+ * view down the river, with the blades in the same water at the same moment. Braces stay small, or an arm
+ * would sweep through the eyes. */
+export function paddle(pose: Pose, s: KayakFrame, seated = false): Fitting[] {
   const h = pose.skeleton.height;
   const dir = s.right >= 0 ? -1 : 1;
   const phase = Math.max(s.left, s.right, 0);
   const bank = s.bank / (2 * Math.PI);
   const roll = s.rolling || s.capsized ? Math.min(1, Math.abs(bank)) : 0;
-  const braceWeight = smoothstep(.045, .2, Math.min(roll, 1 - roll));
+  const braceWeight = smoothstep(.045, .2, Math.min(roll, 1 - roll)) * (seated ? .35 : 1);
   const a = { x: 0, y: 0, z: 0, dip: 0, yaw: 0, feather: 0, turn: 0, lean: 0, bend: 0 };
   const action = s.back ? reverse : stroke;
   // Mirror the stroke before mixing in the independent righting movement.
@@ -38,6 +41,12 @@ export function paddle(pose: Pose, s: KayakFrame): Fitting[] {
     blendClip(b, brace, roll, braceWeight, true);
     for (const key of ["x", "dip", "yaw", "turn", "bend"] as const) b[key] *= Math.sign(bank);
     for (const key of Object.keys(a) as (keyof typeof a)[]) a[key] += b[key];
+  }
+  if (seated) {
+    a.x *= .88; a.dip *= .74; a.z += .012;
+    // At rest the shaft lies across the bottom of the picture.
+    a.y += .035 - .21 * Math.min(.5, Math.abs(a.dip));
+    a.lean = .13 + (a.lean - .13) * .7; a.turn -= a.dip * .32;
   }
   // Breathe through consecutive strokes so stopping never pops into an idle pose.
   const breath = Math.sin(s.elapsed * 2.28) * (1 - braceWeight);

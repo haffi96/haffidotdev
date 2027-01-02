@@ -75,6 +75,7 @@
   padding: .45rem .75rem;
 }
 .river-hint:empty { display: none; }
+.river-view { position: absolute; right: var(--edge); top: calc(var(--top) + 3.9rem); }
 .blades, .river-replay { bottom: var(--bottom); }
 .blades { align-items: flex-end; pointer-events: none; }
 .blades button { touch-action: none; pointer-events: auto; }
@@ -115,6 +116,8 @@
 .river-modal > div { background: #071a2bef; padding: 1.4rem; width: min(100%, 23rem); }
 .river-modal button:not(.primary) { background: #f6ecd615; margin: .5rem .35rem 0 0; }
 .kayak dialog { touch-action: pan-y; }
+/* The view button takes the end of the line that the hint would otherwise need. */
+@media (orientation: portrait) { .river-view ~ .river-hint { top: calc(var(--top) + 7.1rem); } }
 @media (orientation: landscape) {
   .river-menu > div { margin-left: 0; max-width: min(45vw, 24rem); }
   .river-menu { padding-top: .5rem; }

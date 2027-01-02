@@ -73,6 +73,7 @@ const CONTROLS: { what: string; keys: string[]; join?: string; keyboard?: string
   { what: "360 Shove-it", keys: [], keyboard: "Hold ← and tap Space", touch: "Drag left and tap Jump" },
   { what: "Tre flip", keys: [], keyboard: "Hold → and tap Space", touch: "Drag right and tap Jump" },
   { what: "Land", keys: [], touch: "Let go of everything" },
+  { what: "First person and other views", keys: ["C"], touch: "Camera button" },
 ];
 
 export const HowToPlay = (props: { touch: boolean; close: () => void; practise: () => void }) => (

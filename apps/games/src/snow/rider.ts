@@ -1,8 +1,9 @@
 /** The rider on the run. Clips made from Booca All Sports motions are picked and mixed by what the board is doing, then
  * the legs, and the hand that grabs, are fitted to where the board really is. */
-import { add, clamp, lerp, mad, normalize, qAxis, qConj, qIdentity, qMul, qRotate, scale, smoothstep, sub, type Vec3 } from "@haffi/engine/math";
+import { add, clamp, length, lerp, mad, normalize, qAxis, qConj, qIdentity, qMul, qRotate, qSlerp, scale, smoothstep, sub, type Quat, type Vec3 } from "@haffi/engine/math";
 import type { Actor, ActorContext } from "@haffi/engine/renderer";
 import { CAST, type RiderId } from "@haffi/engine/rider/cast";
+import { eyesOf } from "@haffi/engine/rider/eyes";
 import { loadModel } from "@haffi/engine/rider/mesh";
 import { mirrorFigure, mixFigures, strapIn, TURNED, type Figure, type Motions, type Place } from "@haffi/engine/rider/motion";
 import { reach, Tail } from "@haffi/engine/rider/ride";
@@ -10,22 +11,32 @@ import { Rider } from "@haffi/engine/rider/rider";
 import { jointIndex, type Pose } from "@haffi/engine/rider/skeleton";
 import { Tumble } from "@haffi/engine/sim/body";
 import { equipment } from "@haffi/engine/world/equipment";
-import { DUCK, outfit, PARTS, SOLE, STANCE, underHelmet } from "./kit.ts";
-import type { SnowFrame } from "./physics.ts";
+import { DUCK, HALF, outfit, PARTS, SOLE, STANCE, underHelmet } from "./kit.ts";
+import { turnTo, type SnowFrame } from "./physics.ts";
 import { height, normal } from "./piste.ts";
 
-const Y: Vec3 = [0, 1, 0], Z: Vec3 = [0, 0, 1];
+const X: Vec3 = [1, 0, 0], Y: Vec3 = [0, 1, 0], Z: Vec3 = [0, 0, 1];
 const roll = (angle: number) => qAxis(Z, angle);
 const J = jointIndex;
 const CARRIES: Record<Exclude<typeof PARTS[number], "board">, number> = { helmet: J("head"), neck: J("neck"), footL: J("footL"), footR: J("footR"), shinL: J("shinL"), shinR: J("shinR") };
 
 /** How much of a twist each part of the body takes. Legs stay with the board. */
-const TWIST = TURNED.map((name) => (/^(thigh|shin|foot)/.test(name) ? 0 : ({ hips: 0.15, spine: 0.5, neck: 1.2, head: 1.35 }[name] ?? 1)));
+const LEG = TURNED.map((name) => /^(thigh|shin|foot)/.test(name));
+const TWIST = TURNED.map((name, i) => (LEG[i] ? 0 : ({ hips: 0.15, spine: 0.5, neck: 1.2, head: 1.35 }[name] ?? 1)));
 /** Turns the body above the hips by an angle, as someone winding up for a spin does. */
 const wind = (f: Figure, angle: number): Figure =>
   Math.abs(angle) < 0.01 ? f : { ...f, turns: f.turns.map((q, i) => (TWIST[i] ? qMul(qAxis(Y, angle * TWIST[i]), q) : q)) };
 /** Lowers the hips towards the board. */
 const sink = (f: Figure, by: number): Figure => ({ ...f, hips: [f.hips[0], f.hips[1] - by, f.hips[2]] });
+/** How much each part keeps facing the way the rider looks while the board turns below. The waist is never in the picture. */
+const STAY = TURNED.map((name, i) => (LEG[i] || name === "hips" ? 0 : name === "spine" ? 0.5 : 1));
+/** Leans everything above the ankles by a turn. */
+const tilt = (f: Figure, by: Quat): Figure => ({ ...f, hips: qRotate(by, f.hips), turns: f.turns.map((q, i) => (LEG[i] ? q : qMul(by, q))) });
+
+/** Riding as the rider's own eyes see it: how far to sink, lean back, sit towards the tail and open the chest to the nose. */
+const SINK = 0.26, SIT = 0.32, SLIDE = 0.38, OPEN = 0.45;
+/** Where the front and back hand are held from the eyes: to the front hand's side, up and ahead. And how near a shoulder may come. */
+const HAND: Vec3 = [0.28, -0.32, 0.52], BACK: Vec3 = [-0.3, -0.36, 0.48], CLEAR = 0.33;
 
 /** Chooses the pose. It knows nothing of drawing, so tests can ask it for any moment. */
 export class Moves {
@@ -38,6 +49,18 @@ export class Moves {
   #edge = 0; #trend = 0;
   #grab = 0; #whirl = 0; #float = 0; #wind = 0;
   #last = -1;
+  /** Seen through the rider's own eyes. They ride lower and further back, with their hands out in front, or neither the
+   * board nor the gloves would ever be in the picture. */
+  inside = false;
+  /** How far they are into that way of riding, so that nobody seen from outside snaps up straight. */
+  #seat = 0;
+  /** Share of a wide screen's width there is for the hands. */
+  room = 1;
+  #hands = 0;
+  /** How far the body is turned back from the board, and the way it looks. */
+  #still = 0; #ahead = qIdentity();
+  /** Where the eyes are from the rider's place on the snow, without the jolts of a take-off or a landing. */
+  #poise: Vec3 | undefined;
   /** The line of travel the pose is measured against, and the board that it stands on. */
   readonly frame: Place = { position: [0, 0, 0], rotation: qIdentity() };
   readonly board: Place = { position: [0, 0, 0], rotation: qIdentity() };
@@ -93,7 +116,7 @@ export class Moves {
   update(pose: Pose, s: SnowFrame) {
     let dt = s.elapsed - this.#last;
     const jump = this.#last < 0 || dt < 0 || dt > 0.25;
-    if (jump) { dt = 0; this.#now = undefined; this.#side = s.side; this.#edge = s.edge; this.#trend = this.#grab = this.#whirl = this.#float = this.#wind = 0; }
+    if (jump) { dt = 0; this.#now = undefined; this.#side = s.side; this.#edge = s.edge; this.#trend = this.#grab = this.#whirl = this.#float = this.#wind = this.#still = 0; this.#seat = Number(this.inside); }
     this.#last = s.elapsed;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     if (dt) this.#trend += ((-(s.edge - this.#edge) * s.side) / dt - this.#trend) * ease(8);
@@ -105,8 +128,10 @@ export class Moves {
     // Shoulders go first into a spin, and come back against it to stop.
     this.#wind += ((s.airborne ? clamp(s.whirl * 0.09, -0.6, 0.6) : clamp(s.edge * 0.22, -0.2, 0.2)) - this.#wind) * ease(6);
 
+    this.#seat = clamp(this.#seat + (this.inside ? 4 : -4) * dt, 0, 1);
+
     let want = this.#pose(s);
-    if (s.airborne || s.brake > 0.5) want = wind(want, this.#wind * s.side);
+    if (s.airborne || s.brake > 0.5) want = wind(want, this.#wind * s.side * (1 - 0.75 * this.#seat));
     // On snow the board leans exactly as far as it is ridden.
     if (!s.airborne) want = { ...want, board: s.brake > 0.5 ? mixFigures({ ...want, board: roll(-s.edge * s.side) }, want, s.brake).board : roll(-s.edge * s.side) };
     if (s.side < 0) want = mirrorFigure(want);
@@ -115,8 +140,9 @@ export class Moves {
       const about = qAxis(Y, Math.PI), { hips, board, turns } = this.#now;
       this.#now = { hips: qRotate(about, hips), board: qMul(qMul(about, board), about), turns: turns.map((q) => qMul(about, q)) };
     }
+    if (this.#seat) this.#steady(s, ease);
     this.#side = s.side;
-    const f = this.#now = this.#now ? mixFigures(this.#now, want, ease(s.airborne ? 15 : 20)) : want;
+    let f = this.#now = this.#now ? mixFigures(this.#now, want, ease(s.airborne ? 15 : 20)) : want;
 
     // To brake, rider and board swing across the hill together.
     const across = qAxis(Y, s.side * s.brake * 1.42), base = qMul(s.rotation, across);
@@ -125,10 +151,30 @@ export class Moves {
     const hang = scale(sub([0.1 * s.side, 0.66, -0.02], f.hips), h * this.#float);
     const dug = 0.118 * Math.abs(Math.sin(s.edge)) - 0.05 * smoothstep(0.1, 0.7, Math.abs(s.edge)) - 0.05 * s.deep;
     const at = add(mad(s.position, up, s.airborne ? 0 : Math.max(dug, -0.05)), qRotate(base, hang));
-    Object.assign(this.board, { position: at, rotation: qMul(base, f.board) });
+    let lie = qMul(base, f.board);
+    if (this.#seat) {
+      // A stiff board on rolling snow would dip its nose into it, right in front of the eyes.
+      const under = (z: number) => { const p = add(at, qRotate(lie, [0, 0, z])); return height(p[0], p[2]) - p[1]; };
+      lie = qMul(lie, qAxis(X, -clamp(under(HALF) / HALF, 0, 0.3 * this.#seat)));
+      at[1] += clamp(Math.max(under(0.3), under(0.55)), 0, 0.12 * this.#seat);
+    }
+    Object.assign(this.board, { position: at, rotation: lie });
     const middle = mad(at, qRotate(this.board.rotation, Y), SOLE + 0.082 * h);
     Object.assign(this.frame, { position: middle, rotation: base });
-    strapIn(pose, f, this.frame, this.ankles(h, s.side));
+    if (this.#seat) {
+      const low = tilt(wind(sink(f, this.#seat * SINK * (1 - 0.5 * s.charge)), this.#seat * OPEN * s.side * (1 - s.brake)), qAxis(qRotate(qConj(across), X), -SIT * this.#seat));
+      this.frame.position = mad(middle, qRotate(this.#ahead, mad(qRotate(across, sub(low.hips, f.hips)), Z, -SLIDE * this.#seat)), h);
+      f = { ...low, hips: f.hips, turns: low.turns.map((q, i) => (STAY[i] ? qMul(qAxis(Y, this.#seat * this.#still * STAY[i]!), q) : q)) };
+    }
+    const stand = () => { strapIn(pose, f, this.frame, this.ankles(h, s.side)); if (this.#seat) this.#guard(pose, s); };
+    stand();
+    if (this.#seat) {
+      // The body hangs from steady eyes. Were only the camera steadied, the chest would pass through it.
+      const eye = sub(eyesOf(pose), s.position);
+      this.#poise = this.#poise && !jump ? add(this.#poise, scale(sub(eye, this.#poise), ease(20))) : eye;
+      this.frame.position = mad(this.frame.position, sub(this.#poise, eye), this.#seat);
+      stand();
+    } else this.#poise = undefined;
 
     if (this.#grab > 0.05 && s.grab) {
       // The front hand takes the heel edge for a method, the back hand the toe edge for an indy.
@@ -145,6 +191,43 @@ export class Moves {
     }
   }
 
+  /** In the air the body keeps looking where it lands, and only the board and the legs spin. */
+  #steady(s: SnowFrame, ease: (rate: number) => number) {
+    const nose = qRotate(s.rotation, Z), off = s.speed > 2 ? turnTo(Math.atan2(s.velocity[0], s.velocity[2]), Math.atan2(nose[0], nose[2])) : 0;
+    if (s.airborne) this.#still = -off;
+    // Landed backwards, the chest swings across the front to face the other way.
+    else this.#still = (this.#side === s.side ? this.#still : s.side * Math.abs(this.#still)) * (1 - ease(11));
+    this.#ahead = qMul(s.rotation, qAxis(Y, -off));
+    this.#hands += ((s.airborne ? 0.95 : 0.8) - this.#hands) * ease(6);
+  }
+
+  /** Holds both hands where the rider can see them, one on either side of the nose of the board. */
+  #guard(pose: Pose, s: SnowFrame) {
+    const { height: h } = pose.skeleton, look = qMul(this.#ahead, qAxis(Y, 0.07 * this.#whirl)), share = this.#hands * this.#seat;
+    // A head held up, not buried in the front shoulder as some clips have it.
+    pose.set(J("neck"), qSlerp(pose.rotation[J("neck")]!, look, 0.7 * this.#seat));
+    pose.set(J("head"), qSlerp(pose.rotation[J("head")]!, look, this.#seat));
+    // Above and ahead of the collar as the rider looks, however far body and neck lean. Folded up for a grab it comes closer.
+    const carry = add(pose.position[J("neck")]!, qRotate(look, scale([0, 0.115 + 0.04 * this.#float, 0.065 + 0.05 * Math.max(this.#grab, this.#float)], h)));
+    pose.position[J("head")] = mad(pose.position[J("head")]!, sub(carry, pose.position[J("head")]!), this.#seat);
+    const eye = eyesOf(pose);
+    for (const front of [true, false]) {
+      const S = front === s.side > 0 ? "L" : "R", m = S === "L" ? 1 : -1;
+      const [out, down, ahead] = front ? HAND : BACK;
+      const upper = J(`upperArm${S}`), lower = J(`foreArm${S}`), hand = J(`hand${S}`), was = pose.position[hand]!;
+      // The hand inside a turn goes down towards the snow, and the other up. A tuck brings them together.
+      const to = add(eye, qRotate(look, scale([s.side * out * this.room * (1 + 0.5 * Math.abs(s.edge) - 0.3 * s.tuck), down - m * 0.16 * s.edge + 0.05 * s.tuck, ahead], h)));
+      const twist = qSlerp(qMul(qConj(pose.rotation[lower]!), pose.rotation[hand]!), qIdentity(), 0.5 * this.#seat), off = sub(pose.position[upper]!, eye);
+      // A shoulder this close to the lens would be cut open by it.
+      if (length(off) < CLEAR * this.#seat) pose.position[upper] = mad(eye, normalize(add(off, [0, -0.08, 0])), CLEAR * this.#seat);
+      // What is left of the clip's own movement keeps them alive.
+      reach(pose, upper, lower, hand, add(scale(was, 1 - share), scale(to, share)), qRotate(look, [m * 0.7, -1, 0]), [-0.1 * m, 0, -1]);
+      pose.set(hand, qMul(pose.rotation[lower]!, twist));
+      for (const name of ["index", "middle", "ring", "little"]) for (const k of [1, 2]) pose.bend(J(`${name}${k}${S}`), qAxis(Z, -m * 0.35));
+      for (const k of [1, 2]) pose.follow(J(`thumb${k}${S}`));
+    }
+  }
+
   /** Where the bindings hold the ankles. The front foot is at the nose, whichever it is. */
   ankles(h: number, side: 1 | -1): Record<"L" | "R", Place> {
     const { position, rotation } = this.board;
@@ -156,7 +239,7 @@ export class Moves {
   }
 }
 
-export type Snowboarder = Actor & { update(s: SnowFrame): void; pose: Pose; board: Place; /** Where falling limbs hit the snow in the last frame. */ hits: { at: Vec3; speed: number }[] };
+export type Snowboarder = Actor & { update(s: SnowFrame): void; /** Seen through the rider's own eyes, without the helmet in the way. */ inside(on: boolean, aspect?: number): void; readonly first: boolean; pose: Pose; board: Place; /** Where falling limbs hit the snow in the last frame. */ hits: { at: Vec3; speed: number }[] };
 
 export async function snowboarder(c: ActorContext, id: RiderId, motions: Motions, ghost = false): Promise<Snowboarder> {
   const who = CAST[id];
@@ -171,6 +254,7 @@ export async function snowboarder(c: ActorContext, id: RiderId, motions: Motions
   return {
     pose, hits,
     get board() { return board; },
+    get first() { return moves.inside; },
     update(s) {
       const dt = s.elapsed - last;
       last = s.elapsed;
@@ -200,6 +284,7 @@ export async function snowboarder(c: ActorContext, id: RiderId, motions: Motions
       rider.mood.smile += (smile - rider.mood.smile) * 0.06;
       rider.mood.wind = clamp(s.speed / 16, 0.1, 1);
     },
+    inside(on, aspect = 1.78) { moves.inside = on; moves.room = clamp(0.36 + 0.36 * aspect, 0.5, 1); rider.firstPerson = on; kit.hide(on ? [PARTS.indexOf("helmet"), PARTS.indexOf("neck")] : []); },
     prepare(queue) { rider.prepare(queue); kit.prepare(queue); },
     shadow(pass) { rider.shadow(pass); kit.shadow(pass); },
     draw(pass) { rider.draw(pass); kit.draw(pass); },

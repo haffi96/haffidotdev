@@ -12,6 +12,8 @@
   animation: said .28s cubic-bezier(.2, 1.5, .4, 1);
 }
 .snow-said strong { color: var(--color-marigold); font-size: 1.15em; }
+/* On a narrow screen a long trick name would run under the view button. */
+@media (orientation: portrait) { .snow-said { top: calc(var(--top) + 7.3rem); } }
 @keyframes said { from { opacity: 0; transform: scale(.82); } }
 .snow .river-top, .snow .river-progress { z-index: 1; }
 .kayak .snow-jump {

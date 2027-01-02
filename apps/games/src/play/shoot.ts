@@ -93,16 +93,17 @@ const ride = async (gpu: Gpu, o: ShotOptions, { camera, script, ocean, paddleAt 
   return { renderer: game.renderer, advance, draw: (target) => game.draw(target, aspect, 0) };
 };
 
-const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close = false }: NonNullable<ShotOptions["kayak"]>): Promise<Frame> => {
-  const [{ Kayak }, { pilot }, { Chase, orbit }, { createRiver, riverLook }, { createBoat }] = await Promise.all([
-    import("../kayak/physics.ts"), import("../kayak/pilot.ts"), import("../kayak/camera.ts"), import("../kayak/river.ts"), import("../kayak/boat.ts"),
+const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close = false, first = false }: NonNullable<ShotOptions["kayak"]>): Promise<Frame> => {
+  const [{ Kayak }, { pilot }, { Chase, orbit }, { createRiver, riverLook }, { createBoat }, { Eyes }] = await Promise.all([
+    import("../kayak/physics.ts"), import("../kayak/pilot.ts"), import("../kayak/camera.ts"), import("../kayak/river.ts"), import("../kayak/boat.ts"), import("../kayak/eyes.ts"),
   ]);
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 };
   const renderer = await Renderer.create(gpu, { quality, look: riverLook, output: "rgba8unorm" });
   const [river, boat] = await Promise.all([createRiver(renderer.context), createBoat(renderer.context, o.rider ?? "woman")]);
   renderer.actors = [river, boat];
   const kayak = new Kayak();
-  const chase = new Chase();
+  const chase = new Chase(), eyes = new Eyes();
+  boat.inside(first);
   const aspect = o.width / o.height;
   let clock = 0;
   const advance = (dt: number) => {
@@ -112,6 +113,7 @@ const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close 
     if (clock > from + o.time - 4) {
       river.update(kayak.frame());
       chase.view(kayak.frame(), aspect, false);
+      if (first) { boat.update(kayak.frame()); eyes.view(kayak.frame(), boat.pose, aspect); }
     }
   };
   while (clock < from + o.time) advance(1 / 60);
@@ -120,21 +122,22 @@ const paddle = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close 
     boat.update(s);
     river.update(s);
     const beside = (v: Vec3) => add(s.position, qRotate(s.rotation, v));
-    const view = o.camera && close ? { ...o.camera, eye: beside(o.camera.eye), target: beside(o.camera.target) } : o.camera ?? (menu ? orbit(s, aspect, false, clock) : chase.view(s, aspect, false));
+    const view = o.camera && close ? { ...o.camera, eye: beside(o.camera.eye), target: beside(o.camera.target) } : o.camera ?? (menu ? orbit(s, aspect, false, clock) : first ? eyes.view(s, boat.pose, aspect) : chase.view(s, aspect, false));
     renderer.mirror = river.look(view.eye, view.target);
     renderer.render(target, view, { position: s.position, radius: 2.4, speed: s.speed }, s.elapsed);
   } };
 };
 
-const snow = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close = false }: NonNullable<ShotOptions["snow"]>): Promise<Frame> => {
-  const [{ Snowboard }, { pilot }, { Chase, orbit }, { createMountain, snowLook }, { snowboarder }, { STANCES }, { Motions }, { posing }] = await Promise.all([
-    import("../snow/physics.ts"), import("../snow/pilot.ts"), import("../snow/camera.ts"), import("../snow/scene.ts"), import("../snow/rider.ts"), import("../snow/stance.ts"), import("@haffi/engine/rider/motion"), import("../snow/menu.ts"),
+const snow = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close = false, first = false }: NonNullable<ShotOptions["snow"]>): Promise<Frame> => {
+  const [{ Snowboard }, { pilot }, { Chase, orbit }, { createMountain, snowLook }, { snowboarder }, { STANCES }, { Motions }, { posing }, { Eyes }] = await Promise.all([
+    import("../snow/physics.ts"), import("../snow/pilot.ts"), import("../snow/camera.ts"), import("../snow/scene.ts"), import("../snow/rider.ts"), import("../snow/stance.ts"), import("@haffi/engine/rider/motion"), import("../snow/menu.ts"), import("../snow/eyes.ts"),
   ]);
   const quality = { ...QUALITY[o.quality ?? "high"], maxScale: o.scale ?? 1 }, id = o.rider ?? "woman";
   const renderer = await Renderer.create(gpu, { quality, look: snowLook, output: "rgba8unorm" });
   const [mountain, rider] = await Promise.all([createMountain(renderer.context), Motions.load("/motion/snowboard.bin").then((m) => snowboarder(renderer.context, id, m))]);
   renderer.actors = [mountain, rider];
-  const board = new Snowboard(STANCES[id]), chase = new Chase(), aspect = o.width / o.height;
+  const board = new Snowboard(STANCES[id]), chase = new Chase(), eyes = new Eyes(), aspect = o.width / o.height;
+  rider.inside(first, aspect);
   let clock = 0;
   const now = () => (menu ? posing(board.frame(), clock) : board.frame());
   const advance = (dt: number) => {
@@ -142,14 +145,14 @@ const snow = async (gpu: Gpu, o: ShotOptions, { from = 0, menu = false, close = 
     if (!menu) board.step(dt, () => keys);
     clock += dt;
     // Tracks, spray and springs need the last few seconds behind them.
-    if (clock > from + o.time - 4) { const s = now(); rider.update(s); mountain.update(s, rider); chase.view(s, aspect, false); }
+    if (clock > from + o.time - 4) { const s = now(); rider.update(s); mountain.update(s, rider); chase.view(s, aspect, false); if (first) eyes.view(s, rider.pose, aspect); }
   };
   while (clock < from + o.time) advance(1 / 60);
   return { renderer, advance, draw(target) {
     const s = now();
     rider.update(s);
     const turn = qAxis([0, 1, 0], Math.atan2(s.velocity[0], s.velocity[2])), beside = (v: Vec3) => add(s.position, qRotate(turn, v));
-    const view = o.camera && close ? { ...o.camera, eye: beside(o.camera.eye), target: beside(o.camera.target) } : o.camera ?? (menu ? orbit(s, aspect, false, clock) : chase.view(s, aspect, false));
+    const view = o.camera && close ? { ...o.camera, eye: beside(o.camera.eye), target: beside(o.camera.target) } : o.camera ?? (menu ? orbit(s, aspect, false, clock) : first ? eyes.view(s, rider.pose, aspect) : chase.view(s, aspect, false));
     mountain.look(s, view.eye, view.target);
     renderer.render(target, view, { position: add(s.position, [0, 0.7, 0]), radius: 2.2, speed: s.speed }, s.elapsed);
   } };

@@ -19,6 +19,12 @@ Changes to `apps/games`, `libraries/engine`, `libraries/shared` or the shared Ga
 
 Both workflows use the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets. The [build action](../../.github/actions/build-games/action.yml) checks the game and workspace dependencies and bundles the site. CI needs neither Blender nor a GPU.
 
+## First person
+
+Every game can be played through the rider's eyes. Press C, or use the view button, to change seat. All three games remember the choice. Surf replays also have a **Rider's eyes** angle.
+
+`FirstPerson` in `@haffi/engine/rider/eyes` turns a posed rider into a steady view: it follows the body closely and the head loosely, limits how fast the view may turn and keeps the horizon nearly level. Each game's `eyes.ts` chooses where to look and when to leave the head, as in a fall on the snow. The head is left out of the picture but keeps its shadow. Poses may differ in first person to keep the hands in view, but never the physics, scores or recordings. `test/body.ts` skins the real models to check that the lens never cuts into the rider.
+
 ## Kayak
 
 Open `/kayak` for the Cascade Gorge time trial. Cross 13 gates along 480 m of river. Three ledges drop 2, 3 and 4.4 metres. The clock includes two seconds per missed gate and three per capsize. Each challenge earns a star towards the same career used by Surf.
@@ -30,6 +36,7 @@ Open `/kayak` for the Cascade Gorge time trial. Cross 13 gates along 480 m of ri
 | Turn left | Right blade | → or D |
 | Backpaddle | Brake | ↓ or S |
 | Roll or recover | Roll or Recover | Space |
+| Change view | View button | C |
 | Pause | Pause | Escape |
 
 Choose a rider with the arrows. The selection carries between games. At the finish, replay the run or race again. The fastest full recording, ranked including penalties, stays in IndexedDB on this device. Turn on Ghost to race it. Replays store up to ten minutes at 30 samples per second. A longer descent still earns progress.
@@ -47,6 +54,7 @@ Open `/snow` to ride the Ravenhorn: 900 m, 15 gates and seven jumps. Points come
 | Jump | Hold Jump to crouch, let go at the lip | Hold Space, let go at the lip |
 | Spin | Drag left, right in the air | ← → in the air |
 | Method, indy | Drag up, down in the air | ↑ ↓ in the air |
+| Change view | View button | C |
 | Pause | Pause | Escape |
 
 Let go of a spin and the board settles on the nearest half turn. Landing backwards rides on in switch, and spins from switch are worth a fifth more.
@@ -146,7 +154,7 @@ Sound starts on **Paddle out** and the speaker button saves its setting locally.
 
 ## Pictures without a screen
 
-`pnpm shoot <folder> '<json array of shots>'` draws frames in headless Chrome and prints GPU times. See `ShotOptions` in `src/play/messages.ts`: a shot can show a fixed view of the wave, a rider on a turntable, or a moment in a scripted ride. `--parity` checks that the CPU and GPU agree on the wave's shape.
+`pnpm shoot <folder> '<json array of shots>'` draws frames in headless Chrome and prints GPU times. See `ShotOptions` in `src/play/messages.ts`: a shot can show a fixed view of the wave, a rider on a turntable, or a moment in a scripted ride. Use `"ride":{"camera":"first"}`, `"kayak":{"first":true}` or `"snow":{"first":true}` for the view from the rider's eyes. Set `DIST` to build into another folder, so that several can run at once. `--parity` checks that the CPU and GPU agree on the wave's shape.
 
 ```sh
 pnpm shoot shots '[{"name":"barrel","breakName":"outer","width":1280,"height":720,"time":7,"rider":"man","ride":{"camera":"chase","script":[[7,0,-1]]}}]'

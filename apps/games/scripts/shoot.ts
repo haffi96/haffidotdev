@@ -1,6 +1,7 @@
 /**
  * Draws frames on this machine's GPU and saves them as images.
  *   pnpm shoot <folder> '<json array of shots>' [--no-build] [--parity]
+ * DIST=/some/folder builds there instead of dist, so that several can run at once.
  * Each shot is ShotOptions plus a `name`. A shot with `seconds` becomes a 60 fps video, which needs ffmpeg (or FFMPEG=/path/to/it).
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -15,8 +16,9 @@ const mark = (label: string) => process.env.TRACE && console.log(label, Math.rou
 const [folder = "shots", json = "[]", ...flags] = process.argv.slice(2);
 const shots = JSON.parse(json) as (ShotOptions & { name: string; seconds?: number })[];
 const app = resolve(import.meta.dirname, "..");
+const dist = resolve(app, process.env.DIST ?? "dist");
 if (!flags.includes("--no-build")) {
-  const built = spawnSync("pnpm", ["--silent", "exec", "vite", "build", "--logLevel", "warn"], { cwd: app, stdio: "inherit" });
+  const built = spawnSync("pnpm", ["--silent", "exec", "vite", "build", "--logLevel", "warn", "--outDir", dist, "--emptyOutDir"], { cwd: app, stdio: "inherit" });
   if (built.status) process.exit(built.status);
 }
 mark("built");
@@ -30,7 +32,7 @@ const server = createServer((request, response) => {
   const path = new URL(request.url!, "http://x").pathname;
   const file = extname(path) ? path : "/index.html";
   try {
-    const body = readFileSync(join(app, "dist", file));
+    const body = readFileSync(join(dist, file));
     response.setHeader("content-type", types[extname(file)] ?? "application/octet-stream").end(body);
   } catch {
     response.writeHead(404).end();
