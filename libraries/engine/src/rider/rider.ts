@@ -20,7 +20,7 @@ const skinWgsl = /* wgsl */ `
 struct Bones {
   q: array<vec4f, ${BONES * 2}>,
   light: vec4f,  // sky, sun, wetness, ghost
-  build: vec4f,  // height, extra shoulder width, light thrown up by snow
+  build: vec4f,  // height, extra shoulder width, light thrown up by snow, 1 when seen through the rider's own eyes
   mood: vec4f,   // smile, wind on loose cloth
   skin: vec4f,   // what turns the picture's skin into this rider's
   hair: vec4f, tips: vec4f, iris: vec4f, main: vec4f, second: vec4f, trim: vec4f, board: vec4f,
@@ -115,7 +115,8 @@ fn isCloth(part: u32) -> bool { return (part >= ${PART.suit}u && part <= ${PART.
   o.position = p.position + p.normal * shiver * slack * bones.mood.y * 0.0035;
   o.clip = frame.viewProj * vec4f(o.position, 1.0);
   // Clothes worn over others are drawn as if they were a little closer, so that what lies beneath never cuts through.
-  let over = select(select(0.0, 0.012, v.paint.x == ${PART.trousers}u), 0.05, v.paint.x == ${PART.jacket}u);
+  // Less so right in front of the wearer's own eyes, where that would take them past the lens.
+  let over = min(select(select(0.0, 0.012, v.paint.x == ${PART.trousers}u), 0.05, v.paint.x == ${PART.jacket}u), distance(frame.eye.xyz, o.position) * 0.1);
   if (over > 0.0) { let front = frame.viewProj * vec4f(o.position + normalize(frame.eye.xyz - o.position) * over, 1.0); o.clip.z = front.z / front.w * o.clip.w; }
   // Board paint uses the same metre coordinates regardless of the rider's height.
   let size = select(bones.build.x, 1.0, v.paint.x == ${PART.board}u);
@@ -496,6 +497,8 @@ fn shade(m: Paint, s: Surface) -> vec3f {
 }
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+  // Nobody sees their own face. It still casts a shadow.
+  if (bones.build.w > 0.5 && (in.part == ${PART.head}u || in.part == ${PART.eye}u)) { discard; }
   // At an outline, samples can fall outside the triangle and its values out of range.
   var v = in; v.care = saturate(in.care);
   pixel = max(length(fwidth(v.bind)) * 0.75, 1e-5);
@@ -710,6 +713,8 @@ export class Rider implements Actor {
   readonly pose: Pose;
   readonly character: Character;
   ghost = false;
+  /** Leaves the head out of the picture, but not out of the shadow, for a camera at the rider's eyes. */
+  firstPerson = false;
   #gear: Gear = DEFAULT_GEAR;
   board: { position: Vec3; rotation: Quat } = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
   /** Share of sky and sun reaching the rider, how wet they are, and how much snow lies round them. */
@@ -815,6 +820,7 @@ export class Rider implements Actor {
     d[o + 10] = this.light.wet;
     d[o + 11] = Number(this.ghost);
     d[o + 14] = this.light.snow ?? 0;
+    d[o + 15] = Number(this.firstPerson);
     d[o + 16] = this.mood.smile;
     d[o + 17] = this.mood.wind;
     queue.writeBuffer(this.#bones, 0, d);
@@ -833,6 +839,6 @@ export class Rider implements Actor {
   }
   draw(pass: GPURenderPassEncoder) {
     this.#record(pass, "solid", this.#mesh);
-    if (!this.ghost) this.#record(pass, "strands", this.#strands);
+    if (!this.ghost && !this.firstPerson) this.#record(pass, "strands", this.#strands);
   }
 }

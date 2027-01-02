@@ -65,7 +65,7 @@ export class Equipment {
 }
 
 const shader = frameWgsl + worldShadowWgsl + skyLookupWgsl + /* wgsl */ `
-struct Part { x: vec4f, y: vec4f, z: vec4f, origin: vec4f };
+struct Part { x: vec4f, y: vec4f, z: vec4f, origin: vec4f };  // x.w is 1 for parts left out of the picture
 @group(0) @binding(1) var<storage,read> parts: array<Part>;
 @group(0) @binding(2) var shadowMap: texture_depth_2d;
 @group(0) @binding(3) var compare: sampler_comparison;
@@ -87,7 +87,7 @@ fn axes(b: Part) -> mat3x3f { return mat3x3f(b.x.xyz, b.y.xyz, b.z.xyz); }
 @vertex fn vs(v: In) -> Out {
   let b = parts[u32(v.partData.x)];
   let p = axes(b) * v.p + b.origin.xyz;
-  return Out(frame.viewProj * vec4f(p, 1.), p, axes(b) * v.n, v.colour, v.partData.y, v.p, u32(v.partData.x));
+  return Out(select(frame.viewProj * vec4f(p, 1.), vec4f(0., 0., -1., 1.), b.x.w > .5), p, axes(b) * v.n, v.colour, v.partData.y, v.p, u32(v.partData.x));
 }
 @vertex fn depth(v: In) -> @builtin(position) vec4f {
   let b = parts[u32(v.partData.x)];
@@ -160,7 +160,7 @@ async function compile(c: ActorContext) {
   return Promise.all([pipeline(false), pipeline(true)]);
 }
 
-export async function equipment(c: ActorContext, mesh: Equipment, ghost = false): Promise<Actor & { update(parts: Transform[]): void }> {
+export async function equipment(c: ActorContext, mesh: Equipment, ghost = false): Promise<Actor & { update(parts: Transform[]): void; /** Leaves parts out of the picture, but not out of the shadow. */ hide(parts: readonly number[]): void }> {
   const { device } = c.gpu;
   if (!pipelines.has(c)) pipelines.set(c, compile(c));
   const [lit, depth] = await pipelines.get(c)!;
@@ -201,6 +201,7 @@ export async function equipment(c: ActorContext, mesh: Equipment, ghost = false)
       });
       data[15] = Number(ghost);
     },
+    hide(parts) { for (let i = 0; i <= highest; i++) data[16 * i + 3] = Number(parts.includes(i)); },
     prepare(queue) { queue.writeBuffer(transforms, 0, data); },
     shadow: ghost ? () => {} : render(depth, true),
     draw: render(lit, false),

@@ -5,7 +5,7 @@ import type { View } from "@haffi/engine/renderer";
 import { surfacePoint, type Breaker } from "@haffi/engine/surface/breaker";
 import type { Surfer } from "./surfer.ts";
 
-export const CAMERAS = ["chase", "ahead", "beach"] as const;
+export const CAMERAS = ["chase", "first", "ahead", "beach"] as const;
 /** Players switch between `CAMERAS`. The portrait is for the start screen, where they choose who to be. */
 export type CameraName = (typeof CAMERAS)[number] | "portrait";
 

@@ -12,6 +12,7 @@ import { createReplays } from "./Replays.tsx";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { startSession, type Session } from "../play/host.ts";
 import type { GameEvent, QualityName, Stats } from "../play/messages.ts";
+import { readSeat, saveSeat } from "../play/seat.ts";
 import { CAMERAS } from "../surf/camera.ts";
 import type { Cue } from "../surf/coach.ts";
 import { BREAK_INFO, BREAKS, type BreakName } from "../surf/location.ts";
@@ -24,7 +25,7 @@ import { listen } from "./input.ts";
 import { HowToPlay, LessonCard } from "./Teach.tsx";
 
 const QUALITIES: QualityName[] = ["low", "medium", "high"];
-const CAMERA_NAMES: Record<(typeof CAMERAS)[number], string> = { chase: "Chase", ahead: "From ahead", beach: "From the water" };
+const CAMERA_NAMES: Record<(typeof CAMERAS)[number], string> = { chase: "Chase", first: "First person", ahead: "From ahead", beach: "From the water" };
 
 const saved = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   try {
@@ -83,7 +84,7 @@ export const Surf = () => {
   const beach = () => BREAK_INFO[spot()];
   const [score, setScore] = createSignal<ScoreFrame>(EMPTY_SCORE);
   const [record, setRecord] = createSignal(readBestScore());
-  const [camera, setCamera] = createSignal<(typeof CAMERAS)[number]>("chase");
+  const [camera, setCamera] = createSignal<(typeof CAMERAS)[number]>(readSeat());
   const [quality, setQuality] = createSignal<QualityName>(saved("quality", QUALITIES, touch ? "medium" : "high"));
   const [stats, setStats] = createSignal<Stats>();
   const [readout, setReadout] = createSignal(new URLSearchParams(location.search).has("stats"));
@@ -277,8 +278,11 @@ export const Surf = () => {
     if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
   };
   const look = () => {
-    const name = CAMERAS[(CAMERAS.indexOf(camera()) + 1) % CAMERAS.length]!;
+    // Out on the open sea there are two views: from behind, and through the rider's eyes.
+    const at = paddling() || returning() ? +(camera() !== "first") : CAMERAS.indexOf(camera()) + 1;
+    const name = CAMERAS[at % CAMERAS.length]!;
     setCamera(name);
+    saveSeat(name === "first" ? "first" : "chase");
     session?.send({ type: "camera", name });
   };
   const choose = (id: RiderId, next: Gear) => {
@@ -325,7 +329,7 @@ export const Surf = () => {
       if (e.code === "KeyM" && !e.repeat && !e.metaKey && !e.ctrlKey) toggleAudio();
       if (state() !== "playing") return;
       audio.resume();
-      if (e.code === "KeyC" && !paddling() && !returning()) look();
+      if (e.code === "KeyC" && !e.repeat) look();
       if (e.code === "KeyP" && !paddling()) paddle();
       if (e.code === "Escape") leave();
     };
@@ -376,8 +380,8 @@ export const Surf = () => {
               <path d={sound() ? "M15 9a4.5 4.5 0 0 1 0 6 M18 5a9.5 9.5 0 0 1 0 14" : "M16 9l6 6m0-6-6 6"} />
             </svg>
           </button>
-          <Show when={state() === "playing" && !paddling() && !returning()}>
-            <button type="button" class={button} onClick={look} title="Change camera (C)">{CAMERA_NAMES[camera()]}</button>
+          <Show when={state() === "playing"}>
+            <button type="button" class={button} onClick={e => { look(); e.currentTarget.blur(); }} title="Change camera (C)">{CAMERA_NAMES[paddling() && camera() !== "first" ? "chase" : camera()]}</button>
           </Show>
           <button type="button" class={button} aria-expanded={readout() ? "true" : "false"} onClick={() => setReadout((v) => !v)}>
             {stats() ? `${Math.round(stats()!.fps)} fps` : "Performance"}
@@ -434,7 +438,7 @@ export const Surf = () => {
             </Show>
           </>
         }>
-          <div class="ocean-hud pointer-events-none">
+          <div class={["ocean-hud pointer-events-none", camera() === "first" && "max-sm:portrait:top-[calc(max(1rem,env(safe-area-inset-top))+5.75rem)] max-sm:portrait:bottom-auto!"]}>
             <div class="flex items-baseline gap-2">
               <strong class="display text-3xl text-marigold">{ocean()!.height.toFixed(1)} m</strong>
               <span class="text-xs font-semibold tabular-nums">{Math.ceil(ocean()!.distance)} m away</span>

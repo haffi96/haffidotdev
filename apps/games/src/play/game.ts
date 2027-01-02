@@ -17,6 +17,7 @@ import { catchView, FACE, FOLLOW, PLANT, STAND, STEER } from "../surf/takeoff.ts
 import { PaddleBack } from "../surf/paddleBack.ts";
 import { Ocean } from "../surf/ocean.ts";
 import { FollowCamera, type CameraName } from "../surf/camera.ts";
+import { Eyes } from "../surf/eyes.ts";
 import { Coach } from "../surf/coach.ts";
 import { createCoast } from "../surf/coast.ts";
 import { lookFor, waveFor } from "../surf/location.ts";
@@ -65,6 +66,7 @@ export class Game {
   #score = new SurfScore();
   #coach: Coach | undefined;
   readonly #camera: FollowCamera;
+  readonly #eyes: Eyes;
   readonly #wake: Wake;
   #rider: Rider;
   readonly #reel: Reel;
@@ -89,6 +91,7 @@ export class Game {
     this.#riders.set(o.id, Promise.resolve(o.rider));
     this.#surfer = new Surfer(o.wave);
     this.#camera = new FollowCamera(o.wave, o.reducedMotion);
+    this.#eyes = new Eyes(o.wave, o.reducedMotion);
     this.#camera.cut("portrait");
     o.renderer.actors = [o.rider, o.wake];
   }
@@ -155,6 +158,7 @@ export class Game {
   }
   camera(name: CameraName) {
     this.#camera.cut(name);
+    this.#eyes.cut();
   }
   /** Starts the lessons from the beginning, or ends them. */
   teach(on: boolean) {
@@ -173,6 +177,7 @@ export class Game {
     this.#renderer.entry = undefined;
     this.playing = on;
     this.controls = HANDS_OFF;
+    this.#eyes.cut();
     if (on && ocean) this.#startPaddling(this.#openOcean());
     else this.#restart(on ? "chase" : "portrait");
   }
@@ -348,6 +353,7 @@ export class Game {
       ocean.speed = 3;
       ocean.stroke = -1.2;
       this.#startPaddling(ocean);
+      this.#eyes.cut();
     } else {
       // Cover the quick ride reset with the same wash as the paddle remount.
       if (lost >= FALL - SUBMERGE && this.#wash > 1) this.#wash = 0;
@@ -355,15 +361,20 @@ export class Game {
       if (this.playing) this.#reel.finish();
       this.#emit({ type: "ride", barrel: this.#surfer.barrel, over: true });
       this.#restart();
+      this.#eyes.cut();
     }
   }
 
   /** Poses the rider and moves the camera, without drawing. */
   settle(aspect: number, dt: number) {
+    const first = this.#rider.firstPerson = this.#camera.name === "first";
     if (this.#renderer.ocean) {
-      const view = this.#ocean!.pose(this.#rider, this.#wake, aspect, dt);
+      const ocean = this.#ocean!;
+      const outside = ocean.pose(this.#rider, this.#wake, aspect, dt, first ? this.#eyes.heading(ocean.heading) : undefined);
+      const view = first ? this.#eyes.paddle(this.#rider, ocean, this.#wave.time, aspect) : outside;
       if (this.#motion && this.#wash < 1.46) {
-        view.eye[1] -= 2.4 * (1 - smoothstep(SUBMERGE, 1.46, this.#wash));
+        // The rider's own eyes are out before the water clears, or they would see its underside.
+        view.eye[1] -= first ? 0.7 * (1 - smoothstep(SUBMERGE, 1, this.#wash)) : 2.4 * (1 - smoothstep(SUBMERGE, 1.46, this.#wash));
       }
       return view;
     }
@@ -371,7 +382,7 @@ export class Game {
     const ocean = this.#ocean;
     const back = this.#back;
     const elapsed = this.#catchTime;
-    const glide = ocean && (back || elapsed < FACE) ? ocean.deck(back ? 0 : elapsed) : undefined;
+    const glide = ocean && (back || elapsed < FACE) ? ocean.deck(back ? 0 : elapsed, first ? this.#eyes.heading(ocean.heading) : undefined) : undefined;
     const weight = back?.face ?? smoothstep(0, FACE, elapsed);
     this.#surfer.pose(this.#rider, this.#wake, dt, glide && {
       height: glide.position[1], rotation: glide.rotation, weight,
@@ -384,8 +395,9 @@ export class Game {
     if (glide && ocean && sim.manned) {
       this.#wake.paddle(mad(glide.position, glide.nose, -0.75), ocean.speed, dt);
     }
-    const view = this.#camera.view(this.#surfer, aspect, dt);
-    if (!ocean || (!back && elapsed >= FOLLOW) || !sim.manned) return view;
+    const standing = !ocean ? 1 : back?.standing ?? clamp(elapsed / STAND, 0, 1);
+    const see = () => first ? this.#eyes.ride(this.#rider, this.#surfer, aspect, standing, weight) : this.#camera.view(this.#surfer, aspect, dt);
+    if (!ocean || (!back && elapsed >= FOLLOW) || !sim.manned) return see();
     if (back || elapsed < STAND) {
       const prone = this.#prone ??= new Pose(pose.skeleton, pose.style);
       const brace = back?.brace ?? smoothstep(0, PLANT, elapsed);
@@ -396,13 +408,15 @@ export class Game {
       light.sun = lerp(0.62, light.sun, weight);
       light.wet = lerp(1, light.wet, weight);
     }
-    return catchView(ocean, board.position, view, aspect, back?.follow ?? elapsed, !this.#motion);
+    const view = see();
+    return first ? view : catchView(ocean, board.position, view, aspect, back?.follow ?? elapsed, !this.#motion);
   }
 
   draw(target: GPUTextureView, aspect: number, dt: number) {
     const s = this.#surfer;
     if (this.fitting !== undefined) {
       if (this.#motion) this.#studioTime += dt;
+      this.#rider.firstPerson = false;
       const view = previewKit(this.#rider, this.fitting, this.#studioTime, aspect);
       return this.#renderer.render(target, view, { position: view.target, speed: 0, radius: 1.55 }, this.#studioTime, this.#rider);
     }
@@ -411,14 +425,17 @@ export class Game {
     if (this.playing && !this.#renderer.ocean && !this.#requested && this.#catchTime >= FACE) {
       this.#reel.capture(this.#rider, s);
     }
+    if (this.#rider.firstPerson) this.#eyes.swap(this.#rider);
     const wash = smoothstep(0, SUBMERGE - 0.06, this.#wash) * (1 - smoothstep(SUBMERGE + 0.06, 1.12, this.#wash));
-    this.#renderer.immersion = wash;
-    this.#renderer.lens = Math.max(this.#camera.lens, this.#motion ? wash * 0.7 : 0);
+    const { firstPerson } = this.#rider;
+    this.#renderer.immersion = firstPerson ? Math.max(wash, 0.86 * this.#eyes.under) : wash;
+    this.#renderer.lens = Math.max(firstPerson ? this.#eyes.lens : this.#camera.lens, this.#motion ? wash * 0.7 : 0);
     const standing = this.#back?.standing ?? smoothstep(0, STAND, this.#catchTime);
     const position = this.#renderer.ocean ? this.#rider.board.position : mix3(this.#rider.board.position, s.focus.position, standing);
     // The shore keeps its distance, however far the player paddles.
     this.#renderer.sceneryAt = [0, this.#renderer.ocean ? this.#ocean!.z - 4 : 0];
     this.#renderer.render(target, view, { position, speed: this.speed, radius: 1.9 }, this.#wave.time);
+    if (this.#rider.firstPerson) this.#eyes.swap(this.#rider);
   }
 
   get renderer() {

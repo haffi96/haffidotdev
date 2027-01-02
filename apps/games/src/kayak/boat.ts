@@ -162,13 +162,17 @@ export async function createBoat(c: ActorContext, id: RiderId, ghost = false) {
     Rider.create(c, who, body, { board: false, fits }), equipment(c, model, ghost),
   ]);
   rider.ghost = ghost;
+  let seated = false;
   return {
     update(s: KayakFrame) {
-      kit.update(paddle(rider.pose, s));
+      kit.update(paddle(rider.pose, s, seated));
       const smile = s.finished ? .9 : s.airborne ? .7 : s.capsized ? 0 : .1;
       rider.mood.smile += (smile - rider.mood.smile) * .06;
       rider.mood.wind = clamp(s.speed / 9, .1, 1);
     },
+    pose: rider.pose,
+    /** Seen through the paddler's own eyes, without the helmet in the way. */
+    inside(on: boolean) { rider.firstPerson = seated = on; kit.hide(on ? [helmet] : []); },
     prepare(queue: GPUQueue) { rider.prepare(queue); kit.prepare(queue); },
     shadow(pass: GPURenderPassEncoder) { rider.shadow(pass); kit.shadow(pass); },
     draw(pass: GPURenderPassEncoder) { rider.draw(pass); kit.draw(pass); },

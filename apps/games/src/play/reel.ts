@@ -1,3 +1,4 @@
+import { length, sub } from "@haffi/engine/math";
 import type { Renderer } from "@haffi/engine/renderer";
 import type { Rider } from "@haffi/engine/rider/rider";
 import type { RiderId } from "@haffi/engine/rider/cast";
@@ -54,7 +55,9 @@ export class Reel {
   capture(rider: Rider, surfer: Surfer) {
     const time = this.recorder.sample(this.#wave, rider, surfer);
     if (this.#ghost && this.#actor && this.#best?.ride.rider === this.#actor.character.id &&
-      this.#best.ghost(this.#actor, this.#wave, time)) {
+      this.#best.ghost(this.#actor, this.#wave, time) &&
+      // Through the rider's own eyes, a ghost on the same line would be all there is to see.
+      !(rider.firstPerson && length(sub(this.#actor.board.position, rider.board.position)) < 1.6)) {
       if (this.#renderer.actors.at(-1) !== this.#actor) this.#renderer.actors.push(this.#actor);
     } else this.#hideGhost();
   }
@@ -70,12 +73,12 @@ export class Reel {
       this.#actor = actor;
       actor.equip(gear);
       actor.ghost = !play;
+      actor.firstPerson = false;
       if (!play) return;
       this.#resumeAt = this.#wave.time;
       this.#wave.setTime(startTime);
       this.#renderer.fitWave(height, origin);
       this.#renderer.materialOrigin = material;
-      this.#renderer.lens = this.#renderer.immersion = 0;
       this.#renderer.actors = [actor, this.#wake];
       this.#wake.clear();
       best.control({ angle: "Director", rate: 1, paused: false, seek: 0 });
@@ -112,7 +115,7 @@ export class Reel {
         this.#resumeAt = undefined;
         this.#renderer.fitWave();
         this.#renderer.actors = [rider, this.#wake];
-        if (this.#actor) this.#actor.ghost = true;
+        if (this.#actor) Object.assign(this.#actor, { ghost: true, firstPerson: false });
         this.#wake.clear();
         break;
       case "control":
@@ -126,8 +129,15 @@ export class Reel {
 
   draw(target: GPUTextureView, aspect: number, dt: number) {
     const best = this.#best!;
-    const { position, view, speed, sound } = best.frame(this.#actor!, this.#wave, this.#wake, dt, aspect);
-    this.#renderer.render(target, view, { position, speed, radius: 1.9 }, this.#wave.time);
+    const actor = this.#actor!, renderer = this.#renderer;
+    const { position, view, speed, sound } = best.frame(actor, this.#wave, this.#wake, dt, aspect);
+    const { eyes } = best;
+    actor.firstPerson = !!eyes;
+    renderer.lens = eyes?.lens ?? 0;
+    renderer.immersion = 0.86 * (eyes?.under ?? 0);
+    eyes?.swap(actor);
+    renderer.render(target, view, { position, speed, radius: 1.9 }, this.#wave.time);
+    eyes?.swap(actor);
     if ((this.#elapsed += dt) >= 1 / 30 - 0.001) {
       this.#elapsed = 0;
       this.#emit({ type: "playhead", time: best.time, paused: best.settings.paused, sound, clip: !!best.settings.clip });

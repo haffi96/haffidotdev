@@ -7,7 +7,7 @@ import { equipment } from "@haffi/engine/world/equipment";
 import { landscape } from "@haffi/engine/world/landscape";
 import { flags, forest, peaks, snow } from "./mountain.ts";
 import type { SnowFrame } from "./physics.ts";
-import { normal } from "./piste.ts";
+import { height, normal } from "./piste.ts";
 import type { Snowboarder } from "./rider.ts";
 
 /** A clear morning after a night of snow. The sun stands low over the valley, so every ridge throws a long blue shadow. */
@@ -19,8 +19,8 @@ export const snowLook: Look = {
 };
 
 export type Scene = Actor & {
-  /** Moves the mountain on to a moment in the run. */
-  update(s: SnowFrame, rider: Snowboarder): void;
+  /** Moves the mountain on to a moment in the run. `calm` leaves out the flakes that stream past a rider's own eyes. */
+  update(s: SnowFrame, rider: Snowboarder, calm?: boolean): void;
   look(s: SnowFrame, eye: Vec3, target: Vec3): void;
   /** Smooths the snow over for a new run. */
   clear(): void;
@@ -40,7 +40,7 @@ export async function createMountain(c: ActorContext): Promise<Scene> {
   const clear = () => { field.tracks.clear(); air.clear(); last = -1; tail = edge = undefined; };
   return {
     clear,
-    update(s, rider) {
+    update(s, rider, calm = false) {
       const dt = s.elapsed - last;
       if (last < 0 || dt < 0 || dt > 0.25) { clear(); last = s.elapsed; airborne = s.airborne; return; }
       last = s.elapsed;
@@ -65,6 +65,11 @@ export async function createMountain(c: ActorContext): Promise<Scene> {
       }
       if (airborne && !s.airborne) burst(at, up, s.velocity, 1.2 + 2.4 * s.impact, 50 + 170 * s.impact);
       airborne = s.airborne;
+      // Loose flakes hang in the air, and going past them is how eyes tell speed over blank snow.
+      if (rider.first && !calm) for (let i = 70 * dt * air.share * smoothstep(7, 18, s.speed) + air.roll(); i > 1; i--) {
+        const [x, , z] = s.velocity, to = scale([x / s.speed, 0, z / s.speed], 7 + 8 * air.roll()), p = add(s.position, [to[0] + fling(4.5), 0, to[2] + fling(4.5)]);
+        toss([p[0], height(p[0], p[2]) + 0.4 + 3 * air.roll(), p[2]], [fling(0.6), 1.2 + air.roll(), fling(0.6)], 0.005 + 0.007 * air.roll(), false);
+      }
       if (s.airborne) {
         // What was lying on the board falls off it.
         if (s.air < 0.7) for (owed += 90 * dt * air.share; owed > 1; owed--) toss(add(at, add(scale(nose, fling(0.7)), scale(left, fling(0.13)))), add(scale(s.velocity, 0.93), [fling(0.4), 0.1, fling(0.4)]), 0.004 + 0.009 * air.roll(), false);
@@ -89,11 +94,11 @@ export async function createMountain(c: ActorContext): Promise<Scene> {
       const travel = normalize(s.velocity);
       for (owed += much * dt; owed > 1; owed--) {
         const cloud = air.roll() < 0.24 + 0.16 * s.deep, t = air.roll();
-        const along = skid > 0.5 ? fling(0.68) : -0.62 + 0.9 * t ** 1.5;
+        const along = skid > 0.5 ? fling(0.68) : rider.first ? 0.72 - 1.1 * t ** 1.5 : -0.62 + 0.9 * t ** 1.5;
         const start = add(add(at, scale(nose, along)), add(scale(left, side * 0.12 * (skid > 0.5 ? 0 : 1)), scale(up, 0.02)));
         const push = skid > 0.5 ? scale(travel, 1.4 + 2.5 * air.roll()) : scale(out, (0.8 + 3.1 * carve) * (0.35 + air.roll()));
         const rise = (0.5 + 2.9 * air.roll() ** 1.6 * Math.max(carve, skid, 0.5 * s.deep)) * (0.45 + 0.55 * rush);
-        toss(start, add(add(scale(s.velocity, skid > 0.5 ? 0.62 : 0.3 + 0.3 * air.roll()), push), add(scale(up, rise), [fling(0.5), 0, fling(0.5)])), cloud ? 0.045 + 0.1 * air.roll() * (0.5 + rush) : 0.0035 + 0.015 * air.roll() ** 3, cloud);
+        toss(start, add(add(scale(s.velocity, skid > 0.5 ? 0.62 : (rider.first ? 0.62 : 0.3) + 0.3 * air.roll()), push), add(scale(up, rise), [fling(0.5), 0, fling(0.5)])), cloud ? 0.045 + 0.1 * air.roll() * (0.5 + rush) : 0.0035 + 0.015 * air.roll() ** 3, cloud);
       }
     },
     look(s, eye, target) {

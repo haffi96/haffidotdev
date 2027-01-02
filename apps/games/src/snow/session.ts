@@ -1,15 +1,17 @@
 import type { RiderId } from "@haffi/engine/rider/cast";
 import { launch as start, type Session as Running } from "../play/launch.ts";
+import type { Seat } from "../play/seat.ts";
 import type { SnowFrame, SnowInput } from "./physics.ts";
 import type { Run } from "./tape.ts";
 
 export type Mode = "menu" | "race" | "replay" | "finish";
-export type Setup = { rider: RiderId; width: number; height: number; reduced: boolean; mobile: boolean };
+export type Setup = { rider: RiderId; seat: Seat; width: number; height: number; reduced: boolean; mobile: boolean };
 export type Start = { type: "start"; canvas: OffscreenCanvas; setup: Setup };
 export type Command =
   | { type: "resize"; width: number; height: number }
   | { type: "input"; keys: SnowInput }
   | { type: "pause"; on: boolean }
+  | { type: "camera"; seat: Seat }
   | { type: "rider"; id: RiderId }
   | { type: "menu" }
   | { type: "race"; ghost?: Run }
